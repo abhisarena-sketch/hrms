@@ -6,10 +6,11 @@ import { Avatar, btnPrimary, card, EmptyState, ErrorState, inputCls, PageHeader,
 import { go } from '../components/Layout';
 
 export const useMasters = () => {
-  const load = (k: string) => api<{ id: string; name: string; active: boolean }[]>(`/masters/${k}`);
+  const load = (k: string) => api<{ id: string; name: string; active: boolean; parentId?: string }[]>(`/masters/${k}`);
   return useAsync(async () => {
-    const [department, designation, location, businessUnit, employeeType] = await Promise.all(['department', 'designation', 'location', 'businessUnit', 'employeeType'].map(load));
-    return { department, designation, location, businessUnit, employeeType };
+    const [department, subDepartment, designation, jobLevel, location, businessUnit, employeeType] = await Promise.all(['department', 'subDepartment', 'designation', 'jobLevel', 'location', 'businessUnit', 'employeeType'].map(load));
+    const calendar = (await api<{ id: string; name: string; active: boolean }[]>('/holiday-calendars'));
+    return { department, subDepartment, designation, jobLevel, location, businessUnit, employeeType, calendar };
   }, []);
 };
 

@@ -1,51 +1,18 @@
 const router = require('express').Router();
 const bcrypt = require('bcryptjs');
-const { Organization, Employee, Master, User, Session, AuditLog, Notification } = require('../models');
+const { Organization, Employee, Master, HolidayCalendar, User, Session, AuditLog, Notification } = require('../models');
 const { strong } = require('./auth');
 const { HttpError, bad, auth, allow, audit, isId, esc, paging } = require('../lib');
 
 router.use(auth);
 const ADMIN = ['super_admin', 'hr_admin'];
-const FIELD = { department: 'departmentId', designation: 'designationId', location: 'locationId', businessUnit: 'businessUnitId', employeeType: 'employeeTypeId' };
-
-// ---------- masters (departments, designations, locations, business units, employee types) ----------
-router.get('/masters/:kind', async (req, res) => {
-  const field = FIELD[req.params.kind];
-  if (!field) throw new HttpError(404, 'Unknown list');
-  const [items, counts] = await Promise.all([
-    Master.find({ organizationId: req.org, kind: req.params.kind }).sort({ name: 1 }).lean(),
-    Employee.aggregate([{ $match: { organizationId: req.org, employmentStatus: { $ne: 'inactive' } } }, { $group: { _id: '$' + field, n: { $sum: 1 } } }]),
-  ]);
-  const n = new Map(counts.map((c) => [String(c._id), c.n]));
-  res.json(items.map((m) => ({ id: m._id, name: m.name, active: m.active, employeeCount: n.get(String(m._id)) || 0 })));
-});
-
-const saveMaster = async (req, existing) => {
-  const name = String(req.body.name || '').trim();
-  if (!name || name.length > 80) throw bad({ name: 'Required (max 80 characters)' });
-  try {
-    const m = existing || new Master({ organizationId: req.org, kind: req.params.kind });
-    m.name = name;
-    if (existing && typeof req.body.active === 'boolean') m.active = req.body.active;
-    await m.save();
-    return { id: m._id, name: m.name, active: m.active };
-  } catch (e) {
-    if (e.code === 11000) throw bad({ name: 'Already exists' });
-    throw e;
-  }
-};
-router.post('/masters/:kind', allow(...ADMIN), async (req, res) => {
-  if (!FIELD[req.params.kind]) throw new HttpError(404, 'Unknown list');
-  res.status(201).json(await saveMaster(req));
-});
-router.put('/masters/:kind/:id', allow(...ADMIN), async (req, res) => {
-  const m = isId(req.params.id) && (await Master.findOne({ _id: req.params.id, organizationId: req.org, kind: req.params.kind }));
-  if (!m) throw new HttpError(404, 'Not found');
-  res.json(await saveMaster(req, m));
-});
 
 // ---------- organization settings ----------
-router.get('/org', allow(...ADMIN), async (req, res) => res.json(await Organization.findById(req.org).select('-__v').lean()));
+const DATE_FORMATS = ['DD/MM/YYYY', 'MM/DD/YYYY', 'YYYY-MM-DD', 'DD MMM YYYY'];
+const validZone = (z) => { try { new Intl.DateTimeFormat('en', { timeZone: z }); return true; } catch { return false; } };
+const int = (v, min, max) => Number.isInteger(v) && v >= min && v <= max;
+// not .lean(): hydration fills the Phase 2 defaults for organizations created before they existed
+router.get('/org', allow(...ADMIN), async (req, res) => res.json((await Organization.findById(req.org).select('-__v')).toJSON()));
 router.put('/org', allow('super_admin'), async (req, res) => {
   const org = await Organization.findById(req.org);
   const b = req.body, errors = {}, changed = [];
@@ -61,6 +28,19 @@ router.put('/org', allow('super_admin'), async (req, res) => {
   if (b.logo !== undefined && b.logo !== org.logo) {
     if (b.logo && (!/^data:image\/(png|jpe?g|webp|svg\+xml);base64,/.test(b.logo) || b.logo.length > 400_000)) errors.logo = 'Logo must be an image under ~300KB';
     else { org.logo = b.logo || undefined; changed.push('logo'); }
+  }
+  if (b.currency !== undefined && !/^[A-Z]{3}$/.test(String(b.currency).trim())) errors.currency = '3-letter currency code, e.g. INR';
+  if (b.timezone !== undefined && !validZone(String(b.timezone).trim())) errors.timezone = 'Unknown timezone, e.g. Asia/Kolkata';
+  const set = (k, ok, msg, v = b[k]) => { if (b[k] === undefined) return; if (!ok) errors[k] = msg; else if (JSON.stringify(v) !== JSON.stringify(org[k])) { org[k] = v; changed.push(k); } };
+  set('financialYearStartMonth', int(b.financialYearStartMonth, 1, 12), 'Choose a month');
+  set('dateFormat', DATE_FORMATS.includes(b.dateFormat), 'Choose a date format');
+  set('timeFormat', ['12h', '24h'].includes(b.timeFormat), 'Choose 12-hour or 24-hour');
+  set('weekStartDay', int(b.weekStartDay, 0, 6), 'Choose a day');
+  set('defaultWorkingDays', Array.isArray(b.defaultWorkingDays) && b.defaultWorkingDays.length > 0 && new Set(b.defaultWorkingDays).size === b.defaultWorkingDays.length && b.defaultWorkingDays.every((d) => int(d, 0, 6)), 'Choose at least one working day', [...(b.defaultWorkingDays || [])].sort());
+  if (b.defaultHolidayCalendarId !== undefined) {
+    const id = b.defaultHolidayCalendarId || undefined;
+    if (id && !(isId(id) && (await HolidayCalendar.exists({ _id: id, organizationId: req.org, active: true })))) errors.defaultHolidayCalendarId = 'Choose an active calendar';
+    else if (String(id ?? '') !== String(org.defaultHolidayCalendarId ?? '')) { org.defaultHolidayCalendarId = id; changed.push('defaultHolidayCalendarId'); }
   }
   if (Object.keys(errors).length) throw bad(errors);
   await org.save();

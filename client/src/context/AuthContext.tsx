@@ -6,6 +6,7 @@ interface AuthCtx {
   loading: boolean;
   isAdmin: boolean; // effective role is super_admin or hr_admin
   role: string; // effective role (what the server will let this session do)
+  can: (permission: string) => boolean; // configuration permissions for the effective role
   login: (email: string, password: string) => Promise<void>;
   logout: () => Promise<void>;
   setMode: (mode: 'admin' | 'employee') => Promise<void>;
@@ -32,7 +33,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const role = me?.user.effectiveRole || 'employee';
   return (
     <Ctx.Provider value={{
-      me, loading, role, isAdmin: role === 'super_admin' || role === 'hr_admin', refresh,
+      me, loading, role, can: (p) => !!me?.permissions?.includes(p), isAdmin: role === 'super_admin' || role === 'hr_admin', refresh,
       login: async (email, password) => setMe(await api<Me>('/auth/login', 'POST', { email, password })),
       logout: async () => { await api('/auth/logout', 'POST').catch(() => {}); setMe(null); location.hash = ''; },
       setMode: async (mode) => { setMe(await api<Me>('/auth/mode', 'PUT', { mode })); location.hash = '#/dashboard'; },

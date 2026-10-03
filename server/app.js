@@ -19,6 +19,8 @@ app.use('/api/auth/forgot', limiters.forgot);
 app.use('/api/auth/reset', limiters.reset);
 app.use('/api/auth', require('./routes/auth'));
 app.use('/api/employees', require('./routes/employees'));
+app.use('/api', require('./routes/config'));
+app.use('/api', require('./routes/dayrecords'));
 app.use('/api', require('./routes/admin'));
 app.use('/api', (_req, _res, next) => next(new HttpError(404, 'Not found')));
 

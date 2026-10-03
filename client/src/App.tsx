@@ -8,7 +8,11 @@ import { Dashboard } from './pages/Dashboards';
 import { EmployeeList } from './pages/Employees';
 import { EmployeeForm } from './pages/EmployeeForm';
 import { EmployeeProfile } from './pages/EmployeeProfile';
-import { AuditLogs, MasterPage, NotificationsPage, OrgSettings, UsersPage } from './pages/Admin';
+import { AuditLogs, NotificationsPage, OrgSettings, UsersPage } from './pages/Admin';
+import { HierarchyPage, MASTER_KINDS, MasterPage } from './pages/Masters';
+import { HolidayCalendarPage } from './pages/Holidays';
+import { DayRecordsPage } from './pages/DayRecords';
+import { AttendanceConfigPage, LeaveConfigPage, WorkflowsPage } from './pages/Rules';
 
 const useHash = () => {
   const read = () => location.hash.replace(/^#\/?/, '');
@@ -17,21 +21,18 @@ const useHash = () => {
   return h;
 };
 
-const MASTERS: Record<string, [string, string, string]> = {
-  departments: ['department', 'Departments', 'Department'], designations: ['designation', 'Designations', 'Designation'], locations: ['location', 'Locations', 'Location'],
-  'business-units': ['businessUnit', 'Business Units', 'Business Unit'], 'employee-types': ['employeeType', 'Employee Types', 'Employee Type'],
-};
 const SOON: Record<string, string> = {
   'attendance-dashboard': 'Attendance Dashboard', 'my-attendance': 'My Attendance', regularization: 'Regularization', integrations: 'Attendance Integrations',
   'leave-dashboard': 'Leave Dashboard', 'apply-leave': 'Apply Leave', 'leave-balance': 'Leave Balance', 'my-requests': 'My Requests', payroll: 'Payroll',
   'reports-dashboard': 'Reports Dashboard', 'muster-roll': 'Muster Roll', 'system-settings': 'System Settings',
 };
 // Routes the server will refuse for a given effective role; mirrored here only to avoid dead-end screens
-const ADMIN_ONLY = ['departments', 'designations', 'locations', 'business-units', 'employee-types', 'org-settings', 'audit-logs', 'employees/new', 'integrations', 'system-settings'];
+const PERM_ROUTES: Record<string, string> = { hierarchy: 'orgStructure', 'attendance-config': 'attendanceConfig', 'leave-config': 'leaveConfig', 'approval-workflows': 'approvalWorkflows' };
+const ADMIN_ONLY = ['org-settings', 'audit-logs', 'employees/new', 'integrations', 'system-settings'];
 const NO_EMPLOYEE = ['employees', 'attendance-dashboard', 'leave-dashboard', 'reports-dashboard', 'muster-roll'];
 
 const Shell: React.FC = () => {
-  const { me, role } = useAuth();
+  const { me, role, can } = useAuth();
   const hash = useHash();
   const [menu, setMenu] = useState(false);
   const [path, query = ''] = hash.split('?');
@@ -40,14 +41,20 @@ const Shell: React.FC = () => {
   const route = seg[0] === 'employees' ? 'employees' : key;
 
   let page: React.ReactNode;
-  const denied = (['super_admin', 'hr_admin'].includes(role) ? [] : ADMIN_ONLY).includes(path.replace(/\/$/, '') || key) || (role === 'employee' && NO_EMPLOYEE.includes(path.replace(/\/$/, ''))) || (role !== 'super_admin' && key === 'users');
+  const denied = (['super_admin', 'hr_admin'].includes(role) ? [] : ADMIN_ONLY).includes(path.replace(/\/$/, '') || key) || (role === 'employee' && NO_EMPLOYEE.includes(path.replace(/\/$/, ''))) || (role !== 'super_admin' && (key === 'users' || key === 'day-records')) || (MASTER_KINDS[key] ? !can(MASTER_KINDS[key].perm) : PERM_ROUTES[key] ? !can(PERM_ROUTES[key]) : false);
   if (denied) page = <ErrorState error="You do not have access to this page." />;
   else if (key === 'dashboard') page = <Dashboard />;
   else if (key === 'employees' && seg[1] === 'new') page = <EmployeeForm />;
   else if (key === 'employees' && seg[1] && seg[2] === 'edit') page = <EmployeeForm key={seg[1]} code={seg[1]} />;
   else if (key === 'employees' && seg[1]) page = <EmployeeProfile key={seg[1]} code={seg[1]} />;
   else if (key === 'employees') page = <EmployeeList initialQ={new URLSearchParams(query).get('q') || ''} />;
-  else if (MASTERS[key]) page = <MasterPage key={key} kind={MASTERS[key][0]} title={MASTERS[key][1]} singular={MASTERS[key][2]} />;
+  else if (MASTER_KINDS[key]) page = <MasterPage key={key} route={key} />;
+  else if (key === 'day-records') page = <DayRecordsPage />;
+  else if (key === 'hierarchy') page = <HierarchyPage />;
+  else if (key === 'holiday-calendar') page = <HolidayCalendarPage />;
+  else if (key === 'attendance-config') page = <AttendanceConfigPage />;
+  else if (key === 'leave-config') page = <LeaveConfigPage />;
+  else if (key === 'approval-workflows') page = <WorkflowsPage />;
   else if (key === 'users') page = <UsersPage />;
   else if (key === 'org-settings') page = <OrgSettings />;
   else if (key === 'audit-logs') page = <AuditLogs />;

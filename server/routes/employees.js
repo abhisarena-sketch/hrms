@@ -1,8 +1,9 @@
 const router = require('express').Router();
-const { Employee, PreviousEmployment, Master, Organization, Counter, User, Notification } = require('../models');
+const { Employee, PreviousEmployment, Master, HolidayCalendar, Organization, Counter, User, Notification } = require('../models');
 const { blindIndex, encrypt, decrypt, maskAadhaar, maskPan } = require('../crypto');
 const { limiters } = require('../ratelimit');
 const { HttpError, bad, auth, allow, audit, isId, esc, paging } = require('../lib');
+const { chainFor } = require('./config');
 
 router.use(auth);
 router.use((req, res, next) => (req.method === 'GET' ? next() : limiters.write(req, res, next)));
@@ -11,7 +12,7 @@ const ADMIN = ['super_admin', 'hr_admin'];
 const SELF_EDITABLE = ['preferredName', 'personalEmail', 'mobile', 'currentAddress', 'permanentAddress', 'emergencyContactName', 'emergencyContactRelationship', 'emergencyContactPhone', 'profilePicture', 'aadhaar', 'pan'];
 const TEXT = ['firstName', 'middleName', 'lastName', 'preferredName', 'currentAddress', 'permanentAddress', 'emergencyContactName', 'emergencyContactRelationship'];
 const DATES = ['dateOfBirth', 'dateOfJoining', 'confirmationDate'];
-const MASTER_REFS = { departmentId: 'department', designationId: 'designation', locationId: 'location', businessUnitId: 'businessUnit', employeeTypeId: 'employeeType' };
+const MASTER_REFS = { departmentId: 'department', subDepartmentId: 'subDepartment', designationId: 'designation', jobLevelId: 'jobLevel', locationId: 'location', businessUnitId: 'businessUnit', employeeTypeId: 'employeeType' };
 const PERSON_REFS = ['reportingManagerId', 'hrManagerId'];
 const STATUSES = ['active', 'probation', 'notice_period', 'resigned', 'terminated', 'inactive'];
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -27,8 +28,8 @@ const listScope = (req) => req.role === 'manager' ? { $or: [{ reportingManagerId
 
 // ---------- serialisation (never emits ciphertext or raw Aadhaar/PAN) ----------
 const lookups = async (org) => {
-  const ms = await Master.find({ organizationId: org }).select('name').lean();
-  return new Map(ms.map((m) => [String(m._id), m.name]));
+  const [ms, cals] = await Promise.all([Master.find({ organizationId: org }).select('name').lean(), HolidayCalendar.find({ organizationId: org }).select('name').lean()]);
+  return new Map([...ms, ...cals].map((m) => [String(m._id), m.name]));
 };
 const peopleNames = async (org, docs) => {
   const ids = [...new Set(docs.flatMap((d) => [d.reportingManagerId, d.hrManagerId]).filter(Boolean).map(String))];
@@ -50,6 +51,9 @@ const view = (e, req, names, people, full) => {
   Object.assign(o, {
     dateOfBirth: e.dateOfBirth, gender: e.gender, personalEmail: e.personalEmail, mobile: e.mobile, confirmationDate: e.confirmationDate,
     employeeTypeId: e.employeeTypeId, employeeType: names.get(String(e.employeeTypeId)),
+    subDepartmentId: e.subDepartmentId, subDepartment: names.get(String(e.subDepartmentId)),
+    jobLevelId: e.jobLevelId, jobLevel: names.get(String(e.jobLevelId)),
+    holidayCalendarId: e.holidayCalendarId, holidayCalendar: names.get(String(e.holidayCalendarId)),
     businessUnitId: e.businessUnitId, businessUnit: names.get(String(e.businessUnitId)),
     hrManagerId: e.hrManagerId, hrManager: people.get(String(e.hrManagerId))?.name,
     currentAddress: e.currentAddress, permanentAddress: e.permanentAddress,
@@ -70,9 +74,10 @@ const find = async (req, idOrCode) => {
 };
 
 // ---------- validation ----------
-const parse = async (req, body, { partial, fields }) => {
+const parse = async (req, body, { partial, fields, current }) => {
   const errors = {}, data = {};
   const has = (k) => body[k] !== undefined && (!fields || fields.includes(k));
+  const unchanged = (k) => current && String(current[k] ?? '') === String(body[k]);
   for (const k of TEXT) if (has(k)) data[k] = String(body[k] ?? '').trim();
   for (const k of ['firstName', 'lastName']) if (!partial && !data[k]) errors[k] = 'Required';
   for (const k of ['firstName', 'lastName']) if (has(k) && !data[k]) errors[k] = 'Required';
@@ -97,11 +102,25 @@ const parse = async (req, body, { partial, fields }) => {
   }
   for (const [k, kind] of Object.entries(MASTER_REFS)) if (has(k)) {
     if (!body[k]) data[k] = undefined;
-    else if (!isId(body[k]) || !(await Master.exists({ _id: body[k], organizationId: req.org, kind }))) errors[k] = 'Invalid selection'; else data[k] = body[k];
+    // only configured options; a newly chosen one must be active (keeping an already-assigned inactive one is fine)
+    else if (!isId(body[k]) || !(await Master.exists({ _id: body[k], organizationId: req.org, kind, ...(unchanged(k) ? {} : { active: true }) }))) errors[k] = 'Choose one of the configured options'; else data[k] = body[k];
+  }
+  if (has('holidayCalendarId')) {
+    const k = 'holidayCalendarId';
+    if (!body[k]) data[k] = undefined;
+    else if (!isId(body[k]) || !(await HolidayCalendar.exists({ _id: body[k], organizationId: req.org, ...(unchanged(k) ? {} : { active: true }) }))) errors[k] = 'Choose one of the configured options'; else data[k] = body[k];
   }
   for (const k of PERSON_REFS) if (has(k)) {
     if (!body[k]) data[k] = undefined;
     else if (!isId(body[k]) || !(await Employee.exists({ _id: body[k], organizationId: req.org }))) errors[k] = 'Invalid selection'; else data[k] = body[k];
+  }
+  // A sub-department must belong to the employee's department
+  const dept = 'departmentId' in data ? data.departmentId : current?.departmentId;
+  const sub = 'subDepartmentId' in data ? data.subDepartmentId : current?.subDepartmentId;
+  if (sub && !errors.subDepartmentId && !errors.departmentId && !(await Master.exists({ _id: sub, organizationId: req.org, parentId: dept }))) errors.subDepartmentId = 'Does not belong to the selected department';
+  // Reporting lines must not loop back to the employee
+  if (data.reportingManagerId && !errors.reportingManagerId && current && (await reportsTo(req.org, data.reportingManagerId, current._id))) {
+    errors.reportingManagerId = String(data.reportingManagerId) === String(current._id) ? 'An employee cannot report to themselves' : 'This would create a circular reporting relationship';
   }
   // Sensitive: validated here, encrypted by the caller. Empty = leave unchanged.
   const sensitive = {};
@@ -115,6 +134,17 @@ const parse = async (req, body, { partial, fields }) => {
   }
   if (Object.keys(errors).length) throw bad(errors);
   return { data, sensitive };
+};
+// True if `start` is `target` or has `target` anywhere above them in the reporting line (the visited set also stops on pre-existing loops).
+const reportsTo = async (org, start, target) => {
+  const seen = new Set();
+  for (let id = String(start); id && id !== 'undefined' && !seen.has(id); ) {
+    if (id === String(target)) return true;
+    seen.add(id);
+    const m = await Employee.findOne({ _id: id, organizationId: org }).select('reportingManagerId').lean();
+    id = m?.reportingManagerId && String(m.reportingManagerId);
+  }
+  return false;
 };
 const applySensitive = (doc, s) => {
   if (s.aadhaar) { doc.aadhaarEnc = encrypt(s.aadhaar); doc.aadhaarHint = s.aadhaar.slice(-4); doc.aadhaarIdx = blindIndex('aadhaar', s.aadhaar); }
@@ -194,6 +224,11 @@ router.post('/', allow(...ADMIN), async (req, res) => {
   res.status(201).json(view(emp, req, await lookups(req.org), await peopleNames(req.org, [emp]), true));
 });
 
+router.get('/:id/hierarchy', async (req, res) => {
+  const e = await find(req, req.params.id);
+  res.json(await chainFor(req.org, e));
+});
+
 router.get('/:id', async (req, res) => {
   const e = await find(req, req.params.id);
   res.json(view(e, req, await lookups(req.org), await peopleNames(req.org, [e]), true));
@@ -203,7 +238,7 @@ router.put('/:id', async (req, res) => {
   const e = await find(req, req.params.id);
   const admin = ADMIN.includes(req.role);
   if (!admin && !isSelf(req, e)) throw new HttpError(403, 'You do not have permission to do this');
-  const { data, sensitive } = await parse(req, req.body, { partial: true, fields: admin ? undefined : SELF_EDITABLE });
+  const { data, sensitive } = await parse(req, req.body, { partial: true, fields: admin ? undefined : SELF_EDITABLE, current: e });
   if (data.officialEmail && data.officialEmail !== e.officialEmail && (await Employee.exists({ organizationId: req.org, officialEmail: data.officialEmail, _id: { $ne: e._id } }))) throw bad({ officialEmail: 'Already in use' });
   await checkUnique(req, sensitive, e._id);
   const changed = Object.keys(data).filter((k) => String(e[k] ?? '') !== String(data[k] ?? ''));

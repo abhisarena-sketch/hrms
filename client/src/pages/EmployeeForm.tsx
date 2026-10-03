@@ -7,7 +7,7 @@ import { useMasters } from './Employees';
 
 const EMPTY: Record<string, any> = {
   profilePicture: '', firstName: '', middleName: '', lastName: '', preferredName: '', dateOfBirth: '', gender: '', officialEmail: '', personalEmail: '', mobile: '',
-  dateOfJoining: '', confirmationDate: '', employmentStatus: 'active', employeeTypeId: '', departmentId: '', designationId: '', locationId: '', businessUnitId: '',
+  dateOfJoining: '', confirmationDate: '', employmentStatus: 'active', employeeTypeId: '', departmentId: '', subDepartmentId: '', designationId: '', jobLevelId: '', locationId: '', businessUnitId: '', holidayCalendarId: '',
   reportingManagerId: '', hrManagerId: '', currentAddress: '', permanentAddress: '', emergencyContactName: '', emergencyContactRelationship: '', emergencyContactPhone: '', aadhaar: '', pan: '',
 };
 const REQUIRED = ['firstName', 'lastName', 'officialEmail', 'dateOfJoining'];
@@ -45,8 +45,14 @@ export const EmployeeForm: React.FC<{ code?: string }> = ({ code }) => {
 
   if (existing.error) return <ErrorState error={existing.error} onRetry={existing.reload} />;
   if (!v || masters.loading || !masters.data) return <Spinner />;
+  const m = masters.data;
   const limited = edit && !existing.data?.canEdit; // an employee editing their own profile
-  const set = (k: string, val: any) => { setV({ ...v, [k]: val }); setErrors({ ...errors, [k]: '' }); };
+  const set = (k: string, val: any) => {
+    const next = { ...v, [k]: val };
+    // sub-departments belong to one department, so changing the department clears a stale choice
+    if (k === 'departmentId' && !m.subDepartment.some((s) => s.id === next.subDepartmentId && s.parentId === val)) next.subDepartmentId = '';
+    setV(next); setErrors({ ...errors, [k]: '', ...(k === 'departmentId' && { subDepartmentId: '' }) });
+  };
   const text = (k: string, label: string, props: React.InputHTMLAttributes<HTMLInputElement> = {}, locked = false) => (
     <Field label={label} error={errors[k]} required={REQUIRED.includes(k)}>
       <input className={inputCls} value={v[k]} onChange={(e) => set(k, e.target.value)} disabled={locked || (limited && !['preferredName', 'personalEmail', 'mobile', 'profilePicture'].includes(k) && !k.startsWith('emergency') && !k.endsWith('Address') && k !== 'aadhaar' && k !== 'pan')} {...props} />
@@ -59,7 +65,6 @@ export const EmployeeForm: React.FC<{ code?: string }> = ({ code }) => {
       </select>
     </Field>
   );
-  const m = masters.data;
   const opt = (xs: { id: string; name: string; active: boolean }[], cur: string) => xs.filter((x) => x.active || x.id === cur).map((x) => ({ value: x.id, label: x.name }));
   const pplOpts = (people.data || []).filter((p) => p.id !== existing.data?.id).map((p) => ({ value: p.id, label: p.label }));
 
@@ -107,8 +112,11 @@ export const EmployeeForm: React.FC<{ code?: string }> = ({ code }) => {
         {text('dateOfJoining', 'Date of Joining', { type: 'date' })}{text('confirmationDate', 'Confirmation Date', { type: 'date' })}
         {select('employmentStatus', 'Employment Status', [['active', 'Active'], ['probation', 'Probation'], ['notice_period', 'Notice Period'], ['resigned', 'Resigned'], ['terminated', 'Terminated'], ['inactive', 'Inactive']].map(([value, label]) => ({ value, label })))}
         {select('employeeTypeId', 'Employee Type', opt(m.employeeType, v.employeeTypeId))}{select('departmentId', 'Department', opt(m.department, v.departmentId))}
-        {select('designationId', 'Designation', opt(m.designation, v.designationId))}{select('locationId', 'Location', opt(m.location, v.locationId))}
-        {select('businessUnitId', 'Business Unit', opt(m.businessUnit, v.businessUnitId))}{select('reportingManagerId', 'Reporting Manager', pplOpts)}{select('hrManagerId', 'HR Manager', pplOpts)}
+        {select('subDepartmentId', 'Sub-department', opt(m.subDepartment.filter((x) => x.parentId === v.departmentId), v.subDepartmentId))}
+        {select('designationId', 'Designation', opt(m.designation, v.designationId))}{select('jobLevelId', 'Job Level / Band', opt(m.jobLevel, v.jobLevelId))}
+        {select('locationId', 'Location', opt(m.location, v.locationId))}{select('businessUnitId', 'Business Unit', opt(m.businessUnit, v.businessUnitId))}
+        {select('holidayCalendarId', 'Holiday Calendar', opt(m.calendar, v.holidayCalendarId))}
+        {select('reportingManagerId', 'Reporting Manager', pplOpts)}{select('hrManagerId', 'HR Manager', pplOpts)}
       </>)}
       {section('Contact & Address', <>
         <Field label="Current Address" error={errors.currentAddress} className="sm:col-span-2 lg:col-span-3"><textarea rows={2} className={inputCls} value={v.currentAddress} onChange={(e) => set('currentAddress', e.target.value)} /></Field>

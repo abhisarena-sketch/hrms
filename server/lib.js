@@ -37,6 +37,16 @@ const allow = (...roles) => (req, _res, next) => {
   next();
 };
 
+// Permission -> roles. Super Admin holds all; HR Admin holds the HR configuration areas; Manager/Employee none.
+const HR = ['super_admin', 'hr_admin'];
+const PERMISSIONS = Object.fromEntries(['orgStructure', 'departments', 'designations', 'jobLevels', 'businessUnits', 'locations', 'employeeTypes',
+  'holidayCalendar', 'attendanceConfig', 'leaveConfig', 'approvalWorkflows'].map((p) => [p, HR]));
+const can = (perm) => (req, _res, next) => {
+  if (!PERMISSIONS[perm].includes(req.role)) throw new HttpError(403, 'You do not have permission to do this');
+  next();
+};
+const permissionsFor = (role) => Object.keys(PERMISSIONS).filter((p) => PERMISSIONS[p].includes(role));
+
 // Audit entries never take free-form values from callers: detail is short, built from field names.
 const audit = (req, action, { employee, detail, user } = {}) => AuditLog.create({
   organizationId: req.org || user?.organizationId,
@@ -54,4 +64,4 @@ const paging = (q, max = 100) => {
   return { limit, page, skip: (page - 1) * limit };
 };
 
-module.exports = { HttpError, bad, COOKIE, SESSION_MS, cookieOpts, readCookie, auth, allow, audit, isId, esc, paging };
+module.exports = { HttpError, bad, COOKIE, SESSION_MS, cookieOpts, readCookie, auth, allow, can, permissionsFor, PERMISSIONS, audit, isId, esc, paging };

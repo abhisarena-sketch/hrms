@@ -6,7 +6,12 @@ const org = { type: ObjectId, ref: 'Organization', required: true, index: true }
 const Organization = mongoose.model('Organization', new Schema({
   name: { type: String, required: true },
   code: { type: String, required: true, unique: true },
-  country: String, currency: String, timezone: String, logo: String,
+  country: { type: String, default: 'India' }, currency: { type: String, default: 'INR' }, timezone: { type: String, default: 'Asia/Kolkata' }, logo: String,
+  financialYearStartMonth: { type: Number, default: 4 }, // 1-12; 4 = April-March
+  dateFormat: { type: String, default: 'DD/MM/YYYY' }, timeFormat: { type: String, default: '12h' },
+  weekStartDay: { type: Number, default: 1 }, // 0 = Sunday
+  defaultWorkingDays: { type: [Number], default: [1, 2, 3, 4, 5] },
+  defaultHolidayCalendarId: { type: ObjectId, ref: 'HolidayCalendar' },
 }, { timestamps: true }));
 
 // Atomic per-org sequence (employee IDs)
@@ -35,15 +40,108 @@ const Session = mongoose.model('Session', new Schema({
   expiresAt: { type: Date, expires: 0 },
 }));
 
-// kind: department | designation | location | businessUnit | employeeType
+// One collection for the small org-structure lists. Kind-specific rules live in routes/config.js.
+const KINDS = ['department', 'subDepartment', 'designation', 'jobLevel', 'location', 'businessUnit', 'employeeType'];
 const Master = mongoose.model('Master', (() => {
   const s = new Schema({
     organizationId: org,
-    kind: { type: String, required: true, enum: ['department', 'designation', 'location', 'businessUnit', 'employeeType'] },
+    kind: { type: String, required: true, enum: KINDS },
     name: { type: String, required: true, trim: true },
+    code: String,
+    description: String,
     active: { type: Boolean, default: true },
+    headId: { type: ObjectId, ref: 'Employee' },        // department / business unit head
+    parentId: { type: ObjectId, ref: 'Master' },        // sub-department -> department
+    departmentId: { type: ObjectId, ref: 'Master' },    // designation -> department
+    jobLevelId: { type: ObjectId, ref: 'Master' },      // designation -> job level
+    address: String, city: String, state: String, country: String, pincode: String, // location
   }, { timestamps: true });
   s.index({ organizationId: 1, kind: 1, name: 1 }, { unique: true });
+  s.index({ organizationId: 1, kind: 1, code: 1 }, { unique: true, partialFilterExpression: { code: { $type: 'string' } } });
+  return s;
+})());
+
+const HolidayCalendar = mongoose.model('HolidayCalendar', (() => {
+  const s = new Schema({
+    organizationId: org,
+    name: { type: String, required: true, trim: true },
+    year: Number,
+    locationId: { type: ObjectId, ref: 'Master' }, // empty = applies to every location
+    active: { type: Boolean, default: true },
+    holidays: [{
+      name: { type: String, required: true, trim: true },
+      date: { type: Date, required: true },
+      type: { type: String, enum: ['national', 'regional', 'company', 'optional'], required: true },
+      locationId: { type: ObjectId, ref: 'Master' },
+      description: String,
+      active: { type: Boolean, default: true },
+    }],
+  }, { timestamps: true });
+  s.index({ organizationId: 1, name: 1 }, { unique: true });
+  return s;
+})());
+
+const AttendanceCode = mongoose.model('AttendanceCode', (() => {
+  const s = new Schema({
+    organizationId: org,
+    code: { type: String, required: true }, name: { type: String, required: true, trim: true },
+    category: { type: String, enum: ['present', 'absent', 'half_day', 'leave', 'weekly_off', 'holiday'], required: true },
+    description: String, active: { type: Boolean, default: true },
+  }, { timestamps: true });
+  s.index({ organizationId: 1, code: 1 }, { unique: true });
+  return s;
+})());
+
+const AttendanceConfig = mongoose.model('AttendanceConfig', new Schema({
+  organizationId: { ...org, unique: true },
+  workingDays: [Number], weeklyOff: [Number],
+  shiftStart: String, shiftEnd: String,              // HH:MM
+  gracePeriodMinutes: Number,
+  lateComing: { allowedPerMonth: Number, action: String },
+  earlyLeaving: { allowedPerMonth: Number, action: String },
+  minimumWorkingHours: Number, halfDayHours: Number, fullDayHours: Number,
+}, { timestamps: true }));
+
+const LeaveType = mongoose.model('LeaveType', (() => {
+  const s = new Schema({
+    organizationId: org,
+    name: { type: String, required: true, trim: true }, code: { type: String, required: true },
+    paid: { type: Boolean, default: true },
+    annualEntitlement: { type: Number, default: 0 },
+    accrualFrequency: { type: String, enum: ['none', 'monthly', 'quarterly', 'half_yearly', 'yearly'], default: 'yearly' },
+    carryForward: { type: Boolean, default: false }, maxCarryForward: { type: Number, default: 0 },
+    encashmentAllowed: { type: Boolean, default: false }, requiresApproval: { type: Boolean, default: true },
+    active: { type: Boolean, default: true },
+  }, { timestamps: true });
+  s.index({ organizationId: 1, code: 1 }, { unique: true });
+  s.index({ organizationId: 1, name: 1 }, { unique: true });
+  return s;
+})());
+
+// Minimal per-employee, per-day records (no apply/approve/calculation engine yet)
+const dayRecord = (extra) => {
+  const s = new Schema({ organizationId: org, employee: { type: ObjectId, ref: 'Employee', required: true }, date: { type: Date, required: true }, ...extra }, { timestamps: true });
+  s.index({ organizationId: 1, employee: 1, date: 1 }, { unique: true });
+  return s;
+};
+const LeaveRecord = mongoose.model('LeaveRecord', dayRecord({ leaveTypeId: { type: ObjectId, ref: 'LeaveType', required: true } }));
+const AttendanceRecord = mongoose.model('AttendanceRecord', dayRecord({ codeId: { type: ObjectId, ref: 'AttendanceCode', required: true } }));
+
+// One active workflow per request type; levels run in `sequence` order.
+const ApprovalWorkflow = mongoose.model('ApprovalWorkflow', (() => {
+  const s = new Schema({
+    organizationId: org,
+    name: { type: String, required: true, trim: true },
+    requestType: { type: String, required: true, enum: ['leave', 'attendance_regularization', 'employee_request', 'payroll', 'other'] },
+    active: { type: Boolean, default: true },
+    levels: [{
+      sequence: { type: Number, required: true },
+      approverType: { type: String, required: true, enum: ['reporting_manager', 'hr_manager', 'department_head', 'business_unit_head', 'role', 'employee'] },
+      role: String, approverId: { type: ObjectId, ref: 'Employee' },
+      active: { type: Boolean, default: true },
+    }],
+  }, { timestamps: true });
+  s.index({ organizationId: 1, requestType: 1 }, { unique: true, partialFilterExpression: { active: true } });
   return s;
 })());
 
@@ -65,7 +163,8 @@ const Employee = mongoose.model('Employee', (() => {
     dateOfJoining: { type: Date, required: true },
     confirmationDate: Date,
     employmentStatus: { type: String, enum: ['active', 'probation', 'notice_period', 'resigned', 'terminated', 'inactive'], default: 'active' },
-    employeeTypeId: empRef(), departmentId: empRef(), designationId: empRef(), locationId: empRef(), businessUnitId: empRef(),
+    employeeTypeId: empRef(), departmentId: empRef(), subDepartmentId: empRef(), designationId: empRef(), jobLevelId: empRef(), locationId: empRef(), businessUnitId: empRef(),
+    holidayCalendarId: { type: ObjectId, ref: 'HolidayCalendar' },
     reportingManagerId: { type: ObjectId, ref: 'Employee' },
     hrManagerId: { type: ObjectId, ref: 'Employee' },
     currentAddress: String, permanentAddress: String,
@@ -114,4 +213,4 @@ const Notification = mongoose.model('Notification', new Schema({
   at: { type: Date, default: Date.now },
 }));
 
-module.exports = { Organization, Counter, User, Session, Master, Employee, PreviousEmployment, AuditLog, Notification };
+module.exports = { Organization, Counter, User, Session, Master, KINDS, HolidayCalendar, AttendanceCode, AttendanceConfig, LeaveType, ApprovalWorkflow, LeaveRecord, AttendanceRecord, Employee, PreviousEmployment, AuditLog, Notification };

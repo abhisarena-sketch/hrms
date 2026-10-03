@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
   ArrowLeft, Bell, Briefcase, Building2, CalendarDays, ChevronDown, ChevronRight, Clock, Cog, FileBarChart, IdCard, LayoutDashboard, LogOut, MapPin, Menu,
-  Moon, ScrollText, Search, Settings, ShieldAlert, Sun, Tags, UserCog, UserRound, Users, Wallet, Layers, X,
+  Moon, Network, BarChart3, GitBranch, ScrollText, Search, Settings, ShieldAlert, Sun, Tags, UserCog, UserRound, Users, Wallet, Layers, X,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { useTheme } from '../context/ThemeContext';
@@ -10,7 +10,7 @@ import { Avatar } from './ui';
 
 export const go = (path: string) => { location.hash = '#/' + path.replace(/^\//, ''); };
 
-interface Item { path: string; label: string; icon: React.ElementType; roles?: string[] }
+interface Item { path: string; label: string; icon: React.ElementType; roles?: string[]; perm?: string }
 interface Group { label: string; icon?: React.ElementType; items: Item[]; roles?: string[] }
 
 const ADMIN = ['super_admin', 'hr_admin'];
@@ -18,23 +18,30 @@ const NAV: (Item | Group)[] = [
   { path: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
   { label: 'Employee Core', icon: Users, roles: ['super_admin', 'hr_admin', 'manager'], items: [
     { path: 'employees', label: 'Employees', icon: Users },
-    { path: 'departments', label: 'Departments', icon: Building2, roles: ADMIN },
-    { path: 'designations', label: 'Designations', icon: Briefcase, roles: ADMIN },
-    { path: 'locations', label: 'Locations', icon: MapPin, roles: ADMIN },
-    { path: 'business-units', label: 'Business Units', icon: Layers, roles: ADMIN },
-    { path: 'employee-types', label: 'Employee Types', icon: Tags, roles: ADMIN },
+  ] },
+  { label: 'Organization', icon: Network, roles: ADMIN, items: [
+    { path: 'departments', label: 'Departments', icon: Building2, perm: 'departments' },
+    { path: 'sub-departments', label: 'Sub-departments', icon: Building2, perm: 'departments' },
+    { path: 'designations', label: 'Designations', icon: Briefcase, perm: 'designations' },
+    { path: 'job-levels', label: 'Job Levels', icon: BarChart3, perm: 'jobLevels' },
+    { path: 'business-units', label: 'Business Units', icon: Layers, perm: 'businessUnits' },
+    { path: 'locations', label: 'Locations', icon: MapPin, perm: 'locations' },
+    { path: 'employee-types', label: 'Employee Types', icon: Tags, perm: 'employeeTypes' },
+    { path: 'hierarchy', label: 'Reporting Hierarchy', icon: Network, perm: 'orgStructure' },
   ] },
   { label: 'Attendance', icon: Clock, items: [
     { path: 'attendance-dashboard', label: 'Attendance Dashboard', icon: Clock, roles: ['super_admin', 'hr_admin', 'manager'] },
     { path: 'my-attendance', label: 'My Attendance', icon: Clock },
     { path: 'regularization', label: 'Regularization', icon: Clock },
     { path: 'integrations', label: 'Integrations', icon: Cog, roles: ADMIN },
+    { path: 'attendance-config', label: 'Attendance Configuration', icon: Cog, perm: 'attendanceConfig' },
   ] },
   { label: 'Leave', icon: CalendarDays, items: [
     { path: 'leave-dashboard', label: 'Leave Dashboard', icon: CalendarDays, roles: ['super_admin', 'hr_admin', 'manager'] },
     { path: 'apply-leave', label: 'Apply Leave', icon: CalendarDays },
     { path: 'leave-balance', label: 'Leave Balance', icon: CalendarDays },
     { path: 'my-requests', label: 'My Requests', icon: CalendarDays },
+    { path: 'leave-config', label: 'Leave Configuration', icon: Cog, perm: 'leaveConfig' },
   ] },
   { path: 'payroll', label: 'Payroll', icon: Wallet },
   { label: 'Reports', icon: FileBarChart, roles: ['super_admin', 'hr_admin', 'manager'], items: [
@@ -44,6 +51,9 @@ const NAV: (Item | Group)[] = [
   { label: 'Administration', icon: Settings, items: [
     { path: 'users', label: 'Users', icon: UserCog, roles: ['super_admin'] },
     { path: 'org-settings', label: 'Organization Settings', icon: Building2, roles: ADMIN },
+    { path: 'day-records', label: 'Day Records', icon: CalendarDays, roles: ['super_admin'] },
+    { path: 'holiday-calendar', label: 'Holiday Calendar', icon: CalendarDays },
+    { path: 'approval-workflows', label: 'Approval Workflows', icon: GitBranch, perm: 'approvalWorkflows' },
     { path: 'notifications', label: 'Notifications', icon: Bell },
     { path: 'audit-logs', label: 'Audit Logs', icon: ScrollText, roles: ADMIN },
     { path: 'system-settings', label: 'System Settings', icon: Settings, roles: ADMIN },
@@ -52,8 +62,8 @@ const NAV: (Item | Group)[] = [
 const isGroup = (x: Item | Group): x is Group => 'items' in x;
 
 export const Sidebar: React.FC<{ route: string; open: boolean; onClose: () => void }> = ({ route, open, onClose }) => {
-  const { role, me } = useAuth();
-  const allowed = (r?: string[]) => !r || r.includes(role);
+  const { role, me, can } = useAuth();
+  const allowed = (r?: string[], perm?: string) => (!r || r.includes(role)) && (!perm || can(perm));
   const [collapsed, setCollapsed] = useState<Record<string, boolean>>({});
   const link = (it: Item, nested = false) => (
     <a key={it.path} href={`#/${it.path}`} onClick={onClose} aria-current={route === it.path ? 'page' : undefined}
@@ -77,8 +87,8 @@ export const Sidebar: React.FC<{ route: string; open: boolean; onClose: () => vo
         </div>
         <nav className="flex-1 overflow-y-auto p-3 space-y-1" aria-label="Main">
           {NAV.map((n) => {
-            if (!isGroup(n)) return allowed(n.roles) ? link(n) : null;
-            const items = n.items.filter((i) => allowed(i.roles));
+            if (!isGroup(n)) return allowed(n.roles, n.perm) ? link(n) : null;
+            const items = n.items.filter((i) => allowed(i.roles, i.perm));
             if (!allowed(n.roles) || !items.length) return null;
             const isOpen = !collapsed[n.label];
             return (

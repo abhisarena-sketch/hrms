@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Eye, EyeOff, Pencil, Plus, Trash2 } from 'lucide-react';
+import { ArrowRight, Eye, EyeOff, Pencil, Plus, Trash2 } from 'lucide-react';
 import { api, ApiError, fmtDate, isoDate } from '../api';
 import { Avatar, btnDanger, btnGhost, btnPrimary, card, EmptyState, ErrorState, Field, inputCls, Modal, Spinner, StatusBadge, useAsync, useConfirm, useToast } from '../components/ui';
 import { go } from '../components/Layout';
@@ -118,6 +118,26 @@ const PreviousEmployment: React.FC<{ code: string }> = ({ code }) => {
   );
 };
 
+const ReportingChain: React.FC<{ code: string }> = ({ code }) => {
+  const { data, error } = useAsync(() => api<{ label: string; name?: string; code?: string }[]>(`/employees/${code}/hierarchy`), [code]);
+  if (error || !data) return null;
+  return (
+    <Section title="Reporting Chain">
+      <div className="flex flex-wrap items-stretch gap-2">
+        {data.map((c, i) => (
+          <React.Fragment key={c.label}>
+            {i > 0 && <ArrowRight className="w-4 h-4 text-slate-400 self-center shrink-0" aria-hidden />}
+            <div className="rounded-lg border border-slate-200 dark:border-slate-700 px-3 py-2 min-w-32">
+              <div className="text-[11px] uppercase tracking-wide text-slate-500 dark:text-slate-400">{c.label}</div>
+              <div className={`text-sm ${c.name ? 'font-medium text-slate-900 dark:text-white' : 'text-slate-400'}`}>{c.name || 'Not assigned'}</div>
+            </div>
+          </React.Fragment>
+        ))}
+      </div>
+    </Section>
+  );
+};
+
 export const EmployeeProfile: React.FC<{ code: string }> = ({ code }) => {
   const toast = useToast();
   const confirm = useConfirm();
@@ -149,10 +169,12 @@ export const EmployeeProfile: React.FC<{ code: string }> = ({ code }) => {
       </Grid></Section>
       <Section title="Employment Information"><Grid>
         <Row label="Date of Joining" value={fmtDate(e.dateOfJoining)} /><Row label="Confirmation Date" value={fmtDate(e.confirmationDate)} /><Row label="Employment Status" value={<StatusBadge status={e.employmentStatus} />} />
-        <Row label="Employee Type" value={e.employeeType} /><Row label="Department" value={e.department} /><Row label="Designation" value={e.designation} />
-        <Row label="Location" value={e.location} /><Row label="Business Unit" value={e.businessUnit} />
+        <Row label="Employee Type" value={e.employeeType} /><Row label="Department" value={e.department} /><Row label="Sub-department" value={e.subDepartment} />
+        <Row label="Designation" value={e.designation} /><Row label="Job Level / Band" value={e.jobLevel} /><Row label="Business Unit" value={e.businessUnit} />
+        <Row label="Location" value={e.location} /><Row label="Holiday Calendar" value={e.holidayCalendar} />
         <Row label="Reporting Manager" value={e.manager} /><Row label="HR Manager" value={e.hrManager} />
       </Grid></Section>
+      <ReportingChain code={code} />
       <Section title="Contact & Address"><Grid>
         <Row label="Current Address" value={e.currentAddress} /><Row label="Permanent Address" value={e.permanentAddress} /><div />
         <Row label="Emergency Contact Name" value={e.emergencyContactName} /><Row label="Relationship" value={e.emergencyContactRelationship} /><Row label="Emergency Contact Phone" value={e.emergencyContactPhone} />

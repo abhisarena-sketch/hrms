@@ -1,5 +1,5 @@
 import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
-import { AlertTriangle, CheckCircle2, ChevronLeft, ChevronRight, Clock, Inbox, Loader2, X, XCircle } from 'lucide-react';
+import { AlertTriangle, CheckCircle2, ChevronLeft, ChevronRight, Clock, Inbox, Loader2, Search, X, XCircle } from 'lucide-react';
 import { ApiError, STATUS_LABEL } from '../api';
 
 // ---------- styles ----------
@@ -127,14 +127,17 @@ export const Pagination: React.FC<{ page: number; pages: number; total: number; 
   </div>
 );
 
-export const Field: React.FC<{ label: string; error?: string; hint?: string; required?: boolean; children: React.ReactNode; className?: string }> = ({ label, error, hint, required, children, className }) => (
-  <label className={`block ${className || ''}`}>
+export const Field: React.FC<{ label: string; error?: string; hint?: string; required?: boolean; children: React.ReactNode; className?: string; group?: boolean }> = ({ label, error, hint, required, children, className, group }) => {
+  const Wrap = group ? 'div' : 'label'; // groups of checkboxes carry their own labels
+  return (
+  <Wrap className={`block ${className || ''}`}>
     <span className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">{label}{required && <span className="text-rose-500"> *</span>}</span>
     {children}
     {hint && !error && <span className="block text-xs text-slate-400 mt-1">{hint}</span>}
     {error && <span className="block text-xs text-rose-600 dark:text-rose-400 mt-1" role="alert">{error}</span>}
-  </label>
-);
+  </Wrap>
+  );
+};
 
 const BADGE: Record<string, string> = {
   active: 'bg-emerald-50 text-emerald-700 dark:bg-emerald-500/10 dark:text-emerald-300',
@@ -170,3 +173,25 @@ export function useAsync<T>(fn: () => Promise<T>, deps: React.DependencyList) {
 }
 
 export const errMsg = (e: unknown) => (e instanceof ApiError ? e.message : 'Something went wrong');
+
+// ---------- list helpers ----------
+export const Th: React.FC<{ cols: string[] }> = ({ cols }) => (
+  <thead className="bg-slate-50 dark:bg-slate-800/50 text-xs text-slate-500 dark:text-slate-400 text-left"><tr>{cols.map((c) => <th key={c} className="px-4 py-2.5 font-medium whitespace-nowrap">{c}</th>)}</tr></thead>
+);
+export const Pill: React.FC<{ on: boolean; yes: string; no: string }> = ({ on, yes, no }) => (
+  <span className={`px-2 py-0.5 rounded-full text-xs font-medium ${on ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-500/10 dark:text-emerald-300' : 'bg-slate-100 text-slate-600 dark:bg-slate-700/50 dark:text-slate-300'}`}>{on ? yes : no}</span>
+);
+export const useDebounced = (v: string) => { const [d, setD] = useState(v); useEffect(() => { const t = setTimeout(() => setD(v), 300); return () => clearTimeout(t); }, [v]); return d; };
+export const SearchBox: React.FC<{ value: string; onChange: (v: string) => void; label: string }> = ({ value, onChange, label }) => (
+  <div className="relative w-full sm:w-72"><Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" /><input className={`${inputCls} pl-9`} placeholder={label} aria-label={label} value={value} onChange={(e) => onChange(e.target.value)} /></div>
+);
+export const FilterSelect: React.FC<{ label: string; value: string; onChange: (v: string) => void; options: { value: string; label: string }[] }> = ({ label, value, onChange, options }) => (
+  <select aria-label={label} className={inputCls} style={{ width: 'auto' }} value={value} onChange={(e) => onChange(e.target.value)}>
+    <option value="">{label}</option>{options.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
+  </select>
+);
+export const STATUS_OPTS = [{ value: 'active', label: 'Active' }, { value: 'inactive', label: 'Inactive' }];
+export const RowActions: React.FC<{ children: React.ReactNode }> = ({ children }) => <div className="flex items-center justify-end gap-1">{children}</div>;
+export const IconBtn: React.FC<{ label: string; onClick: () => void; danger?: boolean; children: React.ReactNode }> = ({ label, onClick, danger, children }) => (
+  <button type="button" title={label} aria-label={label} onClick={onClick} className={`p-1.5 text-slate-500 cursor-pointer ${danger ? 'hover:text-rose-600' : 'hover:text-indigo-600'}`}>{children}</button>
+);

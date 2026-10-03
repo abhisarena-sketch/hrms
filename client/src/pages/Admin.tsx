@@ -1,56 +1,8 @@
 import React, { useEffect, useState } from 'react';
-import { Pencil, Plus, Search } from 'lucide-react';
-import { api, ApiError, fmtDateTime, qs, ROLE_LABEL } from '../api';
+import { Plus, Search } from 'lucide-react';
+import { api, ApiError, DAYS, fmtDateTime, MONTHS, qs, ROLE_LABEL } from '../api';
 import { useAuth } from '../context/AuthContext';
-import { Avatar, btnGhost, btnPrimary, card, EmptyState, ErrorState, Field, inputCls, Modal, PageHeader, Pagination, Spinner, useAsync, useConfirm, useToast } from '../components/ui';
-
-const Th: React.FC<{ cols: string[] }> = ({ cols }) => (
-  <thead className="bg-slate-50 dark:bg-slate-800/50 text-xs text-slate-500 dark:text-slate-400 text-left"><tr>{cols.map((c) => <th key={c} className="px-4 py-2.5 font-medium whitespace-nowrap">{c}</th>)}</tr></thead>
-);
-const Pill: React.FC<{ on: boolean; yes: string; no: string }> = ({ on, yes, no }) => (
-  <span className={`px-2 py-0.5 rounded-full text-xs font-medium ${on ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-500/10 dark:text-emerald-300' : 'bg-slate-100 text-slate-600 dark:bg-slate-700/50 dark:text-slate-300'}`}>{on ? yes : no}</span>
-);
-const useDebounced = (v: string) => { const [d, setD] = useState(v); useEffect(() => { const t = setTimeout(() => setD(v), 300); return () => clearTimeout(t); }, [v]); return d; };
-
-// ---------- masters ----------
-export const MasterPage: React.FC<{ kind: string; title: string; singular: string }> = ({ kind, title, singular }) => {
-  const { isAdmin } = useAuth();
-  const toast = useToast();
-  const { data, loading, error, reload } = useAsync(() => api<any[]>(`/masters/${kind}`), [kind]);
-  const [edit, setEdit] = useState<{ id?: string; name: string; active: boolean } | null>(null);
-  const [err, setErr] = useState('');
-  const save = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!edit!.name.trim()) return setErr('Required');
-    try {
-      await api(`/masters/${kind}${edit!.id ? '/' + edit!.id : ''}`, edit!.id ? 'PUT' : 'POST', { name: edit!.name, active: edit!.active });
-      toast(`${singular} saved`); setEdit(null); reload();
-    } catch (x) { setErr(x instanceof ApiError ? x.fields?.name || x.message : 'Save failed'); }
-  };
-  return (
-    <div className="space-y-4">
-      <PageHeader title={title} subtitle={`Manage ${title.toLowerCase()} used on employee records`} actions={isAdmin && <button className={btnPrimary} onClick={() => { setErr(''); setEdit({ name: '', active: true }); }}><Plus className="w-4 h-4" />Add {singular}</button>} />
-      <div className={`${card} overflow-hidden`}>
-        {loading && !data ? <Spinner /> : error ? <ErrorState error={error} onRetry={reload} /> : !data!.length ? <EmptyState title={`No ${title.toLowerCase()} yet`} /> : (
-          <table className="w-full text-sm"><Th cols={['Name', 'Employees', 'Status', '']} />
-            <tbody className="divide-y divide-slate-100 dark:divide-slate-800 text-slate-700 dark:text-slate-200">{data!.map((m) => (
-              <tr key={m.id}><td className="px-4 py-2.5 font-medium">{m.name}</td><td className="px-4 py-2.5">{m.employeeCount}</td><td className="px-4 py-2.5"><Pill on={m.active} yes="Active" no="Inactive" /></td>
-                <td className="px-4 py-2.5 text-right">{isAdmin && <button className="p-1.5 text-slate-500 hover:text-indigo-600 cursor-pointer" aria-label={`Edit ${m.name}`} onClick={() => { setErr(''); setEdit({ id: m.id, name: m.name, active: m.active }); }}><Pencil className="w-4 h-4" /></button>}</td></tr>
-            ))}</tbody></table>
-        )}
-      </div>
-      {edit && (
-        <Modal title={`${edit.id ? 'Edit' : 'Add'} ${singular.toLowerCase()}`} onClose={() => setEdit(null)} size="sm">
-          <form onSubmit={save} className="space-y-4" noValidate>
-            <Field label="Name" error={err} required><input className={inputCls} autoFocus value={edit.name} onChange={(e) => { setEdit({ ...edit, name: e.target.value }); setErr(''); }} maxLength={80} /></Field>
-            {edit.id && <label className="flex items-center gap-2 text-sm text-slate-700 dark:text-slate-200"><input type="checkbox" checked={edit.active} onChange={(e) => setEdit({ ...edit, active: e.target.checked })} />Active (inactive items are hidden from new employee forms)</label>}
-            <div className="flex justify-end gap-2"><button type="button" className={btnGhost} onClick={() => setEdit(null)}>Cancel</button><button className={btnPrimary}>Save</button></div>
-          </form>
-        </Modal>
-      )}
-    </div>
-  );
-};
+import { Avatar, btnGhost, btnPrimary, card, EmptyState, ErrorState, Field, inputCls, Modal, PageHeader, Pagination, Pill, Spinner, Th, useAsync, useConfirm, useDebounced, useToast } from '../components/ui';
 
 // ---------- organization settings ----------
 export const OrgSettings: React.FC = () => {
@@ -58,9 +10,10 @@ export const OrgSettings: React.FC = () => {
   const toast = useToast();
   const canEdit = role === 'super_admin';
   const { data, error, loading, reload } = useAsync(() => api<any>('/org'), []);
+  const calendars = useAsync(() => api<any[]>('/holiday-calendars?status=active'), []);
   const [v, setV] = useState<any>(null);
   const [errors, setErrors] = useState<Record<string, string>>({});
-  if (data && !v) setV({ ...data, logo: data.logo || '' });
+  if (data && !v) setV({ ...data, logo: data.logo || '', defaultHolidayCalendarId: data.defaultHolidayCalendarId || '' });
   if (loading && !v) return <Spinner />;
   if (error) return <ErrorState error={error} onRetry={reload} />;
   if (!v) return <Spinner />;
@@ -72,13 +25,23 @@ export const OrgSettings: React.FC = () => {
   };
   const save = async (e: React.FormEvent) => {
     e.preventDefault();
-    try { await api('/org', 'PUT', { name: v.name, code: v.code, country: v.country, currency: v.currency, timezone: v.timezone, logo: v.logo }); toast('Organization settings saved'); setErrors({}); await refresh(); reload(); } catch (x) { if (x instanceof ApiError && x.fields) setErrors(x.fields); toast(x instanceof ApiError ? x.message : 'Save failed', 'error'); }
+    try { await api('/org', 'PUT', {
+      name: v.name, code: v.code, country: v.country, currency: v.currency, timezone: v.timezone, logo: v.logo, financialYearStartMonth: Number(v.financialYearStartMonth), dateFormat: v.dateFormat,
+      timeFormat: v.timeFormat, weekStartDay: Number(v.weekStartDay), defaultWorkingDays: v.defaultWorkingDays, defaultHolidayCalendarId: v.defaultHolidayCalendarId || '',
+    }); toast('Organization settings saved'); setErrors({}); await refresh(); reload(); } catch (x) { if (x instanceof ApiError && x.fields) setErrors(x.fields); toast(x instanceof ApiError ? x.message : 'Save failed', 'error'); }
   };
   const t = (k: string, label: string, locked = false, hint?: string) => (
     <Field label={label} error={errors[k]} hint={hint}><input className={inputCls} value={v[k]} onChange={(e) => setV({ ...v, [k]: e.target.value })} disabled={!canEdit || locked} /></Field>
   );
+  const sel = (k: string, label: string, opts: { value: string; label: string }[], blank = false) => (
+    <Field label={label} error={errors[k]}>
+      <select className={inputCls} value={String(v[k] ?? '')} disabled={!canEdit} onChange={(e) => setV({ ...v, [k]: e.target.value })}>
+        {blank && <option value="">None</option>}{opts.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
+      </select>
+    </Field>
+  );
   return (
-    <form onSubmit={save} className="space-y-4 max-w-2xl">
+    <form onSubmit={save} className="space-y-4 max-w-3xl">
       <PageHeader title="Organization Settings" subtitle={canEdit ? undefined : 'Only the Super Admin can edit these settings'} />
       <div className={`${card} p-5 grid sm:grid-cols-2 gap-4`}>
         {t('name', 'Company Name')}{t('code', 'Company Code', false, 'Locked once employees exist, so Employee IDs stay valid')}{t('country', 'Country')}{t('currency', 'Currency')}{t('timezone', 'Timezone')}
@@ -87,6 +50,19 @@ export const OrgSettings: React.FC = () => {
             {v.logo ? <img src={v.logo} alt="Company logo" className="h-12 w-12 rounded-lg object-contain border border-slate-200 dark:border-slate-700" /> : <Avatar name={me?.org.name || 'R'} size={48} />}
             {canEdit && <><label className={`${btnGhost} cursor-pointer`}>Upload<input type="file" accept="image/png,image/jpeg,image/webp" className="sr-only" onChange={(e) => logo(e.target.files?.[0])} /></label>{v.logo && <button type="button" className={btnGhost} onClick={() => setV({ ...v, logo: '' })}>Remove</button>}</>}
           </div>
+        </Field>
+      </div>
+      <h2 className="text-sm font-semibold text-slate-900 dark:text-white pt-2">Regional and calendar defaults</h2>
+      <div className={`${card} p-5 grid sm:grid-cols-2 gap-4`}>
+        {sel('financialYearStartMonth', 'Financial Year Starts', MONTHS.map((m, i) => ({ value: String(i + 1), label: `${m} (${m} – ${MONTHS[(i + 11) % 12]})` })))}
+        {sel('dateFormat', 'Date Format', ['DD/MM/YYYY', 'MM/DD/YYYY', 'YYYY-MM-DD', 'DD MMM YYYY'].map((f) => ({ value: f, label: f })))}
+        {sel('timeFormat', 'Time Format', [{ value: '12h', label: '12-hour (2:30 PM)' }, { value: '24h', label: '24-hour (14:30)' }])}
+        {sel('weekStartDay', 'Week Starts On', DAYS.map((d, i) => ({ value: String(i), label: d })))}
+        {sel('defaultHolidayCalendarId', 'Default Holiday Calendar', (calendars.data || []).map((c) => ({ value: c.id, label: c.name })), true)}
+        <Field group label="Default Working Days" error={errors.defaultWorkingDays}>
+          <div className="flex flex-wrap gap-3 pt-1">{DAYS.map((d, i) => (
+            <label key={d} className="flex items-center gap-1.5 text-sm text-slate-700 dark:text-slate-200"><input type="checkbox" disabled={!canEdit} checked={v.defaultWorkingDays.includes(i)}
+              onChange={(e) => setV({ ...v, defaultWorkingDays: (e.target.checked ? [...v.defaultWorkingDays, i] : v.defaultWorkingDays.filter((x: number) => x !== i)).sort() })} />{d}</label>))}</div>
         </Field>
       </div>
       {canEdit && <div className="flex justify-end"><button className={btnPrimary}>Save changes</button></div>}

@@ -2,7 +2,7 @@ const router = require('express').Router();
 const bcrypt = require('bcryptjs');
 const { User, Session, Organization, Employee } = require('../models');
 const { token, hash } = require('../crypto');
-const { HttpError, bad, COOKIE, SESSION_MS, cookieOpts, readCookie, auth, audit } = require('../lib');
+const { HttpError, bad, COOKIE, SESSION_MS, cookieOpts, readCookie, auth, permissionsFor, audit } = require('../lib');
 
 const MAX_FAILS = 5, LOCK_MS = 15 * 60 * 1000;
 const DUMMY = bcrypt.hashSync('not-a-real-password', 10); // keeps timing similar for unknown emails
@@ -14,6 +14,7 @@ const me = async (req) => {
     user: { id: req.user.id, name: req.user.name, email: req.user.email, role: req.realRole, effectiveRole: req.role, mode: req.session.mode,
       isPrimary: req.user.isPrimary, lastLoginAt: req.user.lastLoginAt, employeeId: emp?._id, employeeCode: emp?.employeeId, avatar: emp?.profilePicture },
     org: { name: org.name, code: org.code, country: org.country, currency: org.currency, timezone: org.timezone, logo: org.logo },
+    permissions: permissionsFor(req.role),
   };
 };
 
