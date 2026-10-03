@@ -1,5 +1,5 @@
 const router = require('express').Router();
-const { Employee, PreviousEmployment, Master, HolidayCalendar, Organization, Counter, User, Notification } = require('../models');
+const { Employee, PreviousEmployment, Master, HolidayCalendar, Organization, Counter, User, Session, Notification, AuditLog, FORMER } = require('../models');
 const { blindIndex, encrypt, decrypt, maskAadhaar, maskPan } = require('../crypto');
 const { limiters } = require('../ratelimit');
 const { HttpError, bad, auth, allow, audit, isId, esc, paging } = require('../lib');
@@ -9,12 +9,19 @@ router.use(auth);
 router.use((req, res, next) => (req.method === 'GET' ? next() : limiters.write(req, res, next)));
 
 const ADMIN = ['super_admin', 'hr_admin'];
-const SELF_EDITABLE = ['preferredName', 'personalEmail', 'mobile', 'currentAddress', 'permanentAddress', 'emergencyContactName', 'emergencyContactRelationship', 'emergencyContactPhone', 'profilePicture', 'aadhaar', 'pan'];
-const TEXT = ['firstName', 'middleName', 'lastName', 'preferredName', 'currentAddress', 'permanentAddress', 'emergencyContactName', 'emergencyContactRelationship'];
+const ADDR = ['Address', 'City', 'State', 'Country', 'Pincode'];
+const ADDR_FIELDS = ['current', 'permanent'].flatMap((p) => ADDR.map((a) => p + a));
+// Everything else (ID, department, designation, business unit, type, managers, status, dates, DOB, gender) is HR-controlled
+const SELF_EDITABLE = ['preferredName', 'personalEmail', 'mobile', 'alternatePhone', 'maritalStatus', 'bloodGroup', 'nationality', ...ADDR_FIELDS, 'permanentSameAsCurrent', 'emergencyContacts', 'profilePicture', 'aadhaar', 'pan'];
+const TEXT = ['firstName', 'middleName', 'lastName', 'preferredName', 'nationality', ...ADDR_FIELDS.filter((f) => !f.endsWith('Pincode'))];
 const DATES = ['dateOfBirth', 'dateOfJoining', 'confirmationDate'];
 const MASTER_REFS = { departmentId: 'department', subDepartmentId: 'subDepartment', designationId: 'designation', jobLevelId: 'jobLevel', locationId: 'location', businessUnitId: 'businessUnit', employeeTypeId: 'employeeType' };
 const PERSON_REFS = ['reportingManagerId', 'hrManagerId'];
-const STATUSES = ['active', 'probation', 'notice_period', 'resigned', 'terminated', 'inactive'];
+const STATUSES = ['active', 'probation', 'notice_period', 'on_hold', 'inactive', 'resigned', 'terminated'];
+const MARITAL = ['single', 'married', 'divorced', 'widowed', 'other'];
+const BLOOD = ['A+', 'A-', 'B+', 'B-', 'AB+', 'AB-', 'O+', 'O-'];
+const PIN = /^[A-Za-z0-9 -]{3,10}$/;
+const PHONE_ANY = /^\+?[\d\s-]{7,16}$/;
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const PHONE = /^(\+91[\s-]?)?[6-9]\d{9}$/;
 const PAN = /^[A-Z]{5}\d{4}[A-Z]$/;
@@ -56,8 +63,9 @@ const view = (e, req, names, people, full) => {
     holidayCalendarId: e.holidayCalendarId, holidayCalendar: names.get(String(e.holidayCalendarId)),
     businessUnitId: e.businessUnitId, businessUnit: names.get(String(e.businessUnitId)),
     hrManagerId: e.hrManagerId, hrManager: people.get(String(e.hrManagerId))?.name,
-    currentAddress: e.currentAddress, permanentAddress: e.permanentAddress,
-    emergencyContactName: e.emergencyContactName, emergencyContactRelationship: e.emergencyContactRelationship, emergencyContactPhone: e.emergencyContactPhone,
+    maritalStatus: e.maritalStatus, bloodGroup: e.bloodGroup, nationality: e.nationality, alternatePhone: e.alternatePhone,
+    ...Object.fromEntries(ADDR_FIELDS.map((f) => [f, e[f]])), permanentSameAsCurrent: !!e.permanentSameAsCurrent,
+    emergencyContacts: (e.emergencyContacts || []).map((c) => ({ name: c.name, relationship: c.relationship, phone: c.phone, alternatePhone: c.alternatePhone, address: c.address })),
     canViewPrevious: canSeePrevious(req, e), canEdit: ADMIN.includes(req.role), canEditSelf: isSelf(req, e) && !ADMIN.includes(req.role),
   });
   // Aadhaar/PAN: the key is absent entirely for anyone not allowed to see them
@@ -92,9 +100,29 @@ const parse = async (req, body, { partial, fields, current }) => {
     if (!v && k === 'officialEmail') errors[k] = 'Required'; else if (v && !EMAIL.test(v)) errors[k] = 'Invalid email'; else data[k] = v || undefined;
   }
   if (!partial && !body.officialEmail) errors.officialEmail = 'Required';
-  for (const k of ['mobile', 'emergencyContactPhone']) if (has(k)) {
+  for (const k of ['mobile', 'alternatePhone']) if (has(k)) {
     const v = String(body[k] || '').trim();
-    if (v && !PHONE.test(v)) errors[k] = 'Enter a valid 10-digit Indian mobile number'; else data[k] = v;
+    if (v && !(k === 'mobile' ? PHONE : PHONE_ANY).test(v)) errors[k] = k === 'mobile' ? 'Enter a valid 10-digit Indian mobile number' : 'Enter a valid phone number'; else data[k] = v;
+  }
+  for (const [k, list] of [['maritalStatus', MARITAL], ['bloodGroup', BLOOD]]) if (has(k) && body[k]) { if (list.includes(body[k])) data[k] = body[k]; else errors[k] = 'Invalid'; } else if (has(k)) data[k] = undefined;
+  for (const f of ADDR_FIELDS.filter((x) => x.endsWith('Pincode'))) if (has(f)) {
+    const v = String(body[f] || '').trim();
+    if (v && !PIN.test(v)) errors[f] = 'Invalid pincode'; else data[f] = v;
+  }
+  if (has('permanentSameAsCurrent')) data.permanentSameAsCurrent = body.permanentSameAsCurrent === true;
+  // "same as current": the permanent address always mirrors the current one while the box is ticked
+  if ('permanentSameAsCurrent' in data ? data.permanentSameAsCurrent : current?.permanentSameAsCurrent) {
+    for (const a of ADDR) { const c = 'current' + a; if (c in data || current || 'permanentSameAsCurrent' in data) data['permanent' + a] = c in data ? data[c] : current?.[c]; }
+  }
+  if (has('emergencyContacts')) {
+    const list = Array.isArray(body.emergencyContacts) ? body.emergencyContacts : null;
+    const t = (x) => String(x ?? '').trim();
+    if (!list || list.length > 5) errors.emergencyContacts = 'Provide up to 5 contacts';
+    else {
+      const out = list.map((c) => ({ name: t(c?.name), relationship: t(c?.relationship), phone: t(c?.phone), alternatePhone: t(c?.alternatePhone), address: t(c?.address) }));
+      const i = out.findIndex((c) => !c.name || !PHONE_ANY.test(c.phone) || (c.alternatePhone && !PHONE_ANY.test(c.alternatePhone)));
+      if (i >= 0) errors.emergencyContacts = `Contact ${i + 1}: a name and valid phone number are required`; else data.emergencyContacts = out;
+    }
   }
   if (has('profilePicture')) {
     const v = body.profilePicture;
@@ -175,12 +203,36 @@ const nextEmployeeId = async (org) => {
 };
 
 // ---------- employees ----------
-router.get('/', allow('super_admin', 'hr_admin', 'manager'), async (req, res) => {
-  const { q, departmentId, designationId, locationId, status } = req.query;
+// Shared by the list and the export. Searching is done in the database: names/IDs/emails via the indexed search text, and
+// department / designation / location / manager names by resolving them to ids first. Former employees are hidden unless asked for.
+const listFilter = async (req) => {
+  const { q, departmentId, designationId, locationId, businessUnitId, employeeTypeId, managerId, status } = req.query;
   const filter = { organizationId: req.org, ...listScope(req) };
-  for (const [k, v] of Object.entries({ departmentId, designationId, locationId })) if (v) { if (!isId(v)) throw bad({ [k]: 'Invalid' }); filter[k] = v; }
-  if (status) filter.employmentStatus = String(status);
-  if (q) filter.searchText = { $regex: esc(String(q).trim().toLowerCase().slice(0, 100)) };
+  for (const [k, v] of Object.entries({ departmentId, designationId, locationId, businessUnitId, employeeTypeId })) if (v) { if (!isId(v)) throw bad({ [k]: 'Invalid' }); filter[k] = v; }
+  if (managerId) { if (!isId(managerId)) throw bad({ managerId: 'Invalid' }); filter.reportingManagerId = managerId; }
+  if (!status) filter.employmentStatus = { $nin: FORMER };
+  else if (status !== 'all') { if (!STATUSES.includes(status)) throw bad({ status: 'Invalid' }); filter.employmentStatus = status; }
+  const term = String(q || '').trim().toLowerCase().slice(0, 100);
+  if (term) {
+    const rx = esc(term);
+    const [masters, managers] = await Promise.all([
+      Master.find({ organizationId: req.org, kind: { $in: ['department', 'designation', 'location'] }, name: { $regex: rx, $options: 'i' } }).select('kind').lean(),
+      Employee.find({ organizationId: req.org, searchText: { $regex: rx } }).select('_id').limit(200).lean(),
+    ]);
+    const or = [{ searchText: { $regex: rx } }];
+    if (ADMIN.includes(req.role)) or.push({ contactText: { $regex: rx } }); // personal email / phone are not searchable by managers
+    for (const [kind, field] of [['department', 'departmentId'], ['designation', 'designationId'], ['location', 'locationId']]) {
+      const ids = masters.filter((m) => m.kind === kind).map((m) => m._id);
+      if (ids.length) or.push({ [field]: { $in: ids } });
+    }
+    if (managers.length && !/[\d@]/.test(term)) or.push({ reportingManagerId: { $in: managers.map((m) => m._id) } });
+    filter.$and = [{ $or: or }];
+  }
+  return filter;
+};
+
+router.get('/', allow('super_admin', 'hr_admin', 'manager'), async (req, res) => {
+  const filter = await listFilter(req);
   const { limit, page, skip } = paging(req.query);
   const [items, total, names] = await Promise.all([
     Employee.find(filter).sort({ employeeId: 1 }).skip(skip).limit(limit).lean(), Employee.countDocuments(filter), lookups(req.org),
@@ -191,7 +243,7 @@ router.get('/', allow('super_admin', 'hr_admin', 'manager'), async (req, res) =>
 
 // Slim list for dropdowns (managers, HR managers) -- no personal data
 router.get('/options', allow('super_admin', 'hr_admin'), async (req, res) => {
-  const items = await Employee.find({ organizationId: req.org, employmentStatus: { $ne: 'inactive' } }).sort({ employeeId: 1 }).select('employeeId firstName lastName').lean();
+  const items = await Employee.find({ organizationId: req.org, employmentStatus: { $nin: FORMER } }).sort({ employeeId: 1 }).select('employeeId firstName lastName').lean();
   res.json(items.map((e) => ({ id: e._id, label: `${e.employeeId} - ${e.firstName} ${e.lastName}` })));
 });
 
@@ -234,6 +286,27 @@ router.get('/:id', async (req, res) => {
   res.json(view(e, req, await lookups(req.org), await peopleNames(req.org, [e]), true));
 });
 
+// ---------- change tracking ----------
+const TRACKED = { departmentId: 'Department Changed', designationId: 'Designation Changed', reportingManagerId: 'Manager Changed', employmentStatus: 'Employee Status Changed' };
+// Audits each tracked change as "From -> To" using master-data labels (department names, employee IDs, status words) -- never personal values.
+const auditChanges = async (req, e, prev) => {
+  const names = await lookups(req.org);
+  const people = await peopleNames(req.org, [{ reportingManagerId: prev.reportingManagerId }, e]);
+  const show = (k, v) => (!v ? 'none' : k === 'employmentStatus' ? v : k === 'reportingManagerId' ? people.get(String(v))?.code || 'unknown' : names.get(String(v)) || 'unknown');
+  for (const [k, action] of Object.entries(TRACKED)) {
+    if (String(prev[k] ?? '') !== String(e[k] ?? '')) await audit(req, action, { employee: e, detail: `${show(k, prev[k])} -> ${show(k, e[k])}` });
+  }
+};
+// People who have left lose their login at once; their employee record and history stay.
+const onLeaving = async (e) => {
+  const ids = (await User.find({ employeeId: e._id, isPrimary: { $ne: true } }).select('_id').lean()).map((u) => u._id);
+  await User.updateMany({ _id: { $in: ids } }, { status: 'inactive' });
+  await Session.deleteMany({ userId: { $in: ids } });
+};
+const guardSelfLeaving = (req, e, status) => {
+  if (FORMER.includes(status) && String(e._id) === String(req.user.employeeId)) throw new HttpError(409, 'You cannot end your own employment record');
+};
+
 router.put('/:id', async (req, res) => {
   const e = await find(req, req.params.id);
   const admin = ADMIN.includes(req.role);
@@ -241,12 +314,18 @@ router.put('/:id', async (req, res) => {
   const { data, sensitive } = await parse(req, req.body, { partial: true, fields: admin ? undefined : SELF_EDITABLE, current: e });
   if (data.officialEmail && data.officialEmail !== e.officialEmail && (await Employee.exists({ organizationId: req.org, officialEmail: data.officialEmail, _id: { $ne: e._id } }))) throw bad({ officialEmail: 'Already in use' });
   await checkUnique(req, sensitive, e._id);
-  const changed = Object.keys(data).filter((k) => String(e[k] ?? '') !== String(data[k] ?? ''));
+  if (data.employmentStatus) guardSelfLeaving(req, e, data.employmentStatus);
+  const prev = Object.fromEntries(Object.keys(TRACKED).map((k) => [k, e[k]]));
+  const same = (a, b) => JSON.stringify(a ?? '') === JSON.stringify(b ?? '') || String(a ?? '') === String(b ?? '');
+  const changed = Object.keys(data).filter((k) => !same(typeof e[k]?.toObject === 'function' ? e[k].toObject() : e[k], data[k]));
   Object.assign(e, data);
   applySensitive(e, sensitive);
   changed.push(...Object.keys(sensitive));
   await e.save().catch((x) => { throw dupSensitive(x) || x; });
-  if (changed.length) await audit(req, 'Employee Updated', { employee: e, detail: `Fields: ${changed.join(', ')}` });
+  const other = changed.filter((k) => !TRACKED[k]);
+  if (other.length) await audit(req, 'Employee Updated', { employee: e, detail: `Fields: ${other.join(', ')}` });
+  await auditChanges(req, e, prev);
+  if (FORMER.includes(e.employmentStatus) && !FORMER.includes(prev.employmentStatus)) await onLeaving(e);
   res.json(view(e, req, await lookups(req.org), await peopleNames(req.org, [e]), true));
 });
 
@@ -254,14 +333,28 @@ router.post('/:id/status', allow(...ADMIN), async (req, res) => {
   const e = await find(req, req.params.id);
   const status = req.body.status;
   if (!STATUSES.includes(status)) throw bad({ status: 'Invalid' });
-  if (status === 'inactive' && String(e._id) === String(req.user.employeeId)) throw new HttpError(409, 'You cannot deactivate your own employee record');
-  e.employmentStatus = status;
-  await e.save();
-  if (status === 'inactive') {
-    await User.updateMany({ employeeId: e._id, isPrimary: { $ne: true } }, { status: 'inactive' });
-    await audit(req, 'Employee Deactivated', { employee: e });
-  } else await audit(req, 'Employee Updated', { employee: e, detail: 'Fields: employmentStatus' });
+  guardSelfLeaving(req, e, status);
+  const prev = { employmentStatus: e.employmentStatus };
+  if (status !== e.employmentStatus) {
+    e.employmentStatus = status;
+    await e.save();
+    await auditChanges(req, e, prev);
+    if (FORMER.includes(status)) await onLeaving(e);
+  }
   res.json(view(e, req, await lookups(req.org), await peopleNames(req.org, [e]), true));
+});
+
+// ---------- timeline ----------
+const TIMELINE = { 'Employee Created': 'Employee Created', 'Employee Updated': 'Profile Updated', 'Department Changed': 'Department Changed', 'Designation Changed': 'Designation Changed', 'Manager Changed': 'Manager Changed', 'Employee Status Changed': 'Status Changed',
+  'Document Added': 'Document Added', 'Document Updated': 'Document Updated', 'Document Replaced': 'Document Replaced', 'Document Deleted': 'Document Deleted',
+  'Previous Employment Added': 'Previous Employment Added', 'Previous Employment Updated': 'Previous Employment Updated', 'Previous Employment Deleted': 'Previous Employment Deleted' };
+router.get('/:id/timeline', async (req, res) => {
+  const e = await find(req, req.params.id);
+  if (!ADMIN.includes(req.role) && !isSelf(req, e)) throw new HttpError(403, 'You do not have permission to view this');
+  const filter = { organizationId: req.org, employeeId: e._id, action: { $in: Object.keys(TIMELINE) } };
+  const { limit, page, skip } = paging(req.query, 50);
+  const [items, total] = await Promise.all([AuditLog.find(filter).sort({ at: -1 }).skip(skip).limit(limit).lean(), AuditLog.countDocuments(filter)]);
+  res.json({ items: items.map((a) => ({ id: a._id, action: TIMELINE[a.action], detail: a.detail, user: a.userName, at: a.at })), total, page, pages: Math.max(Math.ceil(total / limit), 1) });
 });
 
 // Decryption happens only here, only for allowed viewers, and the value is never logged.
@@ -300,7 +393,9 @@ const prevAccess = async (req) => {
 
 router.get('/:id/previous-employment', async (req, res) => {
   const e = await prevAccess(req);
-  res.json(await PreviousEmployment.find({ organizationId: req.org, employee: e._id }).sort({ dateOfLeaving: -1, dateOfJoining: -1 }).lean());
+  const rows = await PreviousEmployment.find({ organizationId: req.org, employee: e._id }).lean();
+  const key = (r) => [r.dateOfLeaving ? +r.dateOfLeaving : Infinity, r.dateOfJoining ? +r.dateOfJoining : 0]; // latest employment first; no leaving date = ongoing
+  res.json(rows.sort((a, b) => { const [x, y] = [key(a), key(b)]; return (y[0] - x[0]) || (y[1] - x[1]) || 0; }));
 });
 router.post('/:id/previous-employment', async (req, res) => {
   const e = await prevAccess(req);
@@ -326,3 +421,4 @@ router.delete('/:id/previous-employment/:pid', async (req, res) => {
 
 module.exports = router;
 module.exports.nextEmployeeId = nextEmployeeId;
+module.exports.shared = { ADMIN, find, isSelf, listFilter, lookups, peopleNames, parse, applySensitive, checkUnique, nextEmployeeId, STATUSES, EMAIL, PHONE, canSeeSensitive };

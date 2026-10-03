@@ -125,7 +125,7 @@ describe('permissions', () => {
   });
   test('/auth/me reports effective permissions per role', async () => {
     const perms = async (e) => (await (await as(e)).get('/api/auth/me')).body.permissions;
-    assert.equal((await perms('admin@demohrms.com')).length, 11);
+    assert.equal((await perms('admin@demohrms.com')).length, 13);
     assert.ok((await perms('hr@demohrms.com')).includes('holidayCalendar'));
     assert.deepEqual(await perms('manager@demohrms.com'), []);
     assert.deepEqual(await perms('employee@demohrms.com'), []);

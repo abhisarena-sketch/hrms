@@ -1,19 +1,9 @@
 import React, { useEffect, useState } from 'react';
 import { ArrowRight, Eye, EyeOff, Pencil, Plus, Trash2 } from 'lucide-react';
-import { api, ApiError, fmtDate, isoDate } from '../api';
-import { Avatar, btnDanger, btnGhost, btnPrimary, card, EmptyState, ErrorState, Field, inputCls, Modal, Spinner, StatusBadge, useAsync, useConfirm, useToast } from '../components/ui';
+import { api, ApiError, fmtDate, isoDate, STATUS_LABEL } from '../api';
+import { Avatar, btnGhost, btnPrimary, card, EmptyState, ErrorState, Field, inputCls, Modal, Spinner, StatusBadge, useAsync, useConfirm, useToast } from '../components/ui';
 import { go } from '../components/Layout';
-
-const Row: React.FC<{ label: string; value?: React.ReactNode }> = ({ label, value }) => (
-  <div><dt className="text-xs text-slate-500 dark:text-slate-400">{label}</dt><dd className="text-sm text-slate-900 dark:text-slate-100 mt-0.5 break-words">{value || '—'}</dd></div>
-);
-const Section: React.FC<{ title: string; actions?: React.ReactNode; children: React.ReactNode }> = ({ title, actions, children }) => (
-  <section className={`${card} p-5`}>
-    <div className="flex items-center justify-between mb-4"><h2 className="text-sm font-semibold text-slate-900 dark:text-white">{title}</h2>{actions}</div>
-    {children}
-  </section>
-);
-const Grid: React.FC<{ children: React.ReactNode }> = ({ children }) => <dl className="grid sm:grid-cols-2 lg:grid-cols-3 gap-4">{children}</dl>;
+import { Documents, Grid, Row, Section, Timeline } from './EmployeeExtras';
 
 const SensitiveRow: React.FC<{ code: string; field: 'aadhaar' | 'pan'; label: string; masked: string | null }> = ({ code, field, label, masked }) => {
   const [value, setValue] = useState<string | null>(null);
@@ -138,16 +128,32 @@ const ReportingChain: React.FC<{ code: string }> = ({ code }) => {
   );
 };
 
+const cap = (s?: string) => (s ? s[0].toUpperCase() + s.slice(1) : s);
+
+const StatusModal: React.FC<{ current: string; onClose: () => void; onSave: (s: string) => void }> = ({ current, onClose, onSave }) => {
+  const [status, setStatus] = useState(current);
+  return (
+    <Modal title="Change employment status" onClose={onClose} size="sm">
+      <Field label="Employment Status">
+        <select className={inputCls} value={status} onChange={(e) => setStatus(e.target.value)}>{Object.entries(STATUS_LABEL).map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select>
+      </Field>
+      <p className="text-xs text-slate-500 mt-3">Inactive, Resigned and Terminated keep the employee's history and ID but remove them from active lists and disable their login.</p>
+      <div className="flex justify-end gap-2 mt-5"><button className={btnGhost} onClick={onClose}>Cancel</button><button className={btnPrimary} disabled={status === current} onClick={() => onSave(status)}>Save</button></div>
+    </Modal>
+  );
+};
+
 export const EmployeeProfile: React.FC<{ code: string }> = ({ code }) => {
   const toast = useToast();
   const confirm = useConfirm();
   const { data: e, loading, error, reload } = useAsync(() => api<any>(`/employees/${code}`), [code]);
   if (loading && !e) return <Spinner />;
   if (error) return <ErrorState error={error} onRetry={reload} />;
+  const [statusModal, setStatusModal] = useState(false);
   const setStatus = async (status: string) => {
-    const deactivate = status === 'inactive';
-    if (deactivate && !(await confirm({ title: 'Deactivate employee', message: `Deactivate ${e.fullName}? Their login (if any) will also be disabled.`, confirmLabel: 'Deactivate', danger: true }))) return;
-    try { await api(`/employees/${code}/status`, 'POST', { status }); toast(deactivate ? 'Employee deactivated' : 'Employee activated'); reload(); } catch (x) { toast(x instanceof ApiError ? x.message : 'Failed', 'error'); }
+    const leaving = ['inactive', 'resigned', 'terminated'].includes(status);
+    if (leaving && !(await confirm({ title: `Mark as ${STATUS_LABEL[status]}`, message: `${e.fullName} will be removed from active lists and their login (if any) disabled. Their record, history and Employee ID are kept.`, confirmLabel: 'Confirm', danger: true }))) return;
+    try { await api(`/employees/${code}/status`, 'POST', { status }); toast(`Status changed to ${STATUS_LABEL[status]}`); setStatusModal(false); reload(); } catch (x) { toast(x instanceof ApiError ? x.message : 'Failed', 'error'); }
   };
   return (
     <div className="space-y-5">
@@ -159,13 +165,17 @@ export const EmployeeProfile: React.FC<{ code: string }> = ({ code }) => {
         </div>
         <div className="flex gap-2">
           {(e.canEdit || e.canEditSelf) && <button className={btnPrimary} onClick={() => go(`employees/${code}/edit`)}><Pencil className="w-4 h-4" />Edit</button>}
-          {e.canEdit && (e.employmentStatus === 'inactive' ? <button className={btnGhost} onClick={() => setStatus('active')}>Activate</button> : <button className={btnDanger} onClick={() => setStatus('inactive')}>Deactivate</button>)}
+          {e.canEdit && <button className={btnGhost} onClick={() => setStatusModal(true)}>Change status</button>}
         </div>
       </div>
-      <Section title="Basic Information"><Grid>
+      <Section title="Personal Information"><Grid>
         <Row label="Employee ID" value={<span className="font-mono">{e.employeeId}</span>} /><Row label="First Name" value={e.firstName} /><Row label="Middle Name" value={e.middleName} /><Row label="Last Name" value={e.lastName} />
-        <Row label="Preferred Name" value={e.preferredName} /><Row label="Date of Birth" value={fmtDate(e.dateOfBirth)} /><Row label="Gender" value={e.gender && e.gender[0].toUpperCase() + e.gender.slice(1)} />
-        <Row label="Official Email" value={e.officialEmail} /><Row label="Personal Email" value={e.personalEmail} /><Row label="Mobile Number" value={e.mobile} />
+        <Row label="Preferred Name" value={e.preferredName} /><Row label="Date of Birth" value={fmtDate(e.dateOfBirth)} /><Row label="Gender" value={cap(e.gender)} />
+        <Row label="Marital Status" value={cap(e.maritalStatus)} /><Row label="Blood Group" value={e.bloodGroup} /><Row label="Nationality" value={e.nationality} />
+      </Grid></Section>
+      <Section title="Contact Information"><Grid>
+        <Row label="Official Email" value={e.officialEmail} /><Row label="Personal Email" value={e.personalEmail} /><div />
+        <Row label="Mobile Number" value={e.mobile} /><Row label="Alternate Phone Number" value={e.alternatePhone} />
       </Grid></Section>
       <Section title="Employment Information"><Grid>
         <Row label="Date of Joining" value={fmtDate(e.dateOfJoining)} /><Row label="Confirmation Date" value={fmtDate(e.confirmationDate)} /><Row label="Employment Status" value={<StatusBadge status={e.employmentStatus} />} />
@@ -175,17 +185,35 @@ export const EmployeeProfile: React.FC<{ code: string }> = ({ code }) => {
         <Row label="Reporting Manager" value={e.manager} /><Row label="HR Manager" value={e.hrManager} />
       </Grid></Section>
       <ReportingChain code={code} />
-      <Section title="Contact & Address"><Grid>
-        <Row label="Current Address" value={e.currentAddress} /><Row label="Permanent Address" value={e.permanentAddress} /><div />
-        <Row label="Emergency Contact Name" value={e.emergencyContactName} /><Row label="Relationship" value={e.emergencyContactRelationship} /><Row label="Emergency Contact Phone" value={e.emergencyContactPhone} />
-      </Grid></Section>
+      <Section title="Address">
+        <div className="grid md:grid-cols-2 gap-6">
+          {(['current', 'permanent'] as const).map((p) => (
+            <div key={p}>
+              <h3 className="text-xs font-semibold uppercase tracking-wide text-slate-500 mb-3">{p === 'current' ? 'Current Address' : 'Permanent Address'}{p === 'permanent' && e.permanentSameAsCurrent && <span className="normal-case font-normal"> (same as current)</span>}</h3>
+              <Grid><div className="sm:col-span-2 lg:col-span-3"><Row label="Address" value={e[p + 'Address']} /></div><Row label="City" value={e[p + 'City']} /><Row label="State" value={e[p + 'State']} /><Row label="Country" value={e[p + 'Country']} /><Row label="Pincode" value={e[p + 'Pincode']} /></Grid>
+            </div>
+          ))}
+        </div>
+      </Section>
+      <Section title="Emergency Contacts">
+        {!e.emergencyContacts?.length ? <EmptyState title="No emergency contacts recorded" /> : (
+          <ul className="divide-y divide-slate-100 dark:divide-slate-800">
+            {e.emergencyContacts.map((c: any, i: number) => (
+              <li key={i} className="py-3"><Grid><Row label="Name" value={c.name} /><Row label="Relationship" value={c.relationship} /><Row label="Phone" value={c.phone} /><Row label="Alternate Phone" value={c.alternatePhone} /><div className="sm:col-span-2"><Row label="Address" value={c.address} /></div></Grid></li>
+            ))}
+          </ul>
+        )}
+      </Section>
       {e.sensitive && (
         <Section title="Aadhaar and PAN">
           <Grid><SensitiveRow code={code} field="aadhaar" label="Aadhaar Number" masked={e.sensitive.aadhaar} /><SensitiveRow code={code} field="pan" label="PAN Number" masked={e.sensitive.pan} /></Grid>
           <p className="text-xs text-slate-400 mt-3">Each reveal is recorded in the audit log (without the number).</p>
         </Section>
       )}
+      {(e.canEdit || e.canEditSelf) && <Documents code={code} canManage={e.canEdit} />}
       {e.canViewPrevious && <PreviousEmployment code={code} />}
+      {(e.canEdit || e.canEditSelf) && <Timeline code={code} />}
+      {statusModal && <StatusModal current={e.employmentStatus} onClose={() => setStatusModal(false)} onSave={setStatus} />}
     </div>
   );
 };

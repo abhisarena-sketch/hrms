@@ -1,8 +1,8 @@
 import React, { useEffect, useState } from 'react';
-import { Plus, Search } from 'lucide-react';
+import { Download, Plus, Search, Upload } from 'lucide-react';
 import { api, fmtDate, qs, STATUS_LABEL } from '../api';
 import { useAuth } from '../context/AuthContext';
-import { Avatar, btnPrimary, card, EmptyState, ErrorState, inputCls, PageHeader, Pagination, Spinner, StatusBadge, useAsync } from '../components/ui';
+import { Avatar, btnGhost, btnPrimary, card, EmptyState, ErrorState, inputCls, PageHeader, Pagination, Spinner, StatusBadge, useAsync } from '../components/ui';
 import { go } from '../components/Layout';
 
 export const useMasters = () => {
@@ -15,12 +15,13 @@ export const useMasters = () => {
 };
 
 export const EmployeeList: React.FC<{ initialQ?: string }> = ({ initialQ = '' }) => {
-  const { isAdmin } = useAuth();
+  const { isAdmin, can } = useAuth();
   const [q, setQ] = useState(initialQ);
   const [dq, setDq] = useState(initialQ);
-  const [f, setF] = useState({ departmentId: '', designationId: '', locationId: '', status: '' });
+  const [f, setF] = useState({ departmentId: '', designationId: '', locationId: '', managerId: '', status: '' });
   const [page, setPage] = useState(1);
   const masters = useMasters();
+  const people = useAsync(() => (isAdmin ? api<{ id: string; label: string }[]>('/employees/options') : Promise.resolve([])), [isAdmin]);
 
   useEffect(() => { setQ(initialQ); }, [initialQ]);
   useEffect(() => { const t = setTimeout(() => { setDq(q); setPage(1); }, 300); return () => clearTimeout(t); }, [q]);
@@ -34,16 +35,21 @@ export const EmployeeList: React.FC<{ initialQ?: string }> = ({ initialQ = '' })
   const m = masters.data;
   return (
     <div className="space-y-4">
-      <PageHeader title="Employees" subtitle="Search the full employee directory" actions={isAdmin && <button className={btnPrimary} onClick={() => go('employees/new')}><Plus className="w-4 h-4" />Add Employee</button>} />
+      <PageHeader title="Employees" subtitle="Current employees. Use the status filter to include former staff." actions={<>
+        {can('employeeExport') && ['csv', 'xlsx'].map((fmt) => <a key={fmt} className={btnGhost} href={`/api/employees/export${qs({ q: dq, ...f, format: fmt })}`} download><Download className="w-4 h-4" />{fmt === 'csv' ? 'CSV' : 'Excel'}</a>)}
+        {isAdmin && <button className={btnGhost} onClick={() => go('employees/import')}><Upload className="w-4 h-4" />Import</button>}
+        {isAdmin && <button className={btnPrimary} onClick={() => go('employees/new')}><Plus className="w-4 h-4" />Add Employee</button>}
+      </>} />
       <div className="flex flex-wrap gap-2">
         <div className="relative flex-1 min-w-56">
           <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
-          <input className={`${inputCls} pl-9`} placeholder="Search by Employee ID, name or official email" aria-label="Search employees" value={q} onChange={(e) => setQ(e.target.value)} />
+          <input className={`${inputCls} pl-9`} placeholder={isAdmin ? 'Search ID, name, email, mobile, department, designation, location or manager' : 'Search ID, name, email, department, designation, location or manager'} aria-label="Search employees" value={q} onChange={(e) => setQ(e.target.value)} />
         </div>
         {sel('departmentId', 'All departments', (m?.department || []).map((x) => ({ value: x.id, label: x.name })))}
         {sel('designationId', 'All designations', (m?.designation || []).map((x) => ({ value: x.id, label: x.name })))}
         {sel('locationId', 'All locations', (m?.location || []).map((x) => ({ value: x.id, label: x.name })))}
-        {sel('status', 'All statuses', Object.entries(STATUS_LABEL).map(([value, label]) => ({ value, label })))}
+        {isAdmin && sel('managerId', 'All managers', (people.data || []).map((x) => ({ value: x.id, label: x.label })))}
+        {sel('status', 'Current employees', [...Object.entries(STATUS_LABEL).map(([value, label]) => ({ value, label })), { value: 'all', label: 'All, including former' }])}
       </div>
       <div className={`${card} overflow-hidden`}>
         {loading && !data ? <Spinner /> : error ? <ErrorState error={error} onRetry={reload} /> : data.items.length === 0 ? (

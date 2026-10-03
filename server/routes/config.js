@@ -1,6 +1,6 @@
 // Phase 2 configuration: org structure, hierarchy, holiday calendars, attendance/leave config, approval workflows.
 const router = require('express').Router();
-const { Employee, Master, HolidayCalendar, AttendanceCode, AttendanceConfig, LeaveType, ApprovalWorkflow, Organization } = require('../models');
+const { Employee, Master, HolidayCalendar, AttendanceCode, AttendanceConfig, LeaveType, ApprovalWorkflow, Organization, FORMER } = require('../models');
 const { limiters } = require('../ratelimit');
 const { HttpError, bad, auth, can, audit, isId, esc } = require('../lib');
 const { attendanceDefaults } = require('../defaults');
@@ -49,7 +49,7 @@ router.get('/masters/:kind', kindOf, async (req, res) => {
   if (q) { const r = { $regex: esc(str(q).slice(0, 100)), $options: 'i' }; filter.$or = [{ name: r }, { code: r }]; }
   const [items, counts, names] = await Promise.all([
     Master.find(filter).sort({ name: 1 }).lean(),
-    Employee.aggregate([{ $match: { organizationId: req.org, employmentStatus: { $ne: 'inactive' } } }, { $group: { _id: '$' + spec.field, n: { $sum: 1 } } }]),
+    Employee.aggregate([{ $match: { organizationId: req.org, employmentStatus: { $nin: FORMER } } }, { $group: { _id: '$' + spec.field, n: { $sum: 1 } } }]),
     Master.find({ organizationId: req.org }).select('name').lean(),
   ]);
   const heads = await Employee.find({ organizationId: req.org, _id: { $in: items.map((m) => m.headId).filter(Boolean) } }).select('firstName lastName employeeId').lean();
@@ -80,7 +80,7 @@ const saveMaster = async (req, existing) => {
     // a newly chosen reference must be active; keeping the current one is always fine
     const keep = existing && String(existing[k]) === String(v);
     const ok = isId(v) && (kind === 'employee'
-      ? await Employee.exists({ _id: v, organizationId: req.org, ...(!keep && { employmentStatus: { $ne: 'inactive' } }) })
+      ? await Employee.exists({ _id: v, organizationId: req.org, ...(!keep && { employmentStatus: { $nin: FORMER } }) })
       : await Master.exists({ _id: v, organizationId: req.org, kind, ...(!keep && { active: true }) }));
     if (ok) d[k] = v; else errors[k] = 'Invalid selection';
   }
@@ -139,7 +139,7 @@ const chainFor = async (org, emp) => {
 };
 router.get('/hierarchy', can('orgStructure'), async (req, res) => {
   const [emps, masters] = await Promise.all([
-    Employee.find({ organizationId: req.org, employmentStatus: { $ne: 'inactive' } }).sort({ employeeId: 1 })
+    Employee.find({ organizationId: req.org, employmentStatus: { $nin: FORMER } }).sort({ employeeId: 1 })
       .select('employeeId firstName lastName reportingManagerId hrManagerId departmentId designationId businessUnitId').lean(),
     Master.find({ organizationId: req.org }).select('name headId').lean(),
   ]);
@@ -425,7 +425,7 @@ const saveWorkflow = async (req, existing) => {
       const lv = { sequence: seq, approverType: l.approverType, active: flag(l.active, true) };
       if (l.approverType === 'role') { if (APPROVER_ROLES.includes(l.role)) lv.role = l.role; else { errors.levels = 'Choose a role for role-based levels'; break; } }
       if (l.approverType === 'employee') {
-        if (isId(l.approverId) && (await Employee.exists({ _id: l.approverId, organizationId: req.org, employmentStatus: { $ne: 'inactive' } }))) lv.approverId = l.approverId;
+        if (isId(l.approverId) && (await Employee.exists({ _id: l.approverId, organizationId: req.org, employmentStatus: { $nin: FORMER } }))) lv.approverId = l.approverId;
         else { errors.levels = 'Choose a valid employee for each named approver'; break; }
       }
       levels.push(lv);

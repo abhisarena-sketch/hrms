@@ -7,7 +7,10 @@ const { limiters } = require('./ratelimit');
 const app = express();
 app.disable('x-powered-by');
 if (process.env.TRUST_PROXY) app.set('trust proxy', process.env.TRUST_PROXY); // set when behind a load balancer so req.ip is the real client
-app.use(express.json({ limit: '1mb' }));
+// Document uploads and bulk imports carry files as base64; those routes parse their own (larger) bodies after authentication.
+const BIG_BODY = /^\/api\/employees\/(import|[^/]+\/documents)/;
+const json = express.json({ limit: '1mb' });
+app.use((req, res, next) => (BIG_BODY.test(req.path) ? next() : json(req, res, next)));
 
 app.use('/api', limiters.api);
 app.use('/api', (_req, res, next) => {
@@ -18,6 +21,8 @@ app.use('/api/auth/login', limiters.login);
 app.use('/api/auth/forgot', limiters.forgot);
 app.use('/api/auth/reset', limiters.reset);
 app.use('/api/auth', require('./routes/auth'));
+app.use('/api/employees', require('./routes/bulk'));
+app.use('/api/employees', require('./routes/documents'));
 app.use('/api/employees', require('./routes/employees'));
 app.use('/api', require('./routes/config'));
 app.use('/api', require('./routes/dayrecords'));

@@ -143,6 +143,7 @@ const BADGE: Record<string, string> = {
   active: 'bg-emerald-50 text-emerald-700 dark:bg-emerald-500/10 dark:text-emerald-300',
   probation: 'bg-amber-50 text-amber-700 dark:bg-amber-500/10 dark:text-amber-300',
   notice_period: 'bg-orange-50 text-orange-700 dark:bg-orange-500/10 dark:text-orange-300',
+  on_hold: 'bg-sky-50 text-sky-700 dark:bg-sky-500/10 dark:text-sky-300',
   resigned: 'bg-slate-100 text-slate-600 dark:bg-slate-700/50 dark:text-slate-300',
   terminated: 'bg-rose-50 text-rose-700 dark:bg-rose-500/10 dark:text-rose-300',
   inactive: 'bg-slate-100 text-slate-600 dark:bg-slate-700/50 dark:text-slate-300',

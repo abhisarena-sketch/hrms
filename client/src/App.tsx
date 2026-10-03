@@ -8,6 +8,7 @@ import { Dashboard } from './pages/Dashboards';
 import { EmployeeList } from './pages/Employees';
 import { EmployeeForm } from './pages/EmployeeForm';
 import { EmployeeProfile } from './pages/EmployeeProfile';
+import { ImportEmployees } from './pages/ImportEmployees';
 import { AuditLogs, NotificationsPage, OrgSettings, UsersPage } from './pages/Admin';
 import { HierarchyPage, MASTER_KINDS, MasterPage } from './pages/Masters';
 import { HolidayCalendarPage } from './pages/Holidays';
@@ -28,7 +29,7 @@ const SOON: Record<string, string> = {
 };
 // Routes the server will refuse for a given effective role; mirrored here only to avoid dead-end screens
 const PERM_ROUTES: Record<string, string> = { hierarchy: 'orgStructure', 'attendance-config': 'attendanceConfig', 'leave-config': 'leaveConfig', 'approval-workflows': 'approvalWorkflows' };
-const ADMIN_ONLY = ['org-settings', 'audit-logs', 'employees/new', 'integrations', 'system-settings'];
+const ADMIN_ONLY = ['org-settings', 'audit-logs', 'employees/new', 'employees/import', 'integrations', 'system-settings'];
 const NO_EMPLOYEE = ['employees', 'attendance-dashboard', 'leave-dashboard', 'reports-dashboard', 'muster-roll'];
 
 const Shell: React.FC = () => {
@@ -45,6 +46,7 @@ const Shell: React.FC = () => {
   if (denied) page = <ErrorState error="You do not have access to this page." />;
   else if (key === 'dashboard') page = <Dashboard />;
   else if (key === 'employees' && seg[1] === 'new') page = <EmployeeForm />;
+  else if (key === 'employees' && seg[1] === 'import') page = <ImportEmployees />;
   else if (key === 'employees' && seg[1] && seg[2] === 'edit') page = <EmployeeForm key={seg[1]} code={seg[1]} />;
   else if (key === 'employees' && seg[1]) page = <EmployeeProfile key={seg[1]} code={seg[1]} />;
   else if (key === 'employees') page = <EmployeeList initialQ={new URLSearchParams(query).get('q') || ''} />;

@@ -35,9 +35,18 @@ export const fmtDate = (d?: string | null) => (d ? new Date(d).toLocaleDateStrin
 export const fmtDateTime = (d?: string | null) => (d ? new Date(d).toLocaleString('en-IN', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : '—');
 export const isoDate = (d?: string | null) => (d ? new Date(d).toISOString().slice(0, 10) : '');
 
+// Files travel as base64 inside JSON; the server checks the real type and size
+export const readFile = (f: File, maxMb = 5) => new Promise<{ name: string; data: string }>((resolve, reject) => {
+  if (f.size > maxMb * 1024 * 1024) return reject(new Error(`File must be ${maxMb} MB or smaller`));
+  const r = new FileReader();
+  r.onload = () => resolve({ name: f.name, data: String(r.result).split(',')[1] || '' });
+  r.onerror = () => reject(new Error('Could not read that file'));
+  r.readAsDataURL(f);
+});
+export const fmtSize = (n: number) => (n > 1048576 ? `${(n / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`);
 
 export const ROLE_LABEL: Record<string, string> = { super_admin: 'Super Admin', hr_admin: 'HR Admin', manager: 'Manager', employee: 'Employee' };
-export const STATUS_LABEL: Record<string, string> = { active: 'Active', probation: 'Probation', notice_period: 'Notice Period', resigned: 'Resigned', terminated: 'Terminated', inactive: 'Inactive' };
+export const STATUS_LABEL: Record<string, string> = { active: 'Active', probation: 'Probation', notice_period: 'Notice Period', on_hold: 'On Hold', resigned: 'Resigned', terminated: 'Terminated', inactive: 'Inactive' };
 
 export interface Me {
   user: { id: string; name: string; email: string; role: string; effectiveRole: string; mode: 'admin' | 'employee'; isPrimary: boolean; lastLoginAt?: string; employeeId?: string; employeeCode?: string; avatar?: string };

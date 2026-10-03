@@ -160,7 +160,7 @@ describe('employee ids', () => {
   test('search spans the full database by id, name and email', async () => {
     const a = await as('hr@demohrms.com');
     assert.equal((await a.get('/api/employees?q=RLC0020')).body.items[0].fullName, 'Shreya Kapoor');
-    assert.equal((await a.get('/api/employees?q=chatterjee&limit=1')).body.total, 1);
+    assert.equal((await a.get('/api/employees?q=chatterjee&limit=1')).body.items[0].fullName, 'Vikram Chatterjee'); // his direct reports match too (manager search)
     assert.equal((await a.get('/api/employees?q=hr@demohrms')).body.total, 1);
     assert.equal((await a.get('/api/employees?q=.*')).body.total, 0); // regex is escaped
   });
@@ -285,7 +285,7 @@ describe('audit + dashboard', () => {
     for (const action of ['Login', 'Employee Created', 'Employee Updated', 'Failed Login', 'Aadhaar/PAN Viewed']) assert.ok(await AuditLog.findOne({ action }), action);
     const a = await as('hr@demohrms.com');
     await a.post('/api/employees/RLC0021/status').send({ status: 'inactive' });
-    assert.ok(await AuditLog.findOne({ action: 'Employee Deactivated' }));
+    assert.ok(await AuditLog.findOne({ action: 'Employee Status Changed' }));
     const r = await a.get('/api/audit?limit=5');
     assert.ok(r.body.items[0].action && r.body.items[0].at);
   });

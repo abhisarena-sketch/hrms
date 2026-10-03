@@ -1,6 +1,6 @@
 const bcrypt = require('bcryptjs');
 const connect = require('../db');
-const { Organization, Counter, User, Master, Employee, PreviousEmployment, Notification, HolidayCalendar, AttendanceCode, AttendanceConfig, LeaveType, ApprovalWorkflow } = require('./models');
+const { Organization, Counter, User, Master, Employee, EmployeeDocument, PreviousEmployment, Notification, HolidayCalendar, AttendanceCode, AttendanceConfig, LeaveType, ApprovalWorkflow } = require('./models');
 const { seedDefaults } = require('./defaults');
 const { blindIndex, encrypt } = require('./crypto');
 
@@ -61,7 +61,7 @@ const aadhaar = (i) => String(2 + (i % 7)) + String(100000000 + i * 7919123).sli
 const pan = (i) => `ABCPD${String(1000 + i * 37).slice(0, 4)}${'FGHJKLMNPQRS'[i % 12]}`;
 
 async function seed({ reset = false } = {}) {
-  if (reset) await Promise.all([Organization, Counter, User, Master, Employee, PreviousEmployment, Notification, HolidayCalendar, AttendanceCode, AttendanceConfig, LeaveType, ApprovalWorkflow].map((m) => m.deleteMany({})));
+  if (reset) await Promise.all([Organization, Counter, User, Master, Employee, PreviousEmployment, Notification, HolidayCalendar, AttendanceCode, AttendanceConfig, LeaveType, ApprovalWorkflow, EmployeeDocument].map((m) => m.deleteMany({})));
   if (await Organization.findOne()) return { skipped: true };
 
   const org = await Organization.create({ name: 'Roy Legal Consultants', code: 'RLC', country: 'India', currency: 'INR', timezone: 'Asia/Kolkata' });
@@ -89,8 +89,11 @@ async function seed({ reset = false } = {}) {
       mobile: `98${String(30000000 + i * 1234567).slice(0, 8)}`,
       dateOfJoining: new Date(joined), confirmationDate: status === 'probation' ? undefined : new Date(new Date(joined).getTime() + 180 * 864e5),
       employmentStatus: status, departmentId: dept[d], subDepartmentId: sub[`${d}|${SUB_FOR(d, b)}`], designationId: desg[g], jobLevelId: lvl[DESG[g][1]], locationId: loc[l], businessUnitId: bu[b], employeeTypeId: typ[t], holidayCalendarId: cals[l] || cals[''],
-      currentAddress: `${12 + i}, ${l.replace(' (HQ)', '')} - residential area, ${l.replace(' (HQ)', '')}, India`, permanentAddress: `${l.replace(' (HQ)', '')}, India`,
-      emergencyContactName: `${last} (family)`, emergencyContactRelationship: 'Family', emergencyContactPhone: `99${String(10000000 + i * 2345678).slice(0, 8)}`,
+      currentAddress: `${12 + i}, ${l.replace(' (HQ)', '')} - residential area, ${l.replace(' (HQ)', '')}, India`, permanentAddress: `${12 + i}, ${l.replace(' (HQ)', '')} - residential area, ${l.replace(' (HQ)', '')}, India`,
+      nationality: 'Indian', maritalStatus: i % 2 ? 'married' : 'single', bloodGroup: ['A+', 'B+', 'O+', 'AB+'][i % 4],
+      currentCity: l.replace(' (HQ)', ''), currentState: LOCDATA[l][2], currentCountry: 'India', currentPincode: LOCDATA[l][3], permanentSameAsCurrent: true,
+      permanentCity: l.replace(' (HQ)', ''), permanentState: LOCDATA[l][2], permanentCountry: 'India', permanentPincode: LOCDATA[l][3],
+      emergencyContacts: [{ name: `${last} (family)`, relationship: 'Family', phone: `99${String(10000000 + i * 2345678).slice(0, 8)}` }],
       aadhaarEnc: encrypt(aadhaar(i)), aadhaarHint: aadhaar(i).slice(-4), aadhaarIdx: blindIndex('aadhaar', aadhaar(i)), panEnc: encrypt(pan(i)), panHint: pan(i).slice(5, 9), panIdx: blindIndex('pan', pan(i)),
     });
     emps.push(e);
@@ -110,7 +113,7 @@ async function seed({ reset = false } = {}) {
     organizationId: org._id, employee: emps[n - 1]._id, employeeCode: emps[n - 1].employeeId, employer, designation, employmentType,
     dateOfJoining: new Date(from), dateOfLeaving: new Date(to), lastDrawnSalary, reasonForLeaving, location,
   })));
-  await Notification.create({ organizationId: org._id, audience: 'admins', title: 'Welcome to Roy Legal HRMS', message: 'Phase 1 (Employee Core) and Phase 2 (organization configuration) are live. Attendance, Leave and Payroll are coming soon.' });
+  await Notification.create({ organizationId: org._id, audience: 'admins', title: 'Welcome to Roy Legal HRMS', message: 'Employee Core (profiles, documents, import/export) and organization configuration are live. Attendance, Leave and Payroll are coming soon.' });
   return { employees: emps.length };
 }
 

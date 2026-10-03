@@ -41,6 +41,8 @@ const allow = (...roles) => (req, _res, next) => {
 const HR = ['super_admin', 'hr_admin'];
 const PERMISSIONS = Object.fromEntries(['orgStructure', 'departments', 'designations', 'jobLevels', 'businessUnits', 'locations', 'employeeTypes',
   'holidayCalendar', 'attendanceConfig', 'leaveConfig', 'approvalWorkflows'].map((p) => [p, HR]));
+PERMISSIONS.employeeExport = HR;
+PERMISSIONS.sensitiveExport = ['super_admin']; // Aadhaar/PAN in exports: a separate, narrower permission
 const can = (perm) => (req, _res, next) => {
   if (!PERMISSIONS[perm].includes(req.role)) throw new HttpError(403, 'You do not have permission to do this');
   next();

@@ -145,6 +145,8 @@ const ApprovalWorkflow = mongoose.model('ApprovalWorkflow', (() => {
   return s;
 })());
 
+// Statuses of people who have left: kept for history, hidden from active lists and pickers
+const FORMER = ['inactive', 'resigned', 'terminated'];
 const empRef = (kind) => ({ type: ObjectId, ref: 'Master' });
 const Employee = mongoose.model('Employee', (() => {
   const s = new Schema({
@@ -157,32 +159,52 @@ const Employee = mongoose.model('Employee', (() => {
     preferredName: String,
     dateOfBirth: Date,
     gender: { type: String, enum: ['male', 'female', 'other'] },
+    maritalStatus: { type: String, enum: ['single', 'married', 'divorced', 'widowed', 'other'] },
+    bloodGroup: { type: String, enum: ['A+', 'A-', 'B+', 'B-', 'AB+', 'AB-', 'O+', 'O-'] },
+    nationality: String,
     officialEmail: { type: String, required: true, lowercase: true, trim: true },
     personalEmail: { type: String, lowercase: true, trim: true },
-    mobile: String,
+    mobile: String, alternatePhone: String,
     dateOfJoining: { type: Date, required: true },
     confirmationDate: Date,
-    employmentStatus: { type: String, enum: ['active', 'probation', 'notice_period', 'resigned', 'terminated', 'inactive'], default: 'active' },
+    employmentStatus: { type: String, enum: ['active', 'probation', 'notice_period', 'on_hold', 'resigned', 'terminated', 'inactive'], default: 'active' },
     employeeTypeId: empRef(), departmentId: empRef(), subDepartmentId: empRef(), designationId: empRef(), jobLevelId: empRef(), locationId: empRef(), businessUnitId: empRef(),
     holidayCalendarId: { type: ObjectId, ref: 'HolidayCalendar' },
     reportingManagerId: { type: ObjectId, ref: 'Employee' },
     hrManagerId: { type: ObjectId, ref: 'Employee' },
-    currentAddress: String, permanentAddress: String,
-    emergencyContactName: String, emergencyContactRelationship: String, emergencyContactPhone: String,
+    currentAddress: String, currentCity: String, currentState: String, currentCountry: String, currentPincode: String,
+    permanentAddress: String, permanentCity: String, permanentState: String, permanentCountry: String, permanentPincode: String,
+    permanentSameAsCurrent: { type: Boolean, default: false },
+    emergencyContacts: [{ _id: false, name: { type: String, required: true }, relationship: String, phone: { type: String, required: true }, alternatePhone: String, address: String }],
     // Aadhaar/PAN: only ciphertext + a non-secret display hint are stored
     aadhaarEnc: String, aadhaarHint: String, // hint = last 4 digits
     panEnc: String, panHint: String,         // hint = the 4 digits in the middle
     aadhaarIdx: String, panIdx: String, // HMAC blind indexes: enforce one Aadhaar/PAN per employee per org
     searchText: { type: String, index: true },
+    contactText: String, // personal email + phone; searchable by HR/Admin only
   }, { timestamps: true });
   s.index({ organizationId: 1, employeeId: 1 }, { unique: true });
   s.index({ organizationId: 1, officialEmail: 1 }, { unique: true });
   for (const f of ['aadhaarIdx', 'panIdx']) s.index({ organizationId: 1, [f]: 1 }, { unique: true, partialFilterExpression: { [f]: { $type: 'string' } } });
   s.pre('validate', function () {
     this.searchText = [this.employeeId, this.firstName, this.middleName, this.lastName, this.preferredName, this.officialEmail].filter(Boolean).join(' ').toLowerCase();
+    this.contactText = [this.personalEmail, this.mobile, this.mobile?.replace(/\D/g, '')].filter(Boolean).join(' ').toLowerCase();
   });
   return s;
 })());
+
+// Identity documents. The number is always encrypted (like Aadhaar/PAN on the employee); the file is encrypted on disk
+// under a random name and never served from a public folder. Neither ever appears in audit logs.
+const EmployeeDocument = mongoose.model('EmployeeDocument', new Schema({
+  organizationId: org,
+  employee: { type: ObjectId, ref: 'Employee', required: true, index: true },
+  employeeCode: { type: String, required: true },
+  type: { type: String, required: true, enum: ['aadhaar', 'pan', 'passport', 'driving_licence', 'voter_id', 'other'] },
+  numberEnc: String, numberHint: String,
+  issueDate: Date, expiryDate: Date, notes: String,
+  employeeVisible: { type: Boolean, default: true }, // when false, only HR/Admin can see it
+  file: { key: String, name: String, mime: String, size: Number },
+}, { timestamps: true }));
 
 const PreviousEmployment = mongoose.model('PreviousEmployment', new Schema({
   organizationId: org,
@@ -213,4 +235,4 @@ const Notification = mongoose.model('Notification', new Schema({
   at: { type: Date, default: Date.now },
 }));
 
-module.exports = { Organization, Counter, User, Session, Master, KINDS, HolidayCalendar, AttendanceCode, AttendanceConfig, LeaveType, ApprovalWorkflow, LeaveRecord, AttendanceRecord, Employee, PreviousEmployment, AuditLog, Notification };
+module.exports = { Organization, Counter, User, Session, Master, KINDS, HolidayCalendar, AttendanceCode, AttendanceConfig, LeaveType, ApprovalWorkflow, LeaveRecord, AttendanceRecord, Employee, EmployeeDocument, FORMER, PreviousEmployment, AuditLog, Notification };
