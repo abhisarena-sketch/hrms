@@ -1,0 +1,6 @@
+{
+  "name": "NexusHR - Enterprise Attendance & Core HRMS",
+  "description": "Enterprise-grade Attendance, Leave Management, Shift Scheduling, Muster Roll & Employee Core HRMS for Acme Technologies India Pvt. Ltd.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

@@ -1,0 +1,41 @@
+const path = require('path');
+const fs = require('fs');
+const express = require('express');
+const { HttpError } = require('./lib');
+const { limiters } = require('./ratelimit');
+
+const app = express();
+app.disable('x-powered-by');
+if (process.env.TRUST_PROXY) app.set('trust proxy', process.env.TRUST_PROXY); // set when behind a load balancer so req.ip is the real client
+app.use(express.json({ limit: '1mb' }));
+
+app.use('/api', limiters.api);
+app.use('/api', (_req, res, next) => {
+  res.set({ 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' });
+  next();
+});
+app.use('/api/auth/login', limiters.login);
+app.use('/api/auth/forgot', limiters.forgot);
+app.use('/api/auth/reset', limiters.reset);
+app.use('/api/auth', require('./routes/auth'));
+app.use('/api/employees', require('./routes/employees'));
+app.use('/api', require('./routes/admin'));
+app.use('/api', (_req, _res, next) => next(new HttpError(404, 'Not found')));
+
+// Production: serve the built client
+const dist = path.join(__dirname, '..', 'client', 'dist');
+if (fs.existsSync(dist)) {
+  app.use(express.static(dist));
+  app.use((_req, res) => res.sendFile(path.join(dist, 'index.html')));
+}
+
+// Errors: never echo internals or request bodies
+app.use((err, _req, res, _next) => {
+  if (err.type === 'entity.parse.failed') err = new HttpError(400, 'Invalid JSON');
+  if (err.type === 'entity.too.large') err = new HttpError(413, 'Request too large');
+  const status = err.status || 500;
+  if (status === 500) console.error('server error:', err.name, err.message.slice(0, 200));
+  res.status(status).json({ error: status === 500 ? 'Something went wrong' : err.message, fields: err.fields });
+});
+
+module.exports = app;

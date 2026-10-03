@@ -1,0 +1,36 @@
+{
+  "name": "hrms_roy_legal",
+  "version": "1.0.0",
+  "description": "",
+  "main": "db.js",
+  "scripts": {
+    "test": "node --test server/test/hrms.test.js",
+    "server": "node server/index.js",
+    "dev": "node server/index.js",
+    "seed": "node server/seed.js",
+    "build": "npm --prefix client run build",
+    "lint": "npm --prefix client run lint",
+    "start": "NODE_ENV=production node server/index.js"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/abhisarena-sketch/hrms.git"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "type": "commonjs",
+  "bugs": {
+    "url": "https://github.com/abhisarena-sketch/hrms/issues"
+  },
+  "homepage": "https://github.com/abhisarena-sketch/hrms#readme",
+  "dependencies": {
+    "bcryptjs": "^3.0.3",
+    "dotenv": "^18.0.5",
+    "express": "^5.2.1",
+    "mongoose": "^9.10.4"
+  },
+  "devDependencies": {
+    "supertest": "^7.3.1"
+  }
+}

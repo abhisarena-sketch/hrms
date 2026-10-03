@@ -1,0 +1,179 @@
+import React, { useEffect, useRef, useState } from 'react';
+import {
+  ArrowLeft, Bell, Briefcase, Building2, CalendarDays, ChevronDown, ChevronRight, Clock, Cog, FileBarChart, IdCard, LayoutDashboard, LogOut, MapPin, Menu,
+  Moon, ScrollText, Search, Settings, ShieldAlert, Sun, Tags, UserCog, UserRound, Users, Wallet, Layers, X,
+} from 'lucide-react';
+import { useAuth } from '../context/AuthContext';
+import { useTheme } from '../context/ThemeContext';
+import { api, ROLE_LABEL } from '../api';
+import { Avatar } from './ui';
+
+export const go = (path: string) => { location.hash = '#/' + path.replace(/^\//, ''); };
+
+interface Item { path: string; label: string; icon: React.ElementType; roles?: string[] }
+interface Group { label: string; icon?: React.ElementType; items: Item[]; roles?: string[] }
+
+const ADMIN = ['super_admin', 'hr_admin'];
+const NAV: (Item | Group)[] = [
+  { path: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
+  { label: 'Employee Core', icon: Users, roles: ['super_admin', 'hr_admin', 'manager'], items: [
+    { path: 'employees', label: 'Employees', icon: Users },
+    { path: 'departments', label: 'Departments', icon: Building2, roles: ADMIN },
+    { path: 'designations', label: 'Designations', icon: Briefcase, roles: ADMIN },
+    { path: 'locations', label: 'Locations', icon: MapPin, roles: ADMIN },
+    { path: 'business-units', label: 'Business Units', icon: Layers, roles: ADMIN },
+    { path: 'employee-types', label: 'Employee Types', icon: Tags, roles: ADMIN },
+  ] },
+  { label: 'Attendance', icon: Clock, items: [
+    { path: 'attendance-dashboard', label: 'Attendance Dashboard', icon: Clock, roles: ['super_admin', 'hr_admin', 'manager'] },
+    { path: 'my-attendance', label: 'My Attendance', icon: Clock },
+    { path: 'regularization', label: 'Regularization', icon: Clock },
+    { path: 'integrations', label: 'Integrations', icon: Cog, roles: ADMIN },
+  ] },
+  { label: 'Leave', icon: CalendarDays, items: [
+    { path: 'leave-dashboard', label: 'Leave Dashboard', icon: CalendarDays, roles: ['super_admin', 'hr_admin', 'manager'] },
+    { path: 'apply-leave', label: 'Apply Leave', icon: CalendarDays },
+    { path: 'leave-balance', label: 'Leave Balance', icon: CalendarDays },
+    { path: 'my-requests', label: 'My Requests', icon: CalendarDays },
+  ] },
+  { path: 'payroll', label: 'Payroll', icon: Wallet },
+  { label: 'Reports', icon: FileBarChart, roles: ['super_admin', 'hr_admin', 'manager'], items: [
+    { path: 'reports-dashboard', label: 'Reports Dashboard', icon: FileBarChart },
+    { path: 'muster-roll', label: 'Muster Roll', icon: FileBarChart },
+  ] },
+  { label: 'Administration', icon: Settings, items: [
+    { path: 'users', label: 'Users', icon: UserCog, roles: ['super_admin'] },
+    { path: 'org-settings', label: 'Organization Settings', icon: Building2, roles: ADMIN },
+    { path: 'notifications', label: 'Notifications', icon: Bell },
+    { path: 'audit-logs', label: 'Audit Logs', icon: ScrollText, roles: ADMIN },
+    { path: 'system-settings', label: 'System Settings', icon: Settings, roles: ADMIN },
+  ] },
+];
+const isGroup = (x: Item | Group): x is Group => 'items' in x;
+
+export const Sidebar: React.FC<{ route: string; open: boolean; onClose: () => void }> = ({ route, open, onClose }) => {
+  const { role, me } = useAuth();
+  const allowed = (r?: string[]) => !r || r.includes(role);
+  const [collapsed, setCollapsed] = useState<Record<string, boolean>>({});
+  const link = (it: Item, nested = false) => (
+    <a key={it.path} href={`#/${it.path}`} onClick={onClose} aria-current={route === it.path ? 'page' : undefined}
+      className={`flex items-center gap-2.5 px-3 py-2 rounded-lg text-sm transition-colors ${nested ? 'pl-9' : ''} ${route === it.path ? 'bg-indigo-600 text-white font-medium' : 'text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-slate-900 dark:hover:text-white'}`}>
+      {!nested && <it.icon className="w-4 h-4 shrink-0" />}<span>{it.label}</span>
+    </a>
+  );
+  return (
+    <>
+      {open && <div onClick={onClose} className="fixed inset-0 bg-slate-900/50 z-40 lg:hidden" />}
+      <aside className={`fixed top-0 bottom-0 left-0 z-40 w-64 bg-slate-50 dark:bg-slate-900 border-r border-slate-200 dark:border-slate-800 flex flex-col transition-transform lg:translate-x-0 ${open ? 'translate-x-0' : '-translate-x-full'}`}>
+        <div className="h-16 px-4 flex items-center justify-between border-b border-slate-200 dark:border-slate-800">
+          <div className="flex items-center gap-2.5 min-w-0">
+            {me?.org.logo ? <img src={me.org.logo} alt="" className="w-8 h-8 rounded-lg object-contain" /> : <div className="w-8 h-8 rounded-lg bg-indigo-600 flex items-center justify-center font-bold text-white text-sm">{me?.org.code?.[0] || 'R'}</div>}
+            <div className="min-w-0">
+              <div className="font-semibold text-slate-900 dark:text-white text-sm truncate">{me?.org.name}</div>
+              <div className="text-[11px] text-slate-500 dark:text-slate-400">HRMS · {me?.org.code}</div>
+            </div>
+          </div>
+          <button onClick={onClose} className="p-1 text-slate-400 lg:hidden" aria-label="Close menu"><X className="w-5 h-5" /></button>
+        </div>
+        <nav className="flex-1 overflow-y-auto p-3 space-y-1" aria-label="Main">
+          {NAV.map((n) => {
+            if (!isGroup(n)) return allowed(n.roles) ? link(n) : null;
+            const items = n.items.filter((i) => allowed(i.roles));
+            if (!allowed(n.roles) || !items.length) return null;
+            const isOpen = !collapsed[n.label];
+            return (
+              <div key={n.label}>
+                <button onClick={() => setCollapsed((c) => ({ ...c, [n.label]: isOpen }))} aria-expanded={isOpen}
+                  className="w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-sm text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer">
+                  {n.icon && <n.icon className="w-4 h-4 shrink-0" />}<span className="flex-1 text-left">{n.label}</span>
+                  {isOpen ? <ChevronDown className="w-3.5 h-3.5" /> : <ChevronRight className="w-3.5 h-3.5" />}
+                </button>
+                {isOpen && <div className="space-y-0.5 mt-0.5">{items.map((i) => link(i, true))}</div>}
+              </div>
+            );
+          })}
+        </nav>
+      </aside>
+    </>
+  );
+};
+
+export const ModeBanner: React.FC = () => {
+  const { me, setMode } = useAuth();
+  if (me?.user.role !== 'super_admin' || me.user.mode !== 'employee') return null;
+  return (
+    <div className="bg-amber-500 text-slate-950 px-4 py-2 text-sm flex flex-wrap items-center justify-between gap-2">
+      <span className="flex items-center gap-2"><ShieldAlert className="w-4 h-4" /><span>You are in <strong>Employee Mode</strong>. You see exactly what a regular employee sees.</span></span>
+      <button onClick={() => setMode('admin')} className="flex items-center gap-1.5 px-3 py-1 bg-slate-950 hover:bg-slate-800 text-white rounded text-xs font-semibold cursor-pointer">
+        <ArrowLeft className="w-3.5 h-3.5" />Return to Admin Mode
+      </button>
+    </div>
+  );
+};
+
+export const Navbar: React.FC<{ onMenu: () => void }> = ({ onMenu }) => {
+  const { me, role, logout, setMode } = useAuth();
+  const { theme, toggleTheme } = useTheme();
+  const [menu, setMenu] = useState(false);
+  const [q, setQ] = useState('');
+  const [unread, setUnread] = useState(0);
+  const ref = useRef<HTMLDivElement>(null);
+  const canSearch = role !== 'employee';
+  const u = me!.user;
+
+  useEffect(() => { api<{ read: boolean }[]>('/notifications').then((n) => setUnread(n.filter((x) => !x.read).length)).catch(() => {}); }, [u.mode]);
+  useEffect(() => {
+    const h = (e: MouseEvent) => ref.current && !ref.current.contains(e.target as Node) && setMenu(false);
+    document.addEventListener('mousedown', h);
+    return () => document.removeEventListener('mousedown', h);
+  }, []);
+
+  const item = 'w-full flex items-center gap-2 px-3 py-2 text-sm text-left text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer';
+  const nav = (p: string) => { setMenu(false); go(p); };
+  return (
+    <header className="h-16 shrink-0 bg-white dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 flex items-center gap-3 px-4 lg:pl-72">
+      <button onClick={onMenu} className="p-2 -ml-2 text-slate-500 lg:hidden" aria-label="Open menu"><Menu className="w-5 h-5" /></button>
+      {canSearch && (
+        <form className="relative flex-1 max-w-md" onSubmit={(e) => { e.preventDefault(); go('employees' + (q ? `?q=${encodeURIComponent(q)}` : '')); setQ(''); }} role="search">
+          <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+          <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search employees by ID, name or email" aria-label="Search employees"
+            className="w-full pl-9 pr-3 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg text-sm text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-hidden focus:ring-2 focus:ring-indigo-500" />
+        </form>
+      )}
+      <div className="flex-1" />
+      <button onClick={toggleTheme} className="p-2 rounded-lg text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer" aria-label={theme === 'light' ? 'Switch to dark mode' : 'Switch to light mode'}>
+        {theme === 'light' ? <Moon className="w-4 h-4" /> : <Sun className="w-4 h-4" />}
+      </button>
+      <a href="#/notifications" className="relative p-2 rounded-lg text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800" aria-label={`Notifications${unread ? `, ${unread} unread` : ''}`}>
+        <Bell className="w-4 h-4" />{unread > 0 && <span className="absolute top-1 right-1 min-w-4 h-4 px-1 rounded-full bg-rose-500 text-white text-[10px] flex items-center justify-center">{unread}</span>}
+      </a>
+      <div className="relative" ref={ref}>
+        <button onClick={() => setMenu(!menu)} className="flex items-center gap-2 p-1 pr-2 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer" aria-haspopup="menu" aria-expanded={menu}>
+          <Avatar name={u.name} src={u.avatar} size={32} />
+          <span className="hidden sm:block text-left leading-tight">
+            <span className="block text-sm font-medium text-slate-900 dark:text-white">{u.name}</span>
+            <span className="block text-[11px] text-slate-500 dark:text-slate-400">{ROLE_LABEL[u.role]}{u.role === 'super_admin' && ` · ${u.mode === 'admin' ? 'Admin' : 'Employee'} Mode`}</span>
+          </span>
+          <ChevronDown className="w-3.5 h-3.5 text-slate-400" />
+        </button>
+        {menu && (
+          <div role="menu" className="absolute right-0 mt-2 w-60 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl shadow-lg py-1 z-50">
+            <div className="px-3 py-2 border-b border-slate-100 dark:border-slate-800">
+              <div className="text-sm font-medium text-slate-900 dark:text-white truncate">{u.name}</div>
+              <div className="text-xs text-slate-500 truncate">{u.email}</div>
+            </div>
+            {u.role === 'super_admin' && (
+              <>
+                <button role="menuitem" className={item} onClick={() => { setMenu(false); setMode('admin'); }}><ShieldAlert className="w-4 h-4" />Admin Mode{u.mode === 'admin' && <span className="ml-auto text-xs text-emerald-600">Active</span>}</button>
+                <button role="menuitem" className={item} onClick={() => { setMenu(false); setMode('employee'); }}><UserRound className="w-4 h-4" />Employee Mode{u.mode === 'employee' && <span className="ml-auto text-xs text-emerald-600">Active</span>}</button>
+              </>
+            )}
+            <button role="menuitem" className={item} onClick={() => nav(u.employeeCode ? `employees/${u.employeeCode}` : 'dashboard')}><IdCard className="w-4 h-4" />My Profile</button>
+            {u.role === 'super_admin' && u.mode === 'admin' && <button role="menuitem" className={item} onClick={() => nav('org-settings')}><Building2 className="w-4 h-4" />Organization Settings</button>}
+            <button role="menuitem" className={`${item} border-t border-slate-100 dark:border-slate-800`} onClick={logout}><LogOut className="w-4 h-4" />Logout</button>
+          </div>
+        )}
+      </div>
+    </header>
+  );
+};
