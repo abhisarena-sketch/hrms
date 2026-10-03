@@ -1,0 +1,106 @@
+const router = require('express').Router();
+const bcrypt = require('bcryptjs');
+const { User, Session, Organization, Employee } = require('../models');
+const { token, hash } = require('../crypto');
+const { HttpError, bad, COOKIE, SESSION_MS, cookieOpts, readCookie, auth, audit } = require('../lib');
+
+const MAX_FAILS = 5, LOCK_MS = 15 * 60 * 1000;
+const DUMMY = bcrypt.hashSync('not-a-real-password', 10); // keeps timing similar for unknown emails
+const strong = (p) => typeof p === 'string' && p.length >= 8 && /[A-Za-z]/.test(p) && /\d/.test(p);
+
+const me = async (req) => {
+  const [org, emp] = await Promise.all([Organization.findById(req.org).lean(), req.user.employeeId && Employee.findById(req.user.employeeId).lean()]);
+  return {
+    user: { id: req.user.id, name: req.user.name, email: req.user.email, role: req.realRole, effectiveRole: req.role, mode: req.session.mode,
+      isPrimary: req.user.isPrimary, lastLoginAt: req.user.lastLoginAt, employeeId: emp?._id, employeeCode: emp?.employeeId, avatar: emp?.profilePicture },
+    org: { name: org.name, code: org.code, country: org.country, currency: org.currency, timezone: org.timezone, logo: org.logo },
+  };
+};
+
+router.post('/login', async (req, res) => {
+  const email = String(req.body.email || '').toLowerCase().trim();
+  const password = String(req.body.password || '');
+  const user = await User.findOne({ email });
+  const orgId = user?.organizationId || (await Organization.findOne())?._id;
+  // the attempted email is logged, never the password
+  const logFail = (why) => audit({ org: orgId }, 'Failed Login', { user: { _id: user?._id, name: email, organizationId: orgId }, detail: why });
+  const fail = async (why) => {
+    if (user) {
+      user.failedAttempts += 1;
+      if (user.failedAttempts >= MAX_FAILS) { user.lockUntil = new Date(Date.now() + LOCK_MS); user.failedAttempts = 0; }
+      await user.save();
+    }
+    await logFail(why);
+    throw new HttpError(401, 'Invalid email or password');
+  };
+  if (user?.lockUntil > new Date()) { await logFail('account locked'); throw new HttpError(423, 'Too many failed attempts. Try again later.'); }
+  const ok = await bcrypt.compare(password, user?.passwordHash || DUMMY);
+  if (!user || !ok) return fail(user ? 'wrong password' : 'unknown email');
+  if (user.status !== 'active') return fail('inactive account');
+
+  user.failedAttempts = 0; user.lockUntil = undefined;
+  const prev = user.lastLoginAt;
+  user.lastLoginAt = new Date();
+  await user.save();
+  const sid = token();
+  await Session.create({ tokenHash: hash(sid), userId: user._id, mode: 'admin', expiresAt: new Date(Date.now() + SESSION_MS) });
+  res.cookie(COOKIE, sid, cookieOpts());
+  req.user = user; req.org = user.organizationId; req.realRole = req.role = user.role; req.session = { mode: 'admin' };
+  await audit(req, 'Login');
+  const out = await me(req);
+  out.user.lastLoginAt = prev;
+  res.json(out);
+});
+
+router.post('/logout', async (req, res) => {
+  const sid = readCookie(req, COOKIE);
+  const session = sid && (await Session.findOneAndDelete({ tokenHash: hash(sid) }));
+  const user = session && (await User.findById(session.userId));
+  if (user) await audit({ org: user.organizationId }, 'Logout', { user });
+  res.clearCookie(COOKIE, { ...cookieOpts(), maxAge: undefined }).json({ ok: true });
+});
+
+router.get('/me', auth, async (req, res) => res.json(await me(req)));
+
+// Mode only changes what the server lets the session do; user.role is untouched.
+router.put('/mode', auth, async (req, res) => {
+  if (req.realRole !== 'super_admin') throw new HttpError(403, 'Only the Super Admin can switch modes');
+  const mode = req.body.mode;
+  if (!['admin', 'employee'].includes(mode)) throw bad({ mode: 'Must be admin or employee' });
+  if (mode === 'employee' && !req.user.employeeId) throw new HttpError(409, 'No employee profile is linked to this account');
+  req.session.mode = mode;
+  await req.session.save();
+  req.role = mode === 'employee' ? 'employee' : req.realRole;
+  await audit(req, mode === 'employee' ? 'Switched to Employee Mode' : 'Switched to Admin Mode');
+  res.json(await me(req));
+});
+
+// No SMTP is configured yet, so outside production the reset token is returned/printed for local use.
+router.post('/forgot', async (req, res) => {
+  const user = await User.findOne({ email: String(req.body.email || '').toLowerCase().trim(), status: 'active' });
+  const out = { ok: true, message: 'If that email is registered, a reset link has been sent.' };
+  if (user) {
+    const t = token();
+    user.resetTokenHash = hash(t); user.resetExpires = new Date(Date.now() + 30 * 60 * 1000);
+    await user.save();
+    await audit({ org: user.organizationId }, 'Password Reset Requested', { user });
+    if (process.env.NODE_ENV !== 'production') out.devResetToken = t;
+  }
+  res.json(out);
+});
+
+router.post('/reset', async (req, res) => {
+  const { token: t, password } = req.body;
+  if (!strong(password)) throw bad({ password: 'At least 8 characters with a letter and a number' });
+  const user = t && (await User.findOne({ resetTokenHash: hash(String(t)), resetExpires: { $gt: new Date() } }));
+  if (!user) throw new HttpError(400, 'This reset link is invalid or has expired');
+  user.passwordHash = await bcrypt.hash(password, 10);
+  user.resetTokenHash = undefined; user.resetExpires = undefined; user.failedAttempts = 0; user.lockUntil = undefined;
+  await user.save();
+  await Session.deleteMany({ userId: user._id });
+  await audit({ org: user.organizationId }, 'Password Reset', { user });
+  res.json({ ok: true });
+});
+
+module.exports = router;
+module.exports.strong = strong;
