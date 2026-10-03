@@ -120,7 +120,8 @@ router.post('/regularizations', async (req, res) => {
   }
   if (Object.keys(errors).length) throw bad(errors);
   const only = b.type === 'wrong_status' ? {} : { in: b.type !== 'missing_checkout' ? b.checkIn : undefined, out: b.type !== 'missing_checkin' ? b.checkOut : undefined };
-  const { checkIn, checkOut } = A.requestedTimes(ctx, b.date, only.in, only.out);
+  await A.assertUnlocked(ctx, b.date);
+  const { checkIn, checkOut } = A.requestedTimes(ctx, b.date, only.in, only.out, await A.shiftOn(ctx, emp, b.date));
   // the corrected pair must still make sense against whatever punch is being kept
   const have = await Attendance.findOne({ organizationId: req.org, employee: emp._id, date: A.dayDate(b.date) }).select('_id');
   const kept = async (type, sort) => have && (await AttendancePunch.findOne({ attendance: have._id, type, active: true }).sort({ at: sort }))?.at;
@@ -142,11 +143,15 @@ router.post('/regularizations', async (req, res) => {
 // Final approval: update the attendance row. Original punches are superseded (kept), not overwritten.
 const apply = async (req, ctx, r, emp) => {
   const ymd = A.ymdOf(r.date);
-  const [att, created] = await A.rowFor(ctx, emp._id, ymd, 'manual');
+  const [prev] = await A.daysFor(ctx, [emp], ymd, ymd);
+  const [att, created] = await A.rowFor(ctx, emp, ymd, 'manual');
   if (created) await audit(req, 'Attendance Created', { employee: emp, detail: `Date: ${ymd}` });
+  const before = A.snapshot(ctx, att, prev?.status);
   await A.applyTimes(ctx, att, { checkIn: r.requestedCheckIn, checkOut: r.requestedCheckOut }, { userId: req.user._id, reason: r.reason, regularization: r._id });
   if (r.type === 'wrong_status') att.statusOverride = r.requestedStatus;
   await A.refresh(ctx, att);
+  const [now] = await A.daysFor(ctx, [emp], ymd, ymd);
+  await A.logChange(ctx, emp, ymd, 'regularization', before, A.snapshot(ctx, att, now.status), { user: req.user, reason: r.reason });
   await audit(req, 'Attendance Updated', { employee: emp, detail: `Date: ${ymd}; By regularization` });
 };
 
@@ -154,6 +159,7 @@ const decide = (verdict) => async (req, res) => {
   const { r, emp } = await load(req);
   if (!canDecide(req, r)) throw new HttpError(r.status !== 'pending' ? 409 : 403, r.status !== 'pending' ? `This request is already ${r.status}` : 'You cannot decide this request');
   const now = new Date(), comment = String(req.body.comment || '').trim().slice(0, 300) || undefined;
+  if (verdict === 'approved') await A.assertUnlocked(await A.loadCtx(req.org), A.ymdOf(r.date)); // a locked day cannot be changed, so nothing is approved into it
   if (verdict === 'rejected' && !comment) throw bad({ comment: 'Give a reason for rejecting' });
   // HR/Admin decide for every remaining level; others decide only their own
   const targets = HR.includes(req.role) ? r.levels.filter((l) => l.status === 'pending') : [current(r)];

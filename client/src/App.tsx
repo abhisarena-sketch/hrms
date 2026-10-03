@@ -15,6 +15,10 @@ import { HolidayCalendarPage } from './pages/Holidays';
 import { DayRecordsPage } from './pages/DayRecords';
 import { AttendanceDashboardPage, MyAttendancePage, RegularizationPage } from './pages/Attendance';
 import { AttendanceConfigPage, LeaveConfigPage, WorkflowsPage } from './pages/Rules';
+import { ShiftsPage } from './pages/Shifts';
+import { ShiftAssignmentPage } from './pages/ShiftAssignment';
+import { ShiftCalendarPage } from './pages/ShiftCalendar';
+import { AttendanceLockPage } from './pages/AttendanceLock';
 
 const useHash = () => {
   const read = () => location.hash.replace(/^#\/?/, '');
@@ -29,7 +33,7 @@ const SOON: Record<string, string> = {
   'reports-dashboard': 'Reports Dashboard', 'muster-roll': 'Muster Roll', 'system-settings': 'System Settings',
 };
 // Routes the server will refuse for a given effective role; mirrored here only to avoid dead-end screens
-const PERM_ROUTES: Record<string, string> = { hierarchy: 'orgStructure', 'attendance-config': 'attendanceConfig', 'leave-config': 'leaveConfig', 'approval-workflows': 'approvalWorkflows' };
+const PERM_ROUTES: Record<string, string> = { hierarchy: 'orgStructure', 'attendance-config': 'attendanceConfig', 'leave-config': 'leaveConfig', 'approval-workflows': 'approvalWorkflows', shifts: 'shiftManagement', 'shift-assignment': 'shiftManagement', 'attendance-lock': 'attendanceLock' };
 const ADMIN_ONLY = ['org-settings', 'audit-logs', 'employees/new', 'employees/import', 'integrations', 'system-settings'];
 const NO_EMPLOYEE = ['employees', 'attendance-dashboard', 'leave-dashboard', 'reports-dashboard', 'muster-roll'];
 
@@ -60,6 +64,10 @@ const Shell: React.FC = () => {
   else if (key === 'approval-workflows') page = <WorkflowsPage />;
   else if (key === 'attendance-dashboard') page = <AttendanceDashboardPage />;
   else if (key === 'my-attendance') page = <MyAttendancePage />;
+  else if (key === 'shifts') page = <ShiftsPage />;
+  else if (key === 'shift-assignment') page = <ShiftAssignmentPage />;
+  else if (key === 'shift-calendar') page = <ShiftCalendarPage />;
+  else if (key === 'attendance-lock') page = <AttendanceLockPage />;
   else if (key === 'regularization') page = <RegularizationPage key={query} initialDate={new URLSearchParams(query).get('date') || undefined} />;
   else if (key === 'users') page = <UsersPage />;
   else if (key === 'org-settings') page = <OrgSettings />;

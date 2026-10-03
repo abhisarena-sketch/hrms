@@ -172,6 +172,7 @@ const Employee = mongoose.model('Employee', (() => {
     holidayCalendarId: { type: ObjectId, ref: 'HolidayCalendar' },
     reportingManagerId: { type: ObjectId, ref: 'Employee' },
     hrManagerId: { type: ObjectId, ref: 'Employee' },
+    weeklyOffOverride: { type: [Number], default: undefined }, // Phase 5: undefined = follow the shift / organization
     currentAddress: String, currentCity: String, currentState: String, currentCountry: String, currentPincode: String,
     permanentAddress: String, permanentCity: String, permanentState: String, permanentCountry: String, permanentPincode: String,
     permanentSameAsCurrent: { type: Boolean, default: false },
@@ -244,7 +245,9 @@ const Attendance = mongoose.model('Attendance', (() => {
     organizationId: org,
     employee: { type: ObjectId, ref: 'Employee', required: true },
     date: { type: Date, required: true }, // the shift's date (org-local calendar day, stored at 00:00 UTC)
-    shift: { _id: false, name: String, start: String, end: String, overnight: Boolean },
+    // Snapshot of the shift the day was worked under, so later shift changes never alter old days. Rows from before Phase 5 carry only name/start/end/overnight.
+    shift: { _id: false, shiftId: ObjectId, code: String, name: String, kind: String, start: String, end: String, overnight: Boolean, flexible: Boolean, graceMinutes: Number,
+      breakMinutes: Number, minimumWorkingHours: Number, halfDayHours: Number, fullDayHours: Number, lateComing: { _id: false, allowedPerMonth: Number, action: String }, earlyLeaving: { _id: false, allowedPerMonth: Number, action: String } },
     checkIn: Date, checkOut: Date,
     totalHours: { type: Number, default: 0 }, effectiveHours: { type: Number, default: 0 }, breakHours: { type: Number, default: 0 },
     lateByMinutes: { type: Number, default: 0 }, earlyByMinutes: { type: Number, default: 0 },
@@ -303,4 +306,101 @@ const Regularization = mongoose.model('Regularization', (() => {
   return s;
 })());
 
-module.exports = { SOURCES, ATT_STATUSES, REG_TYPES, Attendance, AttendancePunch, Regularization, Organization, Counter, User, Session, Master, KINDS, HolidayCalendar, AttendanceCode, AttendanceConfig, LeaveType, ApprovalWorkflow, LeaveRecord, AttendanceRecord, Employee, EmployeeDocument, FORMER, PreviousEmployment, AuditLog, Notification };
+// ---------- Phase 5: shifts ----------
+const SHIFT_TYPES = ['fixed', 'overnight', 'flexible'];
+const ruleSchema = { _id: false, allowedPerMonth: Number, action: String };
+const Shift = mongoose.model('Shift', (() => {
+  const s = new Schema({
+    organizationId: org,
+    name: { type: String, required: true, trim: true }, code: { type: String, required: true },
+    type: { type: String, enum: SHIFT_TYPES, required: true },
+    startTime: String, endTime: String,           // HH:MM; absent for flexible shifts
+    breakMinutes: { type: Number, default: 0 },
+    workingHours: { type: Number, required: true }, // hours for a full day
+    minimumWorkingHours: { type: Number, required: true }, halfDayHours: { type: Number, required: true },
+    graceMinutes: { type: Number, default: 0 },
+    lateComing: ruleSchema, earlyLeaving: ruleSchema,
+    weeklyOff: { type: [Number], default: undefined }, // undefined = follow the organization's weekly off
+    active: { type: Boolean, default: true },
+  }, { timestamps: true });
+  s.index({ organizationId: 1, code: 1 }, { unique: true });
+  s.index({ organizationId: 1, name: 1 }, { unique: true });
+  return s;
+})());
+
+// A rotation cycles through `steps` (shifts, in order); each step lasts `periodLength` days or weeks, counted from `startDate`.
+const ShiftRotation = mongoose.model('ShiftRotation', (() => {
+  const s = new Schema({
+    organizationId: org,
+    name: { type: String, required: true, trim: true },
+    unit: { type: String, enum: ['days', 'weeks'], default: 'weeks' }, periodLength: { type: Number, default: 1 },
+    startDate: { type: Date, required: true },
+    steps: [{ _id: false, shift: { type: ObjectId, ref: 'Shift', required: true } }],
+    active: { type: Boolean, default: true },
+  }, { timestamps: true });
+  s.index({ organizationId: 1, name: 1 }, { unique: true });
+  return s;
+})());
+
+// Effective-dated: one shift or rotation applies to an employee over [effectiveFrom, effectiveTo]. Never deleted; a replaced
+// assignment is cut short (or marked superseded) so the full history stays.
+const ShiftAssignment = mongoose.model('ShiftAssignment', (() => {
+  const s = new Schema({
+    organizationId: org,
+    employee: { type: ObjectId, ref: 'Employee', required: true },
+    shift: { type: ObjectId, ref: 'Shift' }, rotation: { type: ObjectId, ref: 'ShiftRotation' }, // exactly one is set
+    effectiveFrom: { type: Date, required: true }, effectiveTo: Date,
+    status: { type: String, enum: ['active', 'superseded'], default: 'active' },
+    createdBy: ObjectId, createdByName: String,
+  }, { timestamps: true });
+  s.index({ organizationId: 1, employee: 1, effectiveFrom: 1 });
+  s.index({ organizationId: 1, rotation: 1 });
+  return s;
+})());
+
+// Append-only log: one entry per employee per assignment / change / removal.
+const ShiftChange = mongoose.model('ShiftChange', (() => {
+  const s = new Schema({
+    organizationId: org,
+    employee: { type: ObjectId, ref: 'Employee', required: true },
+    kind: { type: String, enum: ['assigned', 'changed', 'removed'], required: true },
+    previousLabel: String, newLabel: String,
+    effectiveFrom: { type: Date, required: true }, effectiveTo: Date,
+    bulk: Boolean, remark: String,
+    changedBy: ObjectId, changedByName: String, changedAt: { type: Date, default: Date.now },
+  });
+  s.index({ organizationId: 1, employee: 1, changedAt: -1 });
+  return s;
+})());
+
+// Lock a date (YYYY-MM-DD) or a month (YYYY-MM): nobody edits attendance in it until an authorized user unlocks it.
+const AttendanceLock = mongoose.model('AttendanceLock', (() => {
+  const s = new Schema({
+    organizationId: org,
+    scope: { type: String, enum: ['date', 'month'], required: true },
+    key: { type: String, required: true },
+    active: { type: Boolean, default: true },
+    reason: { type: String, required: true },
+    lockedBy: ObjectId, lockedByName: String, lockedAt: { type: Date, default: Date.now },
+    unlockedBy: ObjectId, unlockedByName: String, unlockedAt: Date, unlockReason: String,
+  });
+  s.index({ organizationId: 1, key: 1 }, { unique: true, partialFilterExpression: { active: true } });
+  return s;
+})());
+
+// Manual / regularization changes to a day, with the values before and after (original punches are kept in AttendancePunch).
+const AttendanceChange = mongoose.model('AttendanceChange', (() => {
+  const s = new Schema({
+    organizationId: org,
+    employee: { type: ObjectId, ref: 'Employee', required: true },
+    date: { type: Date, required: true },
+    kind: { type: String, enum: ['manual', 'regularization'], required: true },
+    changes: [{ _id: false, field: String, from: String, to: String }],
+    reason: String,
+    by: ObjectId, byName: String, at: { type: Date, default: Date.now },
+  });
+  s.index({ organizationId: 1, employee: 1, at: -1 });
+  return s;
+})());
+
+module.exports = { SHIFT_TYPES, Shift, ShiftRotation, ShiftAssignment, ShiftChange, AttendanceLock, AttendanceChange, SOURCES, ATT_STATUSES, REG_TYPES, Attendance, AttendancePunch, Regularization, Organization, Counter, User, Session, Master, KINDS, HolidayCalendar, AttendanceCode, AttendanceConfig, LeaveType, ApprovalWorkflow, LeaveRecord, AttendanceRecord, Employee, EmployeeDocument, FORMER, PreviousEmployment, AuditLog, Notification };

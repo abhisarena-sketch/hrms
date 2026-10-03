@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
-  ArrowLeft, Bell, Briefcase, Building2, CalendarDays, ChevronDown, ChevronRight, Clock, Cog, FileBarChart, IdCard, LayoutDashboard, LogOut, MapPin, Menu,
+  ArrowLeft, Bell, CalendarClock, Lock, Repeat, Briefcase, Building2, CalendarDays, ChevronDown, ChevronRight, Clock, Cog, FileBarChart, IdCard, LayoutDashboard, LogOut, MapPin, Menu,
   Moon, Network, BarChart3, GitBranch, ScrollText, Search, Settings, ShieldAlert, Sun, Tags, UserCog, UserRound, Users, Wallet, Layers, X,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
@@ -33,6 +33,10 @@ const NAV: (Item | Group)[] = [
     { path: 'attendance-dashboard', label: 'Attendance Dashboard', icon: Clock, roles: ['super_admin', 'hr_admin', 'manager'] },
     { path: 'my-attendance', label: 'My Attendance', icon: Clock },
     { path: 'regularization', label: 'Regularization', icon: Clock },
+    { path: 'shift-calendar', label: 'Shift Calendar', icon: CalendarClock },
+    { path: 'shifts', label: 'Shifts', icon: Clock, perm: 'shiftManagement' },
+    { path: 'shift-assignment', label: 'Shift Assignment', icon: Repeat, perm: 'shiftManagement' },
+    { path: 'attendance-lock', label: 'Attendance Lock', icon: Lock, perm: 'attendanceLock' },
     { path: 'integrations', label: 'Integrations', icon: Cog, roles: ADMIN },
     { path: 'attendance-config', label: 'Attendance Configuration', icon: Cog, perm: 'attendanceConfig' },
   ] },

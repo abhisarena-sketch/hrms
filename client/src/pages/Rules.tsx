@@ -7,17 +7,17 @@ import {
 } from '../components/ui';
 
 type Row = Record<string, any>;
-const failMsg = (x: unknown) => (x instanceof ApiError ? x.message : 'Something went wrong');
+export const failMsg = (x: unknown) => (x instanceof ApiError ? x.message : 'Something went wrong');
 const yn = (b: boolean) => (b ? 'Yes' : 'No');
-const Check: React.FC<{ label: string; checked: boolean; onChange: (b: boolean) => void; disabled?: boolean }> = ({ label, checked, onChange, disabled }) => (
+export const Check: React.FC<{ label: string; checked: boolean; onChange: (b: boolean) => void; disabled?: boolean }> = ({ label, checked, onChange, disabled }) => (
   <label className="flex items-center gap-2 text-sm text-slate-700 dark:text-slate-200"><input type="checkbox" checked={checked} disabled={disabled} onChange={(e) => onChange(e.target.checked)} />{label}</label>
 );
-const Tabs: React.FC<{ tabs: string[]; value: string; onChange: (t: string) => void }> = ({ tabs, value, onChange }) => (
+export const Tabs: React.FC<{ tabs: string[]; value: string; onChange: (t: string) => void }> = ({ tabs, value, onChange }) => (
   <div className="flex gap-1 border-b border-slate-200 dark:border-slate-800" role="tablist">
     {tabs.map((t) => <button key={t} role="tab" aria-selected={value === t} onClick={() => onChange(t)} className={`px-3 py-2 text-sm -mb-px border-b-2 cursor-pointer ${value === t ? 'border-indigo-600 text-indigo-600 dark:text-indigo-400 font-medium' : 'border-transparent text-slate-500 dark:text-slate-400'}`}>{t}</button>)}
   </div>
 );
-const DayPicker: React.FC<{ value: number[]; onChange: (v: number[]) => void; disabled?: boolean }> = ({ value, onChange, disabled }) => (
+export const DayPicker: React.FC<{ value: number[]; onChange: (v: number[]) => void; disabled?: boolean }> = ({ value, onChange, disabled }) => (
   <div className="flex flex-wrap gap-3 pt-1">{DAYS.map((d, i) => <Check key={d} label={d} disabled={disabled} checked={value.includes(i)} onChange={(on) => onChange((on ? [...value, i] : value.filter((x) => x !== i)).sort())} />)}</div>
 );
 

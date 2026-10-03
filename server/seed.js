@@ -1,6 +1,6 @@
 const bcrypt = require('bcryptjs');
 const connect = require('../db');
-const { Organization, Counter, User, Master, Employee, EmployeeDocument, PreviousEmployment, Notification, HolidayCalendar, AttendanceCode, AttendanceConfig, LeaveType, ApprovalWorkflow, Attendance, AttendancePunch, Regularization, LeaveRecord, AttendanceRecord } = require('./models');
+const { Organization, Counter, User, Master, Employee, EmployeeDocument, PreviousEmployment, Notification, HolidayCalendar, AttendanceCode, AttendanceConfig, LeaveType, ApprovalWorkflow, Attendance, AttendancePunch, Regularization, LeaveRecord, AttendanceRecord, Shift, ShiftRotation, ShiftAssignment, ShiftChange, AttendanceLock, AttendanceChange } = require('./models');
 const { seedDefaults } = require('./defaults');
 const { blindIndex, encrypt } = require('./crypto');
 
@@ -61,7 +61,7 @@ const aadhaar = (i) => String(2 + (i % 7)) + String(100000000 + i * 7919123).sli
 const pan = (i) => `ABCPD${String(1000 + i * 37).slice(0, 4)}${'FGHJKLMNPQRS'[i % 12]}`;
 
 async function seed({ reset = false } = {}) {
-  if (reset) await Promise.all([Organization, Counter, User, Master, Employee, PreviousEmployment, Notification, HolidayCalendar, AttendanceCode, AttendanceConfig, LeaveType, ApprovalWorkflow, EmployeeDocument, Attendance, AttendancePunch, Regularization, LeaveRecord, AttendanceRecord].map((m) => m.deleteMany({})));
+  if (reset) await Promise.all([Organization, Counter, User, Master, Employee, PreviousEmployment, Notification, HolidayCalendar, AttendanceCode, AttendanceConfig, LeaveType, ApprovalWorkflow, EmployeeDocument, Attendance, AttendancePunch, Regularization, LeaveRecord, AttendanceRecord, Shift, ShiftRotation, ShiftAssignment, ShiftChange, AttendanceLock, AttendanceChange].map((m) => m.deleteMany({})));
   if (await Organization.findOne()) return { skipped: true };
 
   const org = await Organization.create({ name: 'Roy Legal Consultants', code: 'RLC', country: 'India', currency: 'INR', timezone: 'Asia/Kolkata' });
@@ -78,6 +78,16 @@ async function seed({ reset = false } = {}) {
     cals[l || ''] = (await HolidayCalendar.create({ organizationId: org._id, name, year: 2026, locationId: l ? loc[l] : undefined, holidays: hs.map(([n, date, type]) => ({ name: n, date: new Date(date), type })) }))._id;
   }
   org.defaultHolidayCalendarId = cals['']; await org.save();
+
+  // Shifts are defined but not assigned: until HR assigns one, everybody follows the organization's attendance rules (the "General" default).
+  const rule = { lateComing: { allowedPerMonth: 3, action: 'half_day' }, earlyLeaving: { allowedPerMonth: 3, action: 'half_day' } };
+  const shifts = await Shift.insertMany([
+    { name: 'General Shift', code: 'GEN', type: 'fixed', startTime: '09:30', endTime: '18:30', breakMinutes: 60, workingHours: 8, minimumWorkingHours: 4, halfDayHours: 4.5, graceMinutes: 15, ...rule },
+    { name: 'Evening Shift', code: 'EVE', type: 'fixed', startTime: '14:00', endTime: '22:00', breakMinutes: 30, workingHours: 7.5, minimumWorkingHours: 4, halfDayHours: 4, graceMinutes: 10, ...rule },
+    { name: 'Night Shift', code: 'NIGHT', type: 'overnight', startTime: '22:00', endTime: '06:00', breakMinutes: 30, workingHours: 7.5, minimumWorkingHours: 4, halfDayHours: 4, graceMinutes: 10, ...rule },
+    { name: 'Flexible Shift', code: 'FLEX', type: 'flexible', breakMinutes: 60, workingHours: 8, minimumWorkingHours: 4, halfDayHours: 4.5, graceMinutes: 0 },
+  ].map((x) => ({ organizationId: org._id, ...x })));
+  await ShiftRotation.create({ organizationId: org._id, name: 'Weekly Rotation', unit: 'weeks', periodLength: 1, startDate: new Date('2026-01-05'), steps: shifts.slice(0, 3).map((x) => ({ shift: x._id })) });
 
   const emps = [];
   for (const [i, p] of PEOPLE.entries()) {

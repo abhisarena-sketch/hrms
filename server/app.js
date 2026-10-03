@@ -26,6 +26,7 @@ app.use('/api/employees', require('./routes/documents'));
 app.use('/api/employees', require('./routes/employees'));
 app.use('/api', require('./routes/config'));
 app.use('/api', require('./routes/dayrecords'));
+app.use('/api', require('./routes/shifts'));
 app.use('/api', require('./routes/attendance'));
 app.use('/api', require('./routes/regularization'));
 app.use('/api', require('./routes/admin'));

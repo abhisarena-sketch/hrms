@@ -1,7 +1,8 @@
 // Attendance engine: punch state machine, hours/late/early/half-day calculation, and day-status resolution.
 // All rules come from the org's attendance configuration (Phase 2); nothing is hardcoded here.
 // Timestamps are stored as UTC instants; "dates" are org-local calendar days (YYYY-MM-DD, stored at 00:00 UTC).
-const { Organization, Employee, Attendance, AttendancePunch, HolidayCalendar, LeaveRecord, AttendanceRecord, AttendanceCode } = require('./models');
+const { Organization, Employee, Attendance, AttendancePunch, HolidayCalendar, LeaveRecord, AttendanceRecord, AttendanceCode, AttendanceLock, AttendanceChange } = require('./models');
+const SH = require('./shifts');
 const { HttpError } = require('./lib');
 const { currentRules } = require('./routes/config');
 
@@ -38,25 +39,38 @@ const loadCtx = async (orgId) => {
   return { orgId, org, tz, rules, cals: new Map(cals.map((c) => [String(c._id), c])), today: ymdIn(new Date(), tz) };
 };
 
-// ponytail: one org-wide shift from the attendance rules; per-employee shifts plug in here (return that employee's name/start/end).
-const shiftOf = (ctx) => ({ name: 'General', start: ctx.rules.shiftStart, end: ctx.rules.shiftEnd, overnight: hm2min(ctx.rules.shiftEnd) <= hm2min(ctx.rules.shiftStart) });
-const shiftTimes = (ctx, ymd, sh) => ({ start: zonedToUtc(ymd, sh.start, ctx.tz), end: zonedToUtc(sh.overnight ? addDays(ymd, 1) : ymd, sh.end, ctx.tz) });
+// The shift an employee works on a day (see shifts.js): returns { shift, weeklyOff, assigned }. `shift` is the snapshot stored on the attendance row.
+const shiftFor = (ctx, emp, ymd) => SH.resolveOne(ctx, emp, ymd);
+// A day that already has attendance keeps the shift it was worked under, whatever the employee's assignment is now.
+const shiftOn = async (ctx, emp, ymd) => {
+  const row = await Attendance.findOne({ organizationId: ctx.orgId, employee: emp._id, date: dayDate(ymd) }).select('shift').lean();
+  return row?.shift?.name ? row.shift : (await shiftFor(ctx, emp, ymd)).shift;
+};
+// Expected start/end instants; a flexible shift has none.
+const shiftTimes = (ctx, ymd, sh) => (sh.flexible ? {} : { start: zonedToUtc(ymd, sh.start, ctx.tz), end: zonedToUtc(sh.overnight ? addDays(ymd, 1) : ymd, sh.end, ctx.tz) });
+// A shift's own rules win; anything it does not set falls back to the organization's attendance rules.
+const rulesOf = (ctx, sh) => {
+  const r = ctx.rules, own = (x) => (x?.action ? x : undefined);
+  return { gracePeriodMinutes: sh.graceMinutes ?? r.gracePeriodMinutes, lateComing: own(sh.lateComing) ?? r.lateComing, earlyLeaving: own(sh.earlyLeaving) ?? r.earlyLeaving,
+    minimumWorkingHours: sh.minimumWorkingHours ?? r.minimumWorkingHours, halfDayHours: sh.halfDayHours ?? r.halfDayHours, fullDayHours: sh.fullDayHours ?? r.fullDayHours };
+};
 
 const MISSED_AFTER_MS = 8 * 36e5; // an unclosed session counts as a missed punch this long after the shift ends (or after a late check-in)
-const isStale = (ctx, att, now = new Date()) => !att.checkOut && att.checkIn && Math.max(shiftTimes(ctx, ymdOf(att.date), att.shift).end, att.checkIn) + MISSED_AFTER_MS < now;
+const shiftEnd = (ctx, att) => shiftTimes(ctx, ymdOf(att.date), att.shift).end ?? +att.checkIn + rulesOf(ctx, att.shift).fullDayHours * 36e5; // flexible: a full day after check-in
+const isStale = (ctx, att, now = new Date()) => !att.checkOut && att.checkIn && Math.max(shiftEnd(ctx, att), att.checkIn) + MISSED_AFTER_MS < now;
 // The status to show: a manual/approved override wins; an unclosed session from a finished shift is a Missed Punch.
 const shownStatus = (ctx, att, now) => att.statusOverride || (isStale(ctx, att, now) ? 'missed_punch' : att.status);
 
 // ---------- calculation ----------
 // punches: active punches of one attendance row. prior: how many late / early days earlier in the same month.
 const compute = (ctx, ymd, sh, punches, prior = { late: 0, early: 0 }) => {
-  const r = ctx.rules;
+  const r = rulesOf(ctx, sh);
   const ps = [...punches].sort((a, b) => a.at - b.at);
   const first = ps.find((p) => p.type === 'in'), last = ps[ps.length - 1];
   const out = { checkIn: first?.at, checkOut: last?.type === 'out' ? last.at : undefined, totalHours: 0, breakHours: 0, effectiveHours: 0, lateByMinutes: 0, earlyByMinutes: 0 };
   if (!first) return { ...out, status: last ? 'missed_punch' : null }; // a check-out with no check-in
   const t = shiftTimes(ctx, ymd, sh);
-  const late = Math.floor((first.at - t.start) / 6e4);
+  const late = t.start ? Math.floor((first.at - t.start) / 6e4) : 0; // a flexible shift has no start to be late for
   if (late > r.gracePeriodMinutes) out.lateByMinutes = late;
   if (!out.checkOut) return { ...out, status: 'present' }; // in progress; shownStatus() turns it into a missed punch later
   let breakMs = 0, away = null;
@@ -67,7 +81,7 @@ const compute = (ctx, ymd, sh, punches, prior = { late: 0, early: 0 }) => {
   }
   const totalMs = out.checkOut - first.at;
   out.totalHours = hrs(totalMs); out.breakHours = hrs(breakMs); out.effectiveHours = hrs(totalMs - breakMs);
-  const early = Math.floor((t.end - out.checkOut) / 6e4);
+  const early = t.end ? Math.floor((t.end - out.checkOut) / 6e4) : 0;
   if (early > 0) out.earlyByMinutes = early;
   let status;
   const eff = out.effectiveHours;
@@ -103,7 +117,8 @@ const holidayName = (ctx, emp, ymd) => {
   const cal = ctx.cals.get(String(emp.holidayCalendarId || ctx.org.defaultHolidayCalendarId));
   return cal?.holidays.find((h) => h.active && h.type !== 'optional' && ymdOf(h.date) === ymd && (!h.locationId || String(h.locationId) === String(emp.locationId)))?.name;
 };
-const isWeeklyOff = (ctx, ymd) => { const d = new Date(ymd).getUTCDay(); return ctx.rules.weeklyOff.includes(d) || !ctx.rules.workingDays.includes(d); };
+// `own`: the employee's/shift's weekly-off days when set; otherwise the organization's rules decide.
+const isWeeklyOff = (ctx, ymd, own) => { const d = new Date(ymd).getUTCDay(); return own ? own.includes(d) : ctx.rules.weeklyOff.includes(d) || !ctx.rules.workingDays.includes(d); };
 
 // Loads rows + leave for emps over [from, to] and returns one entry per employee per day (future days and days before joining are skipped).
 const daysFor = async (ctx, emps, from, to) => {
@@ -114,19 +129,21 @@ const daysFor = async (ctx, emps, from, to) => {
   const leaveBy = new Set(leaves.map((l) => key(l.employee, l.date)));
   const cat = new Map(codes.map((c) => [String(c._id), c.category]));
   const legacyBy = new Map(legacy.map((l) => [key(l.employee, l.date), cat.get(String(l.codeId))]));
+  const R = await SH.loadResolver(ctx, emps, to);
   const now = new Date(), out = [];
   for (let ymd = from; ymd <= to && ymd <= ctx.today; ymd = addDays(ymd, 1)) {
     for (const emp of emps) {
       if (ymdOf(emp.dateOfJoining) > ymd) continue;
       const k = key(emp._id, dayDate(ymd)), att = rowBy.get(k);
-      if (att) { out.push({ emp, ymd, att, status: shownStatus(ctx, att, now) }); continue; }
+      if (att) { out.push({ emp, ymd, att, shift: att.shift, status: shownStatus(ctx, att, now) }); continue; }
+      const { shift, weeklyOff } = R.on(emp, ymd);
       let status, note;
-      if (isWeeklyOff(ctx, ymd)) status = 'weekly_off';
+      if (isWeeklyOff(ctx, ymd, weeklyOff)) status = 'weekly_off';
       else if ((note = holidayName(ctx, emp, ymd))) status = 'holiday';
       else if (leaveBy.has(k)) status = 'leave';
       else if (CATEGORY_STATUS[legacyBy.get(k)]) status = CATEGORY_STATUS[legacyBy.get(k)];
       else status = 'absent';
-      out.push({ emp, ymd, status, note, pending: status === 'absent' && ymd === ctx.today });
+      out.push({ emp, ymd, shift, status, note, pending: status === 'absent' && ymd === ctx.today });
     }
   }
   return out;
@@ -163,11 +180,17 @@ const punch = (ctx, emp, action, { source = 'web', userId, now = new Date() } = 
   if (!allowedActions(state).includes(action)) {
     throw new HttpError(409, state === 'out' ? (action === 'check_out' ? 'You have not checked in' : 'You are not checked in') : state === 'in' ? (action === 'check_in' ? 'You are already checked in' : 'You are not on a break') : action === 'check_out' ? 'End your break before checking out' : 'You are already on a break');
   }
-  const sh = shiftOf(ctx);
-  let att = open, created = false;
+  let att = open, created = false, ymd = open && ymdOf(open.date);
+  let R;
   if (!att) {
-    let ymd = ymdIn(now, ctx.tz);
-    if (sh.overnight && minutesIn(now, ctx.tz) < hm2min(sh.end)) ymd = addDays(ymd, -1); // after midnight, still the previous evening's shift
+    ymd = ymdIn(now, ctx.tz);
+    R = await SH.loadResolver(ctx, [emp], ymd);
+    const yesterday = addDays(ymd, -1), prev = R.on(emp, yesterday).shift;
+    if (prev.overnight && now < shiftTimes(ctx, yesterday, prev).end) ymd = yesterday; // after midnight, still the previous evening's shift
+  }
+  await assertUnlocked(ctx, ymd);
+  if (!att) {
+    const sh = R.on(emp, ymd).shift;
     const q = { organizationId: ctx.orgId, employee: emp._id, date: dayDate(ymd) };
     att = await Attendance.findOne(q);
     if (!att) {
@@ -194,19 +217,18 @@ const applyTimes = async (ctx, att, { checkIn, checkOut }, { userId, reason, sou
 };
 
 // The row for a (employee, shift date), created if missing. Returns [row, created].
-const rowFor = async (ctx, empId, ymd, source) => {
-  const q = { organizationId: ctx.orgId, employee: empId, date: dayDate(ymd) };
+const rowFor = async (ctx, emp, ymd, source) => {
+  const q = { organizationId: ctx.orgId, employee: emp._id, date: dayDate(ymd) };
   const have = await Attendance.findOne(q);
   if (have) return [have, false];
-  try { return [await Attendance.create({ ...q, shift: shiftOf(ctx), source, status: 'absent' }), true]; } catch (e) {
+  try { return [await Attendance.create({ ...q, shift: (await shiftFor(ctx, emp, ymd)).shift, source, status: 'absent' }), true]; } catch (e) {
     if (e.code !== 11000) throw e;
     return [await Attendance.findOne(q), false];
   }
 };
 
 // Requested local HH:MM on a shift date -> instants; an overnight shift's check-out may fall on the next day.
-const requestedTimes = (ctx, ymd, inHm, outHm) => {
-  const sh = shiftOf(ctx);
+const requestedTimes = (ctx, ymd, inHm, outHm, sh) => {
   const checkIn = inHm ? zonedToUtc(ymd, inHm, ctx.tz) : undefined;
   let checkOut = outHm ? zonedToUtc(ymd, outHm, ctx.tz) : undefined;
   if (checkOut && checkIn && checkOut <= checkIn) { if (sh.overnight) checkOut = zonedToUtc(addDays(ymd, 1), outHm, ctx.tz); else throw new HttpError(400, 'Check-out must be after check-in'); }
@@ -214,7 +236,17 @@ const requestedTimes = (ctx, ymd, inHm, outHm) => {
   return { checkIn, checkOut };
 };
 
+// ---------- locks and change log ----------
+const lockOf = (ctx, ymd) => AttendanceLock.findOne({ organizationId: ctx.orgId, active: true, key: { $in: [ymd, ymd.slice(0, 7)] } }).lean();
+const assertUnlocked = async (ctx, ymd) => { if (await lockOf(ctx, ymd)) throw new HttpError(423, `Attendance for ${ymd} is locked. HR/Admin must unlock it before it can be changed`); };
+// What a day looked like, for before/after comparison in the change log.
+const snapshot = (ctx, att, status) => ({ status, checkIn: att.checkIn && att.checkIn.toISOString(), checkOut: att.checkOut && att.checkOut.toISOString(), remarks: att.remarks });
+const logChange = (ctx, emp, ymd, kind, before, after, { user, reason }) => {
+  const changes = Object.keys(after).filter((k) => (before[k] || '') !== (after[k] || '')).map((field) => ({ field, from: before[field] || undefined, to: after[field] || undefined }));
+  return AttendanceChange.create({ organizationId: ctx.orgId, employee: emp._id, date: dayDate(ymd), kind, changes, reason, by: user._id, byName: user.name });
+};
+
 module.exports = {
-  ymdIn, minutesIn, addDays, dayDate, ymdOf, isYmd, isHm, zonedToUtc, loadCtx, shiftOf, shiftTimes, shownStatus, isStale, compute, refresh, daysFor, holidayName,
+  ymdIn, minutesIn, addDays, dayDate, ymdOf, isYmd, isHm, zonedToUtc, loadCtx, shiftFor, shiftOn, shiftTimes, rulesOf, lockOf, assertUnlocked, snapshot, logChange, isWeeklyOff, shownStatus, isStale, compute, refresh, daysFor, holidayName,
   stateOf, allowedActions, punch, applyTimes, rowFor, requestedTimes, ACTION_LABEL,
 };

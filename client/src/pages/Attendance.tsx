@@ -1,11 +1,12 @@
 import React, { useState } from 'react';
-import { ChevronLeft, ChevronRight, Coffee, LogIn, LogOut, Paperclip, Pencil, Plus, Undo2 } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Coffee, Lock, LogIn, LogOut, Paperclip, Pencil, Plus, Undo2 } from 'lucide-react';
 import { api, ApiError, DAYS, fmtDateTime, MONTHS, qs, readFile } from '../api';
 import { useAuth } from '../context/AuthContext';
 import { go } from '../components/Layout';
 import {
   btnDanger, btnGhost, btnPrimary, card, EmptyState, ErrorState, Field, FilterSelect, inputCls, Modal, PageHeader, Pagination, SearchBox, Spinner, Th, useAsync, useDebounced, useToast,
 } from '../components/ui';
+import { timing } from './Shifts';
 
 type Row = Record<string, any>;
 
@@ -44,7 +45,7 @@ const Item: React.FC<{ label: string; value: React.ReactNode }> = ({ label, valu
 // ---------- one day in detail (expected vs actual, punch trail) ----------
 const DayPanel: React.FC<{ date: string; employeeId?: string; canManage?: boolean; reloadKey?: number; onChanged: () => void }> = ({ date, employeeId, canManage, reloadKey, onChanged }) => {
   const { data: d, error, loading, reload } = useAsync(() => api<Row>('/attendance/day' + qs({ date, employeeId })), [date, employeeId, reloadKey]);
-  const [edit, setEdit] = useState(false);
+  const [edit, setEdit] = useState<string | null>(null); // null = closed, '' = open, or a status to preset
   if (loading && !d) return <Spinner />;
   if (error) return <ErrorState error={error} onRetry={reload} />;
   const tz = d.timezone;
@@ -53,17 +54,22 @@ const DayPanel: React.FC<{ date: string; employeeId?: string; canManage?: boolea
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div><h3 className="text-sm font-semibold text-slate-900 dark:text-white">{fmtDay(d.date)}</h3>{d.note && <p className="text-xs text-slate-500">{d.note}</p>}</div>
         <div className="flex items-center gap-2"><Pill status={d.status} />
-          {canManage && <button className={btnGhost} onClick={() => setEdit(true)}><Pencil className="w-3.5 h-3.5" />Change</button>}
+          {canManage && <button className={btnGhost} onClick={() => setEdit('')}><Pencil className="w-3.5 h-3.5" />Change</button>}
           {!employeeId && d.status && d.status !== 'weekly_off' && d.status !== 'holiday' && <button className={btnGhost} onClick={() => go(`regularization?date=${d.date}`)}><Undo2 className="w-3.5 h-3.5" />Regularize</button>}
         </div>
       </div>
+      {d.locked && <p className="flex items-center gap-1.5 text-xs text-rose-600 dark:text-rose-400"><Lock className="w-3.5 h-3.5" />This date is locked. HR/Admin must unlock it before attendance can change.</p>}
+      {canManage && !d.locked && (
+        <div className="flex flex-wrap items-center gap-1.5"><span className="text-xs text-slate-500">Mark as</span>
+          {['present', 'absent', 'half_day', 'wfh', 'on_duty'].map((s) => <button key={s} className={`${btnGhost} !px-2 !py-1 text-xs`} onClick={() => setEdit(s)}>{STATUS[s].label}</button>)}</div>
+      )}
       {d.pending && <p className="text-xs text-slate-500">Not checked in yet.</p>}
       <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
-        <Item label="Shift" value={`${d.shift.name} ${d.shift.start}–${d.shift.end}${d.shift.overnight ? ' (overnight)' : ''}`} />
-        <Item label="Expected check-in" value={fmtT(d.expectedCheckIn, tz)} />
+        <Item label="Shift" value={`${d.shift.name} · ${timing(d.shift.start, d.shift.end, d.shift.flexible)}${d.shift.overnight ? ' (overnight)' : ''}`} />
+        <Item label="Expected check-in" value={d.shift.flexible ? 'Flexible' : fmtT(d.expectedCheckIn, tz)} />
         <Item label="Actual check-in" value={fmtT(d.checkIn, tz)} />
         <Item label="Late by" value={d.lateByMinutes ? <span className="text-amber-600">{minText(d.lateByMinutes)}</span> : d.checkIn ? `On time (grace ${d.graceMinutes}m)` : '—'} />
-        <Item label="Expected check-out" value={fmtT(d.expectedCheckOut, tz)} />
+        <Item label="Expected check-out" value={d.shift.flexible ? `${d.shift.workingHours} h required` : fmtT(d.expectedCheckOut, tz)} />
         <Item label="Actual check-out" value={fmtT(d.checkOut, tz)} />
         <Item label="Early by" value={d.earlyByMinutes ? <span className="text-amber-600">{minText(d.earlyByMinutes)}</span> : '—'} />
         <Item label="Working hours" value={hoursText(d.totalHours)} />
@@ -88,15 +94,15 @@ const DayPanel: React.FC<{ date: string; employeeId?: string; canManage?: boolea
         </div>
       )}
       {d.regularizations.length > 0 && <p className="text-xs text-slate-500">Regularization requests: {d.regularizations.map((r: Row) => `${r.type.replace('_', ' ')} (${r.status})`).join(', ')}</p>}
-      {edit && <ManualModal d={d} employeeId={employeeId!} onClose={() => setEdit(false)} onSaved={() => { setEdit(false); reload(); onChanged(); }} />}
+      {edit !== null && <ManualModal d={d} employeeId={employeeId!} preset={edit} onClose={() => setEdit(null)} onSaved={() => { setEdit(null); reload(); onChanged(); }} />}
     </div>
   );
 };
 
 // HR/Admin: change a day directly. The old punches stay in the history.
-const ManualModal: React.FC<{ d: Row; employeeId: string; onClose: () => void; onSaved: () => void }> = ({ d, employeeId, onClose, onSaved }) => {
+const ManualModal: React.FC<{ d: Row; employeeId: string; preset?: string; onClose: () => void; onSaved: () => void }> = ({ d, employeeId, preset = '', onClose, onSaved }) => {
   const toast = useToast();
-  const [f, setF] = useState({ status: '', checkIn: '', checkOut: '', remarks: d.remarks || '', reason: '' });
+  const [f, setF] = useState({ status: preset, checkIn: '', checkOut: '', remarks: d.remarks || '', reason: '' });
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
   const set = (k: string, v: string) => setF((x) => ({ ...x, [k]: v }));
@@ -106,15 +112,71 @@ const ManualModal: React.FC<{ d: Row; employeeId: string; onClose: () => void; o
     catch (x) { if (x instanceof ApiError && x.fields) setErrors(x.fields); else toast(x instanceof ApiError ? x.message : 'Something went wrong', 'error'); } finally { setBusy(false); }
   };
   return (
-    <Modal title={`Change attendance — ${fmtDay(d.date)}`} onClose={onClose}>
+    <Modal title={`${preset ? `Mark ${STATUS[preset].label}` : 'Change attendance'} — ${fmtDay(d.date)}`} onClose={onClose}>
       <form onSubmit={save} className="grid sm:grid-cols-2 gap-3">
         <Field label="Status" error={errors.status} hint="Leave as is to keep the calculated status" className="sm:col-span-2">
           <select className={inputCls} value={f.status} onChange={(e) => set('status', e.target.value)}><option value="">No change</option><option value="auto">Back to automatic</option>{STATUS_OPTS.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}</select></Field>
         <Field label="Check-in (replaces current)" error={errors.checkIn}><input type="time" className={inputCls} value={f.checkIn} onChange={(e) => set('checkIn', e.target.value)} /></Field>
         <Field label="Check-out (replaces current)" error={errors.checkOut}><input type="time" className={inputCls} value={f.checkOut} onChange={(e) => set('checkOut', e.target.value)} /></Field>
         <Field label="Remarks" className="sm:col-span-2"><input className={inputCls} maxLength={300} value={f.remarks} onChange={(e) => set('remarks', e.target.value)} /></Field>
-        <Field label="Reason for change" required error={errors.reason} className="sm:col-span-2"><input className={inputCls} maxLength={300} value={f.reason} onChange={(e) => set('reason', e.target.value)} /></Field>
+        <Field label="Reason for change" required error={errors.reason} hint="Recorded with your name; the original punches are kept" className="sm:col-span-2"><input className={inputCls} maxLength={300} value={f.reason} onChange={(e) => set('reason', e.target.value)} /></Field>
         <div className="sm:col-span-2 flex justify-end gap-2"><button type="button" className={btnGhost} onClick={onClose}>Cancel</button><button className={btnPrimary} disabled={busy}>Save</button></div>
+      </form>
+    </Modal>
+  );
+};
+
+// ---------- HR/Admin: everything that happened to an employee's attendance ----------
+const LOG_KIND: Record<string, string> = { punch: 'Punch', manual: 'Manual change', regularization: 'Regularization', shift: 'Shift' };
+const LOG_CLS: Record<string, string> = { punch: 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300', manual: 'bg-orange-100 text-orange-800 dark:bg-orange-950/60 dark:text-orange-300', regularization: 'bg-indigo-100 text-indigo-800 dark:bg-indigo-950/60 dark:text-indigo-300', shift: 'bg-teal-100 text-teal-800 dark:bg-teal-950/60 dark:text-teal-300' };
+const FIELD_LABEL: Record<string, string> = { status: 'Status', checkIn: 'Check-in', checkOut: 'Check-out', remarks: 'Remarks' };
+const ChangeLog: React.FC<{ employeeId: string; reloadKey: number }> = ({ employeeId, reloadKey }) => {
+  const [f, setF] = useState({ from: '', to: '' });
+  const [page, setPage] = useState(1);
+  const { data, error, loading, reload } = useAsync(() => api<Row>('/attendance/change-log' + qs({ ...f, employeeId, page })), [employeeId, f.from, f.to, page, reloadKey]);
+  const val = (field: string, v?: string, tz?: string) => (!v ? '—' : field === 'status' ? STATUS[v]?.label || v : field === 'remarks' ? v : fmtT(v, tz));
+  return (
+    <section className={card}>
+      <div className="p-4 flex flex-wrap items-center gap-2">
+        <h2 className="text-sm font-semibold text-slate-900 dark:text-white mr-auto">Attendance change log</h2>
+        <label className="text-xs text-slate-500 flex items-center gap-1">From<input type="date" aria-label="Log from date" className={inputCls} style={{ width: 'auto' }} value={f.from} onChange={(e) => { setF({ ...f, from: e.target.value }); setPage(1); }} /></label>
+        <label className="text-xs text-slate-500 flex items-center gap-1">To<input type="date" aria-label="Log to date" className={inputCls} style={{ width: 'auto' }} value={f.to} onChange={(e) => { setF({ ...f, to: e.target.value }); setPage(1); }} /></label>
+      </div>
+      {error ? <ErrorState error={error} onRetry={reload} /> : loading && !data ? <Spinner /> : !data.items.length ? <EmptyState title="Nothing recorded in this period" hint="Original punches, manual changes, regularizations and shift changes appear here." /> : (
+        <>
+          <ul className="divide-y divide-slate-100 dark:divide-slate-800 text-sm">{data.items.map((i: Row, n: number) => (
+            <li key={n} className="px-4 py-2.5">
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                <span className={`px-2 py-0.5 rounded text-[11px] font-semibold ${LOG_CLS[i.kind]}`}>{LOG_KIND[i.kind]}</span>
+                <span className="font-medium text-slate-900 dark:text-white">{i.title}</span>
+                <span className="text-xs text-slate-500">for {fmtDay(i.date)}</span>
+                {i.statusChanged && <span className="text-[11px] text-orange-600">status changed</span>}
+                <span className="ml-auto text-xs text-slate-500">{i.by ? `${i.by} · ` : ''}{fmtDateTime(i.at)}</span>
+              </div>
+              {i.time && <div className="text-xs text-slate-500 mt-0.5">{fmtT(i.time, data.timezone)} · {SOURCE[i.source] || i.source}{i.superseded ? ` · superseded: ${i.superseded.reason}` : ''}</div>}
+              {i.changes?.length > 0 && <ul className="text-xs text-slate-600 dark:text-slate-300 mt-0.5">{i.changes.map((c: Row) => <li key={c.field}>{FIELD_LABEL[c.field]}: <span className="line-through text-slate-400">{val(c.field, c.from, data.timezone)}</span> → <strong>{val(c.field, c.to, data.timezone)}</strong></li>)}</ul>}
+              {i.previous && <div className="text-xs text-slate-600 dark:text-slate-300 mt-0.5">{i.previous} → <strong>{i.next}</strong></div>}
+              {i.reason && <div className="text-xs text-slate-500 mt-0.5">Reason: {i.reason}</div>}
+            </li>))}</ul>
+          <Pagination page={data.page} pages={data.pages} total={data.total} onPage={setPage} />
+        </>
+      )}
+    </section>
+  );
+};
+
+// HR/Admin: add attendance for any employee and date (fills in a day nobody punched, or corrects one)
+const AddAttendanceModal: React.FC<{ onClose: () => void; onSaved: () => void }> = ({ onClose, onSaved }) => {
+  const people = useAsync(() => api<{ id: string; label: string }[]>('/employees/options'), []);
+  const [pick, setPick] = useState({ employeeId: '', date: '' });
+  const [go, setGo] = useState(false);
+  if (go) return <ManualModal d={{ date: pick.date }} employeeId={pick.employeeId} onClose={onClose} onSaved={onSaved} />;
+  return (
+    <Modal title="Add attendance manually" size="sm" onClose={onClose}>
+      <form onSubmit={(e) => { e.preventDefault(); setGo(true); }} className="space-y-3">
+        <Field label="Employee" required><select className={inputCls} required value={pick.employeeId} onChange={(e) => setPick({ ...pick, employeeId: e.target.value })}><option value="">Select…</option>{(people.data || []).map((p) => <option key={p.id} value={p.id}>{p.label}</option>)}</select></Field>
+        <Field label="Date" required><input type="date" required className={inputCls} max={new Date().toISOString().slice(0, 10)} value={pick.date} onChange={(e) => setPick({ ...pick, date: e.target.value })} /></Field>
+        <div className="flex justify-end gap-2"><button type="button" className={btnGhost} onClick={onClose}>Cancel</button><button className={btnPrimary} disabled={!pick.employeeId || !pick.date}>Continue</button></div>
       </form>
     </Modal>
   );
@@ -211,6 +273,7 @@ const EmployeeAttendance: React.FC<{ employeeId?: string; canManage?: boolean; r
         <section className={`${card} p-4`}><DayPanel date={sel} employeeId={employeeId} canManage={canManage} reloadKey={key} onChanged={() => setBump((b) => b + 1)} /></section>
       </div>
       <History employeeId={employeeId} reloadKey={key} onSelect={setSel} />
+      {canManage && employeeId && <ChangeLog employeeId={employeeId} reloadKey={key} />}
     </div>
   );
 };
@@ -263,6 +326,7 @@ export const AttendanceDashboardPage: React.FC = () => {
   const [page, setPage] = useState(1);
   const dq = useDebounced(q);
   const [pick, setPick] = useState<Row | null>(null);
+  const [add, setAdd] = useState(false);
   const sum = useAsync(() => api<Row>('/attendance/dashboard' + qs({ date })), [date]);
   const list = useAsync(() => api<Row>('/attendance/employees' + qs({ date, status, q: dq, page })), [date, status, dq, page]);
   const shown = sum.data?.date || date;
@@ -270,7 +334,7 @@ export const AttendanceDashboardPage: React.FC = () => {
   return (
     <div className="space-y-4">
       <PageHeader title="Attendance Dashboard" subtitle={sum.data ? `${fmtDay(sum.data.date)} · ${sum.data.timezone}` : undefined}
-        actions={<input type="date" aria-label="Date" className={inputCls} style={{ width: 'auto' }} max={sum.data?.date && !date ? sum.data.date : undefined} value={shown} onChange={(e) => { setDate(e.target.value); setPage(1); }} />} />
+        actions={<>{role !== 'manager' && <button className={btnGhost} onClick={() => setAdd(true)}><Plus className="w-4 h-4" />Add attendance</button>}<input type="date" aria-label="Date" className={inputCls} style={{ width: 'auto' }} max={sum.data?.date && !date ? sum.data.date : undefined} value={shown} onChange={(e) => { setDate(e.target.value); setPage(1); }} /></>} />
       {sum.error ? <ErrorState error={sum.error} onRetry={sum.reload} /> : (
         <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-3">{TILES.map(([k, label, filter]) => (
           <button key={k} type="button" onClick={() => { setStatus(filter); setPage(1); }} aria-pressed={!!filter && status === filter}
@@ -304,6 +368,7 @@ export const AttendanceDashboardPage: React.FC = () => {
           </>
         )}
       </section>
+      {add && <AddAttendanceModal onClose={() => setAdd(false)} onSaved={() => { setAdd(false); sum.reload(); list.reload(); }} />}
       {pick && (
         <Modal title={`${pick.employee.name} (${pick.employee.code})`} size="lg" onClose={() => { setPick(null); sum.reload(); list.reload(); }}>
           <EmployeeAttendance employeeId={pick.employee.id} canManage={canManage} today={shown} />

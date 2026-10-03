@@ -1,9 +1,9 @@
 // Attendance: check-in/out, my attendance (today, calendar, history), admin dashboard, manual changes.
 // Attendance history is never deleted; there is no delete route and employees have no edit route.
 const router = require('express').Router();
-const { Employee, Master, Attendance, AttendancePunch, Regularization, User, ATT_STATUSES, FORMER } = require('../models');
+const { Employee, Master, Attendance, AttendancePunch, Regularization, AttendanceChange, AttendanceLock, ShiftChange, User, ATT_STATUSES, FORMER } = require('../models');
 const { limiters } = require('../ratelimit');
-const { HttpError, bad, auth, allow, audit, isId, esc, paging } = require('../lib');
+const { HttpError, bad, auth, allow, can, audit, isId, esc, paging } = require('../lib');
 const A = require('../attendance');
 
 router.use(auth);
@@ -37,7 +37,7 @@ const rowView = (ctx, e) => {
   const a = e.att;
   return {
     id: a?._id, date: e.ymd, status: e.status, statusLabel: LABEL[e.status], note: e.note, pending: e.pending,
-    shift: a ? `${a.shift.name} (${a.shift.start}–${a.shift.end})` : undefined,
+    shift: a ? (a.shift.flexible ? `${a.shift.name} (flexible)` : `${a.shift.name} (${a.shift.start}–${a.shift.end})`) : undefined,
     checkIn: a?.checkIn, checkOut: a?.checkOut, totalHours: a?.totalHours, effectiveHours: a?.effectiveHours, breakHours: a?.breakHours,
     lateByMinutes: a?.lateByMinutes, earlyByMinutes: a?.earlyByMinutes, source: a?.source, remarks: a?.remarks,
   };
@@ -46,10 +46,10 @@ const rowView = (ctx, e) => {
 // Full detail for one day, including every punch (superseded ones too) so the history can be audited
 const dayDetail = async (ctx, emp, ymd) => {
   const [entry] = await A.daysFor(ctx, [emp], ymd, ymd);
-  const sh = entry?.att?.shift || A.shiftOf(ctx), t = A.shiftTimes(ctx, ymd, sh);
+  const sh = entry?.shift || (await A.shiftFor(ctx, emp, ymd)).shift, t = A.shiftTimes(ctx, ymd, sh), r = A.rulesOf(ctx, sh);
   const out = { timezone: ctx.tz, date: ymd, status: entry?.status || null, statusLabel: LABEL[entry?.status], ...(entry && rowView(ctx, entry)),
-    shift: { name: sh.name, start: sh.start, end: sh.end, overnight: sh.overnight }, expectedCheckIn: t.start, expectedCheckOut: t.end,
-    graceMinutes: ctx.rules.gracePeriodMinutes, punches: [], regularizations: [] };
+    shift: { name: sh.name, code: sh.code, start: sh.start, end: sh.end, overnight: !!sh.overnight, flexible: !!sh.flexible, workingHours: r.fullDayHours }, expectedCheckIn: t.start, expectedCheckOut: t.end,
+    graceMinutes: r.gracePeriodMinutes, locked: !!(await A.lockOf(ctx, ymd)), punches: [], regularizations: [] };
   if (entry?.att) {
     const punches = await AttendancePunch.find({ attendance: entry.att._id }).sort({ at: 1, createdAt: 1 }).lean();
     const users = new Map((await User.find({ _id: { $in: punches.flatMap((p) => [p.createdBy, p.supersededBy]).filter(Boolean) } }).select('name').lean()).map((u) => [String(u._id), u.name]));
@@ -159,15 +159,93 @@ router.post('/attendance/manual', allow(...HR), async (req, res) => {
   if (Object.keys(errors).length) throw bad(errors);
   if (String(emp._id) === String(req.user.employeeId) && req.role !== 'super_admin') throw new HttpError(403, 'Ask another admin to change your own attendance');
 
-  const times = A.requestedTimes(ctx, b.date, b.checkIn, b.checkOut);
-  const [att, created] = await A.rowFor(ctx, emp._id, b.date, 'manual');
+  await A.assertUnlocked(ctx, b.date);
+  const times = A.requestedTimes(ctx, b.date, b.checkIn, b.checkOut, await A.shiftOn(ctx, emp, b.date));
+  const [prev] = await A.daysFor(ctx, [emp], b.date, b.date);
+  const [att, created] = await A.rowFor(ctx, emp, b.date, 'manual');
   if (created) await audit(req, 'Attendance Created', { employee: emp, detail: `Date: ${b.date}` });
+  const before = A.snapshot(ctx, att, prev?.status);
   await A.applyTimes(ctx, att, times, { userId: req.user._id, reason });
   if (b.status) att.statusOverride = b.status === 'auto' ? undefined : b.status;
   if (typeof b.remarks === 'string') att.remarks = b.remarks.trim().slice(0, 300) || undefined;
   await A.refresh(ctx, att);
+  const [now] = await A.daysFor(ctx, [emp], b.date, b.date);
+  await A.logChange(ctx, emp, b.date, 'manual', before, A.snapshot(ctx, att, now.status), { user: req.user, reason });
   await audit(req, 'Manual Attendance Change', { employee: emp, detail: `Date: ${b.date}; Fields: ${['status', 'checkIn', 'checkOut', 'remarks'].filter((k) => b[k]).join(', ')}` });
   res.json(await dayDetail(ctx, emp, b.date));
+});
+
+// ---------- attendance lock (HR/Admin) ----------
+// A locked date (YYYY-MM-DD) or month (YYYY-MM) cannot be changed by anyone - punches, manual edits and regularizations are refused - until it is unlocked.
+const lockView = (l) => ({ id: l._id, scope: l.scope, key: l.key, active: l.active, reason: l.reason, lockedBy: l.lockedByName, lockedAt: l.lockedAt, unlockedBy: l.unlockedByName, unlockedAt: l.unlockedAt, unlockReason: l.unlockReason });
+
+router.get('/attendance/locks', can('attendanceLock'), async (req, res) => {
+  const filter = { organizationId: req.org };
+  if (req.query.status === 'locked' || req.query.status === 'unlocked') filter.active = req.query.status === 'locked';
+  const { limit, page, skip } = paging(req.query);
+  const [items, total] = await Promise.all([AttendanceLock.find(filter).sort({ lockedAt: -1 }).skip(skip).limit(limit).lean(), AttendanceLock.countDocuments(filter)]);
+  res.json({ items: items.map(lockView), total, page, pages: Math.max(Math.ceil(total / limit), 1) });
+});
+
+router.post('/attendance/locks', can('attendanceLock'), async (req, res) => {
+  const ctx = await A.loadCtx(req.org), b = req.body, errors = {};
+  const month = b.scope === 'month';
+  if (!['date', 'month'].includes(b.scope)) errors.scope = 'Choose a date or a month';
+  const key = month ? b.month : b.date;
+  if (month ? !(/^\d{4}-(0[1-9]|1[0-2])$/.test(key) && key <= ctx.today.slice(0, 7)) : !(A.isYmd(key) && key <= ctx.today)) errors[month ? 'month' : 'date'] = month ? 'Choose a month that is not in the future' : 'Choose a date that is not in the future';
+  const reason = String(b.reason || '').trim().slice(0, 300);
+  if (!reason) errors.reason = 'A reason is required';
+  if (Object.keys(errors).length) throw bad(errors);
+  if (await A.lockOf(ctx, month ? `${key}-01` : key)) throw new HttpError(409, 'That period is already locked');
+  let l;
+  try { l = await AttendanceLock.create({ organizationId: req.org, scope: b.scope, key, reason, lockedBy: req.user._id, lockedByName: req.user.name }); } catch (e) { throw e.code === 11000 ? new HttpError(409, 'That period is already locked') : e; }
+  await audit(req, 'Attendance Locked', { detail: `Scope: ${b.scope}; Period: ${key}` });
+  res.status(201).json(lockView(l));
+});
+
+router.post('/attendance/locks/:id/unlock', can('attendanceLock'), async (req, res) => {
+  const l = isId(req.params.id) && (await AttendanceLock.findOne({ _id: req.params.id, organizationId: req.org }));
+  if (!l) throw new HttpError(404, 'Lock not found');
+  const reason = String(req.body.reason || '').trim().slice(0, 300);
+  if (!reason) throw bad({ reason: 'A reason is required' });
+  if (!l.active) throw new HttpError(409, 'This period is already unlocked');
+  Object.assign(l, { active: false, unlockedBy: req.user._id, unlockedByName: req.user.name, unlockedAt: new Date(), unlockReason: reason });
+  await l.save();
+  await audit(req, 'Attendance Unlocked', { detail: `Scope: ${l.scope}; Period: ${l.key}` });
+  res.json(lockView(l));
+});
+
+// ---------- change log for one employee (HR/Admin) ----------
+// Everything that happened to the attendance of a period: the original punches, manual changes, regularizations, shift changes and status changes - who and when.
+router.get('/attendance/change-log', can('attendanceManage'), async (req, res) => {
+  if (!isId(req.query.employeeId)) throw bad({ employeeId: 'Choose an employee' });
+  const ctx = await A.loadCtx(req.org), emp = await viewable(req, req.query.employeeId);
+  const to = req.query.to ? ymdParam(req.query.to, 'to', ctx) : ctx.today;
+  const from = req.query.from ? ymdParam(req.query.from, 'from', ctx) : A.addDays(to, -29);
+  if (from > to) throw bad({ from: 'Must be on or before the end date' });
+  if (Date.parse(to) - Date.parse(from) > 366 * 864e5) throw bad({ from: 'Choose a range of one year or less' });
+  const range = { $gte: A.dayDate(from), $lte: A.dayDate(to) }, org = req.org;
+  const [rows, changes, regs, shifts] = await Promise.all([
+    Attendance.find({ organizationId: org, employee: emp._id, date: range }).select('_id date').lean(),
+    AttendanceChange.find({ organizationId: org, employee: emp._id, date: range }).lean(),
+    Regularization.find({ organizationId: org, employee: emp._id, date: range }).lean(),
+    ShiftChange.find({ organizationId: org, employee: emp._id, effectiveFrom: range }).lean(),
+  ]);
+  const dateOf = new Map(rows.map((r) => [String(r._id), A.ymdOf(r.date)]));
+  const punches = await AttendancePunch.find({ attendance: { $in: rows.map((r) => r._id) }, replaces: null }).lean(); // corrections appear as the manual / regularization entries
+  const users = new Map((await User.find({ _id: { $in: punches.map((p) => p.createdBy).filter(Boolean) } }).select('name').lean()).map((u) => [String(u._id), u.name]));
+  const PT = { in: 'Check-in', break_out: 'Break out', break_in: 'Break in', out: 'Check-out' };
+  const items = [
+    ...punches.map((p) => ({ kind: 'punch', date: dateOf.get(String(p.attendance)), at: p.createdAt, title: `${PT[p.type]} ${p.source === 'manual' ? 'added manually' : 'recorded'}`, time: p.at, source: p.source, by: users.get(String(p.createdBy)), reason: p.reason, superseded: !p.active ? { at: p.supersededAt, reason: p.supersedeReason } : undefined })),
+    ...changes.map((c) => ({ kind: c.kind, date: A.ymdOf(c.date), at: c.at, title: c.kind === 'manual' ? 'Manual change' : 'Regularization applied', by: c.byName, reason: c.reason, changes: c.changes, statusChanged: c.changes.some((x) => x.field === 'status') })),
+    ...regs.flatMap((r) => [
+      { kind: 'regularization', date: A.ymdOf(r.date), at: r.createdAt, title: 'Regularization requested', by: nameOf(emp), reason: r.reason },
+      ...r.levels.filter((l) => l.actedAt).map((l) => ({ kind: 'regularization', date: A.ymdOf(r.date), at: l.actedAt, title: `Regularization ${l.status} (level ${l.sequence})`, by: l.actedByName, reason: l.comment })),
+    ]),
+    ...shifts.map((c) => ({ kind: 'shift', date: A.ymdOf(c.effectiveFrom), at: c.changedAt, title: c.kind === 'removed' ? 'Shift removed' : c.kind === 'assigned' ? 'Shift assigned' : 'Shift changed', by: c.changedByName, reason: c.remark, previous: c.previousLabel, next: c.newLabel })),
+  ].sort((a, b) => b.at - a.at);
+  const { limit, page, skip } = paging(req.query, 100);
+  res.json({ timezone: ctx.tz, from, to, items: items.slice(skip, skip + limit), total: items.length, page, pages: Math.max(Math.ceil(items.length / limit), 1) });
 });
 
 module.exports = router;
