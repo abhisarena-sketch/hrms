@@ -85,7 +85,7 @@ const EmployeeDashboard: React.FC<{ d: any }> = ({ d }) => {
       <PageHeader title={`Welcome, ${d.name}`} subtitle={d.employeeId ? `Employee ID ${d.employeeId}` : undefined} />
       <div className="flex flex-wrap gap-2">
         {actions.map(([label, path]) => (
-          <button key={path} onClick={() => go(path)} className="px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 text-sm text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer">{label} <span className="text-[10px] text-slate-400">soon</span></button>
+          <button key={path} onClick={() => go(path)} className="px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 text-sm text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer">{label}{!['my-attendance', 'regularization'].includes(path) && <span className="text-[10px] text-slate-400"> soon</span>}</button>
         ))}
       </div>
       <div className="grid md:grid-cols-2 gap-4">

@@ -13,6 +13,7 @@ import { AuditLogs, NotificationsPage, OrgSettings, UsersPage } from './pages/Ad
 import { HierarchyPage, MASTER_KINDS, MasterPage } from './pages/Masters';
 import { HolidayCalendarPage } from './pages/Holidays';
 import { DayRecordsPage } from './pages/DayRecords';
+import { AttendanceDashboardPage, MyAttendancePage, RegularizationPage } from './pages/Attendance';
 import { AttendanceConfigPage, LeaveConfigPage, WorkflowsPage } from './pages/Rules';
 
 const useHash = () => {
@@ -23,7 +24,7 @@ const useHash = () => {
 };
 
 const SOON: Record<string, string> = {
-  'attendance-dashboard': 'Attendance Dashboard', 'my-attendance': 'My Attendance', regularization: 'Regularization', integrations: 'Attendance Integrations',
+  integrations: 'Attendance Integrations',
   'leave-dashboard': 'Leave Dashboard', 'apply-leave': 'Apply Leave', 'leave-balance': 'Leave Balance', 'my-requests': 'My Requests', payroll: 'Payroll',
   'reports-dashboard': 'Reports Dashboard', 'muster-roll': 'Muster Roll', 'system-settings': 'System Settings',
 };
@@ -57,6 +58,9 @@ const Shell: React.FC = () => {
   else if (key === 'attendance-config') page = <AttendanceConfigPage />;
   else if (key === 'leave-config') page = <LeaveConfigPage />;
   else if (key === 'approval-workflows') page = <WorkflowsPage />;
+  else if (key === 'attendance-dashboard') page = <AttendanceDashboardPage />;
+  else if (key === 'my-attendance') page = <MyAttendancePage />;
+  else if (key === 'regularization') page = <RegularizationPage key={query} initialDate={new URLSearchParams(query).get('date') || undefined} />;
   else if (key === 'users') page = <UsersPage />;
   else if (key === 'org-settings') page = <OrgSettings />;
   else if (key === 'audit-logs') page = <AuditLogs />;

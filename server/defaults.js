@@ -37,6 +37,9 @@ async function seedDefaults(org) {
   if (!(await ApprovalWorkflow.exists({ organizationId: org, requestType: 'leave' }))) {
     await ApprovalWorkflow.create({ organizationId: org, name: 'Leave approval', requestType: 'leave', levels: [{ sequence: 1, approverType: 'reporting_manager' }, { sequence: 2, approverType: 'hr_manager' }] });
   }
+  if (!(await ApprovalWorkflow.exists({ organizationId: org, requestType: 'attendance_regularization' }))) {
+    await ApprovalWorkflow.create({ organizationId: org, name: 'Attendance regularization approval', requestType: 'attendance_regularization', levels: [{ sequence: 1, approverType: 'reporting_manager' }, { sequence: 2, approverType: 'hr_manager' }] });
+  }
 }
 
 module.exports = { attendanceDefaults, seedDefaults };

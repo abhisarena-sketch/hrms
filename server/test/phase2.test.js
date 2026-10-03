@@ -314,6 +314,7 @@ describe('approval workflows', () => {
     assert.deepEqual((await hr.get('/api/approval-workflows?requestType=leave')).body[0].levels.map((l) => l.approverType), ['reporting_manager', 'hr_manager']);
   });
   test('multi-level workflows: create, validate, edit, one active per request type', async () => {
+    await ApprovalWorkflow.deleteMany({ requestType: 'attendance_regularization' }); // Phase 4 seeds a default; start this test from none
     const hrEmp = String((await Employee.findOne({ employeeId: 'RLC0002' }))._id);
     let r = await hr.post('/api/approval-workflows').send({ name: 'Regularization', requestType: 'attendance_regularization', levels: [
       { sequence: 2, approverType: 'role', role: 'hr_admin' }, { sequence: 1, approverType: 'reporting_manager' }, { sequence: 3, approverType: 'employee', approverId: hrEmp }] });

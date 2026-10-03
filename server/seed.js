@@ -1,6 +1,6 @@
 const bcrypt = require('bcryptjs');
 const connect = require('../db');
-const { Organization, Counter, User, Master, Employee, EmployeeDocument, PreviousEmployment, Notification, HolidayCalendar, AttendanceCode, AttendanceConfig, LeaveType, ApprovalWorkflow } = require('./models');
+const { Organization, Counter, User, Master, Employee, EmployeeDocument, PreviousEmployment, Notification, HolidayCalendar, AttendanceCode, AttendanceConfig, LeaveType, ApprovalWorkflow, Attendance, AttendancePunch, Regularization, LeaveRecord, AttendanceRecord } = require('./models');
 const { seedDefaults } = require('./defaults');
 const { blindIndex, encrypt } = require('./crypto');
 
@@ -61,7 +61,7 @@ const aadhaar = (i) => String(2 + (i % 7)) + String(100000000 + i * 7919123).sli
 const pan = (i) => `ABCPD${String(1000 + i * 37).slice(0, 4)}${'FGHJKLMNPQRS'[i % 12]}`;
 
 async function seed({ reset = false } = {}) {
-  if (reset) await Promise.all([Organization, Counter, User, Master, Employee, PreviousEmployment, Notification, HolidayCalendar, AttendanceCode, AttendanceConfig, LeaveType, ApprovalWorkflow, EmployeeDocument].map((m) => m.deleteMany({})));
+  if (reset) await Promise.all([Organization, Counter, User, Master, Employee, PreviousEmployment, Notification, HolidayCalendar, AttendanceCode, AttendanceConfig, LeaveType, ApprovalWorkflow, EmployeeDocument, Attendance, AttendancePunch, Regularization, LeaveRecord, AttendanceRecord].map((m) => m.deleteMany({})));
   if (await Organization.findOne()) return { skipped: true };
 
   const org = await Organization.create({ name: 'Roy Legal Consultants', code: 'RLC', country: 'India', currency: 'INR', timezone: 'Asia/Kolkata' });

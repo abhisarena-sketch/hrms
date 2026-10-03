@@ -459,3 +459,4 @@ router.put('/approval-workflows/:id', can('approvalWorkflows'), async (req, res)
 
 module.exports = router;
 module.exports.chainFor = chainFor;
+module.exports.currentRules = currentRules;

@@ -235,4 +235,72 @@ const Notification = mongoose.model('Notification', new Schema({
   at: { type: Date, default: Date.now },
 }));
 
-module.exports = { Organization, Counter, User, Session, Master, KINDS, HolidayCalendar, AttendanceCode, AttendanceConfig, LeaveType, ApprovalWorkflow, LeaveRecord, AttendanceRecord, Employee, EmployeeDocument, FORMER, PreviousEmployment, AuditLog, Notification };
+// ---------- Phase 4: attendance engine ----------
+const SOURCES = ['web', 'mobile', 'biometric', 'api', 'manual', 'import'];
+const ATT_STATUSES = ['present', 'absent', 'half_day', 'weekly_off', 'holiday', 'leave', 'wfh', 'on_duty', 'missed_punch'];
+// One row per employee per shift date. Hours are derived from the active punches; `statusOverride` is a manual/approved decision.
+const Attendance = mongoose.model('Attendance', (() => {
+  const s = new Schema({
+    organizationId: org,
+    employee: { type: ObjectId, ref: 'Employee', required: true },
+    date: { type: Date, required: true }, // the shift's date (org-local calendar day, stored at 00:00 UTC)
+    shift: { _id: false, name: String, start: String, end: String, overnight: Boolean },
+    checkIn: Date, checkOut: Date,
+    totalHours: { type: Number, default: 0 }, effectiveHours: { type: Number, default: 0 }, breakHours: { type: Number, default: 0 },
+    lateByMinutes: { type: Number, default: 0 }, earlyByMinutes: { type: Number, default: 0 },
+    status: { type: String, enum: ATT_STATUSES, required: true },
+    statusOverride: { type: String, enum: ATT_STATUSES },
+    source: { type: String, enum: SOURCES, default: 'web' },
+    remarks: String,
+  }, { timestamps: true });
+  s.index({ organizationId: 1, employee: 1, date: 1 }, { unique: true });
+  s.index({ organizationId: 1, date: 1 });
+  return s;
+})());
+
+// Punches are append-only. A correction supersedes the old punch (kept, with who/when/why) and adds a new one.
+const AttendancePunch = mongoose.model('AttendancePunch', (() => {
+  const s = new Schema({
+    organizationId: org,
+    employee: { type: ObjectId, ref: 'Employee', required: true },
+    attendance: { type: ObjectId, ref: 'Attendance', required: true, index: true },
+    type: { type: String, enum: ['in', 'break_out', 'break_in', 'out'], required: true },
+    at: { type: Date, required: true },
+    source: { type: String, enum: SOURCES, required: true },
+    active: { type: Boolean, default: true },
+    createdBy: ObjectId, // User
+    // set on the original when a correction replaces it
+    supersededAt: Date, supersededBy: ObjectId, supersedeReason: String, replacedBy: { type: ObjectId, ref: 'AttendancePunch' },
+    // set on the new punch
+    replaces: { type: ObjectId, ref: 'AttendancePunch' }, regularization: { type: ObjectId, ref: 'Regularization' }, reason: String,
+  }, { timestamps: true });
+  s.index({ organizationId: 1, employee: 1, at: -1 });
+  return s;
+})());
+
+const REG_TYPES = ['missing_checkin', 'missing_checkout', 'wrong_punch', 'wrong_status'];
+const Regularization = mongoose.model('Regularization', (() => {
+  const s = new Schema({
+    organizationId: org,
+    employee: { type: ObjectId, ref: 'Employee', required: true },
+    date: { type: Date, required: true },
+    type: { type: String, enum: REG_TYPES, required: true },
+    requestedCheckIn: Date, requestedCheckOut: Date,
+    requestedStatus: { type: String, enum: ATT_STATUSES },
+    reason: { type: String, required: true }, remarks: String,
+    attachment: { _id: false, key: String, name: String, mime: String, size: Number },
+    status: { type: String, enum: ['pending', 'approved', 'rejected'], default: 'pending' },
+    workflow: { type: ObjectId, ref: 'ApprovalWorkflow' },
+    // Approvers resolved from the workflow when the request is raised; `employee` null + `role` set = HR/Admin level
+    levels: [{
+      _id: false, sequence: Number, approverType: String, approver: { type: ObjectId, ref: 'Employee' }, role: String,
+      status: { type: String, enum: ['pending', 'approved', 'rejected'], default: 'pending' },
+      actedBy: ObjectId, actedByName: String, actedAt: Date, comment: String,
+    }],
+  }, { timestamps: true });
+  s.index({ organizationId: 1, employee: 1, date: 1 });
+  s.index({ organizationId: 1, status: 1 });
+  return s;
+})());
+
+module.exports = { SOURCES, ATT_STATUSES, REG_TYPES, Attendance, AttendancePunch, Regularization, Organization, Counter, User, Session, Master, KINDS, HolidayCalendar, AttendanceCode, AttendanceConfig, LeaveType, ApprovalWorkflow, LeaveRecord, AttendanceRecord, Employee, EmployeeDocument, FORMER, PreviousEmployment, AuditLog, Notification };
