@@ -23,7 +23,7 @@ const STATUS: Record<string, { label: string; short: string; cls: string }> = {
   missed_punch: { label: 'Missed Punch', short: 'MP', cls: 'bg-orange-100 dark:bg-orange-950/60 text-orange-800 dark:text-orange-300 border-orange-400' },
 };
 const STATUS_OPTS = Object.entries(STATUS).map(([value, s]) => ({ value, label: s.label }));
-const SOURCE: Record<string, string> = { web: 'Web', mobile: 'Mobile', biometric: 'Biometric', api: 'API', manual: 'Manual', import: 'Import' };
+const SOURCE: Record<string, string> = { web: 'Web', mobile: 'Mobile', biometric: 'Biometric', api: 'API', sql: 'SQL Database', sftp: 'SFTP', manual: 'Manual', import: 'Import' };
 
 const Pill: React.FC<{ status?: string | null }> = ({ status }) => status && STATUS[status]
   ? <span className={`inline-block px-2 py-0.5 rounded-full text-xs font-medium border ${STATUS[status].cls}`}>{STATUS[status].label}</span> : <span className="text-slate-400">—</span>;

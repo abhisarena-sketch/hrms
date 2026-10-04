@@ -21,6 +21,7 @@ import { ShiftCalendarPage } from './pages/ShiftCalendar';
 import { AttendanceLockPage } from './pages/AttendanceLock';
 import { ApplyLeavePage, LeaveApprovalsPage, LeaveBalancePage, LeaveCalendarPage, MyRequestsPage } from './pages/Leave';
 import { LeaveManagePage, LeavePoliciesPage } from './pages/LeaveAdmin';
+import { EmployeeMappingPage, ImportAttendancePage, IntegrationLogsPage, IntegrationsPage, UnmappedRecordsPage } from './pages/Integrations';
 
 const useHash = () => {
   const read = () => location.hash.replace(/^#\/?/, '');
@@ -30,13 +31,13 @@ const useHash = () => {
 };
 
 const SOON: Record<string, string> = {
-  integrations: 'Attendance Integrations',
   payroll: 'Payroll',
   'reports-dashboard': 'Reports Dashboard', 'muster-roll': 'Muster Roll', 'system-settings': 'System Settings',
 };
 // Routes the server will refuse for a given effective role; mirrored here only to avoid dead-end screens
-const PERM_ROUTES: Record<string, string> = { hierarchy: 'orgStructure', 'attendance-config': 'attendanceConfig', 'leave-config': 'leaveConfig', 'approval-workflows': 'approvalWorkflows', shifts: 'shiftManagement', 'shift-assignment': 'shiftManagement', 'attendance-lock': 'attendanceLock', 'leave-policies': 'leavePolicy', 'leave-manage': 'leaveManage' };
-const ADMIN_ONLY = ['org-settings', 'audit-logs', 'employees/new', 'employees/import', 'integrations', 'system-settings'];
+const PERM_ROUTES: Record<string, string> = { hierarchy: 'orgStructure', 'attendance-config': 'attendanceConfig', 'leave-config': 'leaveConfig', 'approval-workflows': 'approvalWorkflows', shifts: 'shiftManagement', 'shift-assignment': 'shiftManagement', 'attendance-lock': 'attendanceLock', 'leave-policies': 'leavePolicy', 'leave-manage': 'leaveManage',
+  integrations: 'attendanceIntegration', 'integration-logs': 'attendanceIntegration', 'employee-mapping': 'attendanceIntegration', 'unmapped-records': 'attendanceIntegration', 'import-attendance': 'attendanceIntegration' };
+const ADMIN_ONLY = ['org-settings', 'audit-logs', 'employees/new', 'employees/import', 'system-settings'];
 const NO_EMPLOYEE = ['employees', 'attendance-dashboard', 'leave-approvals', 'reports-dashboard', 'muster-roll'];
 
 const Shell: React.FC = () => {
@@ -70,6 +71,11 @@ const Shell: React.FC = () => {
   else if (key === 'shift-assignment') page = <ShiftAssignmentPage />;
   else if (key === 'shift-calendar') page = <ShiftCalendarPage />;
   else if (key === 'attendance-lock') page = <AttendanceLockPage />;
+  else if (key === 'integrations') page = <IntegrationsPage />;
+  else if (key === 'integration-logs') page = <IntegrationLogsPage key={query} initialIntegration={new URLSearchParams(query).get('integration') || ''} />;
+  else if (key === 'employee-mapping') page = <EmployeeMappingPage />;
+  else if (key === 'unmapped-records') page = <UnmappedRecordsPage />;
+  else if (key === 'import-attendance') page = <ImportAttendancePage />;
   else if (key === 'apply-leave') page = <ApplyLeavePage />;
   else if (key === 'my-requests') page = <MyRequestsPage />;
   else if (key === 'leave-approvals') page = <LeaveApprovalsPage />;

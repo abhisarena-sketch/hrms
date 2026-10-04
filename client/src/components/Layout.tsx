@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
-  ArrowLeft, Bell, CalendarCheck, CalendarClock, CalendarPlus, CalendarRange, ClipboardList, Scale, SlidersHorizontal, Lock, Repeat, Briefcase, Building2, CalendarDays, ChevronDown, ChevronRight, Clock, Cog, FileBarChart, IdCard, LayoutDashboard, LogOut, MapPin, Menu,
+  ArrowLeft, Link2, PlugZap, Unlink, Upload, Bell, CalendarCheck, CalendarClock, CalendarPlus, CalendarRange, ClipboardList, Scale, SlidersHorizontal, Lock, Repeat, Briefcase, Building2, CalendarDays, ChevronDown, ChevronRight, Clock, Cog, FileBarChart, IdCard, LayoutDashboard, LogOut, MapPin, Menu,
   Moon, Network, BarChart3, GitBranch, ScrollText, Search, Settings, ShieldAlert, Sun, Tags, UserCog, UserRound, Users, Wallet, Layers, X,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
@@ -37,7 +37,11 @@ const NAV: (Item | Group)[] = [
     { path: 'shifts', label: 'Shifts', icon: Clock, perm: 'shiftManagement' },
     { path: 'shift-assignment', label: 'Shift Assignment', icon: Repeat, perm: 'shiftManagement' },
     { path: 'attendance-lock', label: 'Attendance Lock', icon: Lock, perm: 'attendanceLock' },
-    { path: 'integrations', label: 'Integrations', icon: Cog, roles: ADMIN },
+    { path: 'integrations', label: 'Integrations', icon: PlugZap, perm: 'attendanceIntegration' },
+    { path: 'integration-logs', label: 'Integration Logs', icon: ScrollText, perm: 'attendanceIntegration' },
+    { path: 'employee-mapping', label: 'Employee Mapping', icon: Link2, perm: 'attendanceIntegration' },
+    { path: 'unmapped-records', label: 'Unmapped Records', icon: Unlink, perm: 'attendanceIntegration' },
+    { path: 'import-attendance', label: 'Import Attendance', icon: Upload, perm: 'attendanceIntegration' },
     { path: 'attendance-config', label: 'Attendance Configuration', icon: Cog, perm: 'attendanceConfig' },
   ] },
   { label: 'Leave', icon: CalendarDays, items: [

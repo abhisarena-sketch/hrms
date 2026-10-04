@@ -240,7 +240,7 @@ const Notification = mongoose.model('Notification', new Schema({
 }));
 
 // ---------- Phase 4: attendance engine ----------
-const SOURCES = ['web', 'mobile', 'biometric', 'api', 'manual', 'import'];
+const SOURCES = ['web', 'mobile', 'biometric', 'api', 'sql', 'sftp', 'manual', 'import'];
 const ATT_STATUSES = ['present', 'absent', 'half_day', 'weekly_off', 'holiday', 'leave', 'wfh', 'on_duty', 'missed_punch'];
 // One row per employee per shift date. Hours are derived from the active punches; `statusOverride` is a manual/approved decision.
 const Attendance = mongoose.model('Attendance', (() => {
@@ -278,6 +278,7 @@ const AttendancePunch = mongoose.model('AttendancePunch', (() => {
     // set on the original when a correction replaces it
     supersededAt: Date, supersededBy: ObjectId, supersedeReason: String, replacedBy: { type: ObjectId, ref: 'AttendancePunch' },
     // set on the new punch
+    typeAuto: Boolean, // Phase 7: an imported punch with no in/out marker; its type is assigned by order within the day
     replaces: { type: ObjectId, ref: 'AttendancePunch' }, regularization: { type: ObjectId, ref: 'Regularization' }, reason: String,
   }, { timestamps: true });
   s.index({ organizationId: 1, employee: 1, at: -1 });
@@ -494,4 +495,89 @@ const LeaveTransaction = mongoose.model('LeaveTransaction', (() => {
   return s;
 })());
 
-module.exports = { LeavePolicy, LeaveRequest, LeaveBalance, LeaveTransaction, LEAVE_STATUSES, TXN_TYPES, SHIFT_TYPES, Shift, ShiftRotation, ShiftAssignment, ShiftChange, AttendanceLock, AttendanceChange, SOURCES, ATT_STATUSES, REG_TYPES, Attendance, AttendancePunch, Regularization, Organization, Counter, User, Session, Master, KINDS, HolidayCalendar, AttendanceCode, AttendanceConfig, LeaveType, ApprovalWorkflow, LeaveRecord, AttendanceRecord, Employee, EmployeeDocument, FORMER, PreviousEmployment, AuditLog, Notification };
+// ---------- Phase 7: attendance integrations ----------
+const INTEGRATION_TYPES = ['api', 'sql', 'sftp'];
+const INTEGRATION_HEALTH = ['never_synced', 'connected', 'disconnected', 'auth_failed', 'sync_failed'];
+// Connection details live in `config`; every secret (username, password, token, key) is in `credentials`, one AES-GCM blob that is never sent to a client or logged.
+const AttendanceIntegration = mongoose.model('AttendanceIntegration', (() => {
+  const s = new Schema({
+    organizationId: org,
+    name: { type: String, required: true },
+    type: { type: String, enum: INTEGRATION_TYPES, required: true },
+    vendor: { type: String, default: 'generic' },
+    enabled: { type: Boolean, default: false },
+    config: { type: Schema.Types.Mixed, default: {} },
+    credentials: String,
+    employeeMatch: { type: String, enum: ['both', 'mapping', 'employeeId'], default: 'both' },
+    scheduleMinutes: { type: Number, default: 0 }, // 0 = no automatic sync
+    cursor: { type: Schema.Types.Mixed, default: {} }, // incremental sync position (last date / id / files already read)
+    health: { type: String, enum: INTEGRATION_HEALTH, default: 'never_synced' },
+    lastError: String, lastSyncAt: Date, lastSuccessAt: Date, nextSyncAt: Date, testedAt: Date, testedOk: Boolean,
+    syncing: Date, // set while a sync runs (lease); a stale value is ignored
+    totals: { _id: false, processed: { type: Number, default: 0 }, imported: { type: Number, default: 0 }, errors: { type: Number, default: 0 } },
+    createdBy: ObjectId,
+  }, { timestamps: true });
+  s.index({ organizationId: 1, name: 1 }, { unique: true });
+  return s;
+})());
+
+// One row per sync run: what was read, what was imported, and the detailed errors.
+const IntegrationSync = mongoose.model('IntegrationSync', (() => {
+  const s = new Schema({
+    organizationId: org,
+    integration: { type: ObjectId, ref: 'AttendanceIntegration', required: true, index: true },
+    integrationName: String,
+    trigger: { type: String, enum: ['manual', 'scheduled', 'range', 'retry'], default: 'manual' },
+    status: { type: String, enum: ['running', 'success', 'partial', 'failed'], default: 'running' },
+    startedAt: { type: Date, default: Date.now }, endedAt: Date,
+    from: String, to: String, // date range, when the sync was by range
+    read: { type: Number, default: 0 }, imported: { type: Number, default: 0 }, duplicates: { type: Number, default: 0 }, unmapped: { type: Number, default: 0 }, invalid: { type: Number, default: 0 }, failed: { type: Number, default: 0 },
+    errorMessage: String, // set when the sync as a whole failed
+    problems: { type: [{ _id: false, ref: String, message: String }], default: [] }, // capped; per-record problems
+    retryOf: { type: ObjectId, ref: 'IntegrationSync' },
+    startedBy: ObjectId, startedByName: String,
+  }, { timestamps: true });
+  s.index({ organizationId: 1, startedAt: -1 });
+  return s;
+})());
+
+// External (machine / system) employee id -> HRMS employee. `integration` empty = applies to every source.
+const EmployeeMapping = mongoose.model('EmployeeMapping', (() => {
+  const s = new Schema({
+    organizationId: org,
+    externalId: { type: String, required: true },
+    employee: { type: ObjectId, ref: 'Employee', required: true, index: true },
+    integration: { type: ObjectId, ref: 'AttendanceIntegration' },
+    scope: { type: String, required: true }, // 'all' or the integration id: what makes (externalId, scope) unique
+    note: String,
+    createdBy: ObjectId,
+  }, { timestamps: true });
+  s.index({ organizationId: 1, scope: 1, externalId: 1 }, { unique: true, collation: { locale: 'en', strength: 2 } }); // external ids are case-insensitive
+  return s;
+})());
+
+// Every punch received from outside, kept so a repeat import is recognised (dedupKey) and so unmapped / failed ones can be reprocessed.
+const EXTERNAL_PUNCH_STATUS = ['pending', 'imported', 'unmapped', 'failed', 'duplicate'];
+const ExternalPunch = mongoose.model('ExternalPunch', (() => {
+  const s = new Schema({
+    organizationId: org,
+    integration: { type: ObjectId, ref: 'AttendanceIntegration' },
+    sync: { type: ObjectId, ref: 'IntegrationSync' },
+    source: { type: String, enum: SOURCES, required: true },
+    externalEmployeeId: { type: String, required: true },
+    externalRecordId: String,
+    date: { type: String, required: true }, time: { type: String, required: true }, // as received: org-local calendar date and clock time
+    at: { type: Date, required: true },
+    type: String, // in | out | break_in | break_out, or empty when the source does not say
+    dedupKey: { type: String, required: true },
+    status: { type: String, enum: EXTERNAL_PUNCH_STATUS, default: 'pending' },
+    employee: { type: ObjectId, ref: 'Employee' },
+    punch: { type: ObjectId, ref: 'AttendancePunch' },
+    error: String,
+  }, { timestamps: true });
+  s.index({ organizationId: 1, dedupKey: 1 }, { unique: true });
+  s.index({ organizationId: 1, status: 1, externalEmployeeId: 1 });
+  return s;
+})());
+
+module.exports = { AttendanceIntegration, IntegrationSync, EmployeeMapping, ExternalPunch, INTEGRATION_TYPES, INTEGRATION_HEALTH, LeavePolicy, LeaveRequest, LeaveBalance, LeaveTransaction, LEAVE_STATUSES, TXN_TYPES, SHIFT_TYPES, Shift, ShiftRotation, ShiftAssignment, ShiftChange, AttendanceLock, AttendanceChange, SOURCES, ATT_STATUSES, REG_TYPES, Attendance, AttendancePunch, Regularization, Organization, Counter, User, Session, Master, KINDS, HolidayCalendar, AttendanceCode, AttendanceConfig, LeaveType, ApprovalWorkflow, LeaveRecord, AttendanceRecord, Employee, EmployeeDocument, FORMER, PreviousEmployment, AuditLog, Notification };
