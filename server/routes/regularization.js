@@ -2,7 +2,7 @@
 // workflow; on final approval the attendance is updated while every original punch is kept.
 const express = require('express');
 const router = express.Router();
-const { Employee, Master, ApprovalWorkflow, Attendance, AttendancePunch, Regularization, User, Notification, ATT_STATUSES, REG_TYPES, FORMER } = require('../models');
+const { Employee, Attendance, AttendancePunch, Regularization, ATT_STATUSES, REG_TYPES, FORMER } = require('../models');
 const { limiters } = require('../ratelimit');
 const { HttpError, bad, auth, audit, isId, paging } = require('../lib');
 const storage = require('../storage');
@@ -10,38 +10,12 @@ const A = require('../attendance');
 
 router.use(auth, (req, res, next) => (req.method === 'GET' ? next() : limiters.write(req, res, next)), express.json({ limit: '8mb' }));
 
-const HR = ['super_admin', 'hr_admin'];
+const AP = require('../approval');
+const { HR } = AP;
 const TYPE_LABEL = { missing_checkin: 'Missing Check-in', missing_checkout: 'Missing Check-out', wrong_punch: 'Wrong Punch', wrong_status: 'Wrong Attendance Status' };
 
-// Approvers are resolved once, when the request is raised, from the active workflow. Unresolvable levels (no manager, or
-// the requester is the approver) are skipped; if nothing is left the request goes to HR/Admin.
-const buildLevels = async (org, emp) => {
-  const wf = await ApprovalWorkflow.findOne({ organizationId: org, requestType: 'attendance_regularization', active: true }).lean();
-  const [dept, bu] = await Promise.all([emp.departmentId && Master.findById(emp.departmentId).lean(), emp.businessUnitId && Master.findById(emp.businessUnitId).lean()]);
-  const by = { reporting_manager: emp.reportingManagerId, hr_manager: emp.hrManagerId, department_head: dept?.headId, business_unit_head: bu?.headId };
-  const levels = [];
-  for (const l of [...(wf?.levels || [])].filter((x) => x.active).sort((a, b) => a.sequence - b.sequence)) {
-    const lv = { approverType: l.approverType };
-    if (l.approverType === 'role') lv.role = l.role;
-    else {
-      const who = l.approverType === 'employee' ? l.approverId : by[l.approverType];
-      if (!who || String(who) === String(emp._id) || levels.some((x) => String(x.approver) === String(who))) continue;
-      lv.approver = who;
-    }
-    levels.push({ ...lv, sequence: levels.length + 1 });
-  }
-  return { workflow: wf?._id, levels: levels.length ? levels : [{ sequence: 1, approverType: 'role', role: 'hr_admin' }] };
-};
-
-const current = (r) => r.levels.find((l) => l.status === 'pending');
-// HR/Admin may decide at any point; anyone else only at the level that names them. Nobody decides their own request.
-const canDecide = (req, r) => r.status === 'pending' && String(r.employee) !== String(req.user.employeeId)
-  && (HR.includes(req.role) || (current(r)?.approver && String(current(r).approver) === String(req.user.employeeId)));
-
-const notify = async (org, employeeId, title, message) => {
-  const u = employeeId && (await User.findOne({ organizationId: org, employeeId, status: 'active' }).select('_id').lean());
-  if (u) await Notification.create({ organizationId: org, userId: u._id, audience: 'user', title, message });
-};
+const buildLevels = (org, emp) => AP.buildLevels(org, emp, 'attendance_regularization');
+const { current, canDecide, notify } = AP;
 
 const view = async (req, r, emp, names) => {
   const ymd = A.ymdOf(r.date);

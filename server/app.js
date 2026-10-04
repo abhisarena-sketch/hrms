@@ -8,7 +8,7 @@ const app = express();
 app.disable('x-powered-by');
 if (process.env.TRUST_PROXY) app.set('trust proxy', process.env.TRUST_PROXY); // set when behind a load balancer so req.ip is the real client
 // Document uploads and bulk imports carry files as base64; those routes parse their own (larger) bodies after authentication.
-const BIG_BODY = /^\/api\/(employees\/(import|[^/]+\/documents)|regularizations)/;
+const BIG_BODY = /^\/api\/(employees\/(import|[^/]+\/documents)|regularizations|leave\/requests)/;
 const json = express.json({ limit: '1mb' });
 app.use((req, res, next) => (BIG_BODY.test(req.path) ? next() : json(req, res, next)));
 
@@ -29,6 +29,7 @@ app.use('/api', require('./routes/dayrecords'));
 app.use('/api', require('./routes/shifts'));
 app.use('/api', require('./routes/attendance'));
 app.use('/api', require('./routes/regularization'));
+app.use('/api', require('./routes/leave'));
 app.use('/api', require('./routes/admin'));
 app.use('/api', (_req, _res, next) => next(new HttpError(404, 'Not found')));
 

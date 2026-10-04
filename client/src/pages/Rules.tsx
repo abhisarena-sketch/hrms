@@ -146,7 +146,7 @@ const AttendanceCodes: React.FC = () => {
 // Leave configuration
 // ======================================================================
 const ACCRUAL = [{ value: 'none', label: 'None' }, { value: 'monthly', label: 'Monthly' }, { value: 'quarterly', label: 'Quarterly' }, { value: 'half_yearly', label: 'Half-yearly' }, { value: 'yearly', label: 'Yearly' }];
-const NEW_LEAVE = { name: '', code: '', paid: true, annualEntitlement: 0, accrualFrequency: 'yearly', carryForward: false, maxCarryForward: 0, encashmentAllowed: false, requiresApproval: true, active: true };
+const NEW_LEAVE = { name: '', code: '', paid: true, annualEntitlement: 0, accrualFrequency: 'yearly', carryForward: false, maxCarryForward: 0, encashmentAllowed: false, requiresApproval: true, minDays: 0.5, maxDays: 0, allowHalfDay: true, requiresAttachment: false, attachmentAfterDays: 0, active: true };
 
 export const LeaveConfigPage: React.FC = () => {
   const toast = useToast();
@@ -161,7 +161,7 @@ export const LeaveConfigPage: React.FC = () => {
   const save = async (e: React.FormEvent) => {
     e.preventDefault();
     try {
-      await api(`/leave-types${edit!.id ? '/' + edit!.id : ''}`, edit!.id ? 'PUT' : 'POST', { ...edit, annualEntitlement: edit!.annualEntitlement === '' ? '' : Number(edit!.annualEntitlement), maxCarryForward: Number(edit!.maxCarryForward || 0) });
+      await api(`/leave-types${edit!.id ? '/' + edit!.id : ''}`, edit!.id ? 'PUT' : 'POST', { ...edit, annualEntitlement: edit!.annualEntitlement === '' ? '' : Number(edit!.annualEntitlement), maxCarryForward: Number(edit!.maxCarryForward || 0), minDays: Number(edit!.minDays), maxDays: Number(edit!.maxDays || 0), attachmentAfterDays: Number(edit!.attachmentAfterDays || 0) });
       toast('Leave type saved'); setEdit(null); reload();
     } catch (x) { if (x instanceof ApiError && x.fields) setErrors(x.fields); else toast(failMsg(x), 'error'); }
   };
@@ -172,7 +172,7 @@ export const LeaveConfigPage: React.FC = () => {
   const filtered = !!(dq || f.status || f.paid);
   return (
     <div className="space-y-4">
-      <PageHeader title="Leave Configuration" subtitle="Leave types the Leave module will use. Applications and approvals come later."
+      <PageHeader title="Leave Configuration" subtitle="Leave types and their defaults. Leave policies can override them for groups of employees."
         actions={<button className={btnPrimary} onClick={() => { setErrors({}); setEdit({ ...NEW_LEAVE }); }}><Plus className="w-4 h-4" />Add Leave Type</button>} />
       <div className="flex flex-wrap gap-2">
         <SearchBox value={q} onChange={setQ} label="Search leave types" />
@@ -181,11 +181,11 @@ export const LeaveConfigPage: React.FC = () => {
       </div>
       <div className={`${card} overflow-hidden`}>
         {loading && !data ? <Spinner /> : error ? <ErrorState error={error} onRetry={reload} /> : !data!.length ? <EmptyState title={filtered ? 'No leave types match your search' : 'No leave types yet'} /> : (
-          <div className="overflow-x-auto"><table className="w-full text-sm"><Th cols={['Leave', 'Code', 'Paid', 'Entitlement', 'Accrual', 'Carry Forward', 'Encashment', 'Approval', 'Status', '']} />
+          <div className="overflow-x-auto"><table className="w-full text-sm"><Th cols={['Leave', 'Code', 'Paid', 'Entitlement', 'Accrual', 'Carry Forward', 'Encashment', 'Days / request', 'Approval', 'Status', '']} />
             <tbody className="divide-y divide-slate-100 dark:divide-slate-800 text-slate-700 dark:text-slate-200">{data!.map((l) => (
               <tr key={l.id}><td className="px-4 py-2.5 font-medium whitespace-nowrap">{l.name}</td><td className="px-4 py-2.5 font-mono">{l.code}</td><td className="px-4 py-2.5">{l.paid ? 'Paid' : 'Unpaid'}</td>
                 <td className="px-4 py-2.5 whitespace-nowrap">{l.annualEntitlement} days/yr</td><td className="px-4 py-2.5">{label(ACCRUAL, l.accrualFrequency)}</td>
-                <td className="px-4 py-2.5 whitespace-nowrap">{l.carryForward ? `Yes (max ${l.maxCarryForward})` : 'No'}</td><td className="px-4 py-2.5">{yn(l.encashmentAllowed)}</td><td className="px-4 py-2.5">{l.requiresApproval ? 'Required' : 'Not required'}</td>
+                <td className="px-4 py-2.5 whitespace-nowrap">{l.carryForward ? `Yes (max ${l.maxCarryForward})` : 'No'}</td><td className="px-4 py-2.5">{yn(l.encashmentAllowed)}</td><td className="px-4 py-2.5 whitespace-nowrap">{l.minDays}–{l.maxDays ? l.maxDays : 'no limit'}</td><td className="px-4 py-2.5">{l.requiresApproval ? 'Required' : 'Not required'}</td>
                 <td className="px-4 py-2.5"><Pill on={l.active} yes="Active" no="Inactive" /></td>
                 <td className="px-4 py-2.5"><RowActions><IconBtn label={`Edit ${l.name}`} onClick={() => { setErrors({}); setEdit({ ...l }); }}><Pencil className="w-4 h-4" /></IconBtn>
                   <IconBtn label={`${l.active ? 'Deactivate' : 'Activate'} ${l.name}`} onClick={() => toggle(l)}><Power className="w-4 h-4" /></IconBtn></RowActions></td></tr>))}</tbody></table></div>
@@ -201,8 +201,13 @@ export const LeaveConfigPage: React.FC = () => {
               <Field label="Annual Entitlement (days)" error={errors.annualEntitlement}><input type="number" min={0} max={366} step="0.5" className={inputCls} value={edit.annualEntitlement} onChange={(e) => set('annualEntitlement', e.target.value)} disabled={!edit.paid} /></Field>
               <Field label="Accrual Frequency" error={errors.accrualFrequency}><select className={inputCls} value={edit.accrualFrequency} onChange={(e) => set('accrualFrequency', e.target.value)}>{ACCRUAL.map((a) => <option key={a.value} value={a.value}>{a.label}</option>)}</select></Field>
               <Field label="Maximum Carry Forward (days)" error={errors.maxCarryForward}><input type="number" min={0} max={366} step="0.5" className={inputCls} value={edit.carryForward ? edit.maxCarryForward : 0} onChange={(e) => set('maxCarryForward', e.target.value)} disabled={!edit.carryForward} /></Field>
+              <Field label="Minimum Days per request" error={errors.minDays}><input type="number" min={0.5} max={366} step="0.5" className={inputCls} value={edit.minDays} onChange={(e) => set('minDays', e.target.value)} /></Field>
+              <Field label="Maximum Days per request" error={errors.maxDays} hint="0 = no limit"><input type="number" min={0} max={366} step="0.5" className={inputCls} value={edit.maxDays} onChange={(e) => set('maxDays', e.target.value)} /></Field>
+              <Field label="Attachment needed after (days)" error={errors.attachmentAfterDays} hint="0 = for every request"><input type="number" min={0} max={366} step="0.5" className={inputCls} value={edit.requiresAttachment ? edit.attachmentAfterDays : 0} onChange={(e) => set('attachmentAfterDays', e.target.value)} disabled={!edit.requiresAttachment} /></Field>
             </div>
             <div className="flex flex-wrap gap-x-6 gap-y-2">
+              <Check label="Half day allowed" checked={edit.allowHalfDay} onChange={(b) => set('allowHalfDay', b)} />
+              <Check label="Attachment required" checked={edit.requiresAttachment} onChange={(b) => set('requiresAttachment', b)} />
               <Check label="Carry forward" checked={edit.carryForward} onChange={(b) => set('carryForward', b)} />
               <Check label="Encashment allowed" checked={edit.encashmentAllowed} onChange={(b) => set('encashmentAllowed', b)} />
               <Check label="Requires approval" checked={edit.requiresApproval} onChange={(b) => set('requiresApproval', b)} />

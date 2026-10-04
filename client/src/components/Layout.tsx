@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
-  ArrowLeft, Bell, CalendarClock, Lock, Repeat, Briefcase, Building2, CalendarDays, ChevronDown, ChevronRight, Clock, Cog, FileBarChart, IdCard, LayoutDashboard, LogOut, MapPin, Menu,
+  ArrowLeft, Bell, CalendarCheck, CalendarClock, CalendarPlus, CalendarRange, ClipboardList, Scale, SlidersHorizontal, Lock, Repeat, Briefcase, Building2, CalendarDays, ChevronDown, ChevronRight, Clock, Cog, FileBarChart, IdCard, LayoutDashboard, LogOut, MapPin, Menu,
   Moon, Network, BarChart3, GitBranch, ScrollText, Search, Settings, ShieldAlert, Sun, Tags, UserCog, UserRound, Users, Wallet, Layers, X,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
@@ -41,10 +41,13 @@ const NAV: (Item | Group)[] = [
     { path: 'attendance-config', label: 'Attendance Configuration', icon: Cog, perm: 'attendanceConfig' },
   ] },
   { label: 'Leave', icon: CalendarDays, items: [
-    { path: 'leave-dashboard', label: 'Leave Dashboard', icon: CalendarDays, roles: ['super_admin', 'hr_admin', 'manager'] },
-    { path: 'apply-leave', label: 'Apply Leave', icon: CalendarDays },
-    { path: 'leave-balance', label: 'Leave Balance', icon: CalendarDays },
-    { path: 'my-requests', label: 'My Requests', icon: CalendarDays },
+    { path: 'apply-leave', label: 'Apply Leave', icon: CalendarPlus },
+    { path: 'my-requests', label: 'My Requests', icon: ClipboardList },
+    { path: 'leave-approvals', label: 'Approvals', icon: CalendarCheck, roles: ['super_admin', 'hr_admin', 'manager'] },
+    { path: 'leave-calendar', label: 'Leave Calendar', icon: CalendarRange },
+    { path: 'leave-balance', label: 'Leave Balance', icon: Scale },
+    { path: 'leave-manage', label: 'Manage Balances', icon: SlidersHorizontal, perm: 'leaveManage' },
+    { path: 'leave-policies', label: 'Leave Policies', icon: ScrollText, perm: 'leavePolicy' },
     { path: 'leave-config', label: 'Leave Configuration', icon: Cog, perm: 'leaveConfig' },
   ] },
   { path: 'payroll', label: 'Payroll', icon: Wallet },

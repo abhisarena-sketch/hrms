@@ -111,6 +111,9 @@ const LeaveType = mongoose.model('LeaveType', (() => {
     accrualFrequency: { type: String, enum: ['none', 'monthly', 'quarterly', 'half_yearly', 'yearly'], default: 'yearly' },
     carryForward: { type: Boolean, default: false }, maxCarryForward: { type: Number, default: 0 },
     encashmentAllowed: { type: Boolean, default: false }, requiresApproval: { type: Boolean, default: true },
+    minDays: { type: Number, default: 0.5 }, maxDays: { type: Number, default: 0 }, // per request; maxDays 0 = no limit
+    allowHalfDay: { type: Boolean, default: true },
+    requiresAttachment: { type: Boolean, default: false }, attachmentAfterDays: { type: Number, default: 0 }, // attachment needed when days > attachmentAfterDays
     active: { type: Boolean, default: true },
   }, { timestamps: true });
   s.index({ organizationId: 1, code: 1 }, { unique: true });
@@ -403,4 +406,92 @@ const AttendanceChange = mongoose.model('AttendanceChange', (() => {
   return s;
 })());
 
-module.exports = { SHIFT_TYPES, Shift, ShiftRotation, ShiftAssignment, ShiftChange, AttendanceLock, AttendanceChange, SOURCES, ATT_STATUSES, REG_TYPES, Attendance, AttendancePunch, Regularization, Organization, Counter, User, Session, Master, KINDS, HolidayCalendar, AttendanceCode, AttendanceConfig, LeaveType, ApprovalWorkflow, LeaveRecord, AttendanceRecord, Employee, EmployeeDocument, FORMER, PreviousEmployment, AuditLog, Notification };
+// ---------- Phase 6: leave management ----------
+// A policy applies to employees matching every non-empty criterion; its rules override the leave type's defaults for the leave types it lists.
+const LeavePolicy = mongoose.model('LeavePolicy', (() => {
+  const s = new Schema({
+    organizationId: org,
+    name: { type: String, required: true, trim: true }, description: String,
+    active: { type: Boolean, default: true },
+    employeeTypeIds: [{ type: ObjectId, ref: 'Master' }], departmentIds: [{ type: ObjectId, ref: 'Master' }], locationIds: [{ type: ObjectId, ref: 'Master' }],
+    gender: { type: String, enum: ['any', 'male', 'female', 'other'], default: 'any' },
+    workflowId: { type: ObjectId, ref: 'ApprovalWorkflow' }, // empty = the active leave workflow
+    rules: [{
+      _id: false, leaveTypeId: { type: ObjectId, ref: 'LeaveType', required: true },
+      entitlement: Number, accrualFrequency: String, carryForward: Boolean, maxCarryForward: Number, encashmentAllowed: Boolean, // unset = inherit from the leave type
+      allowNegative: { type: Boolean, default: false }, countHolidays: { type: Boolean, default: false }, countWeeklyOffs: { type: Boolean, default: false },
+      minServiceMonths: { type: Number, default: 0 }, allowedInProbation: { type: Boolean, default: true },
+    }],
+  }, { timestamps: true });
+  s.index({ organizationId: 1, name: 1 }, { unique: true });
+  return s;
+})());
+
+const LEAVE_STATUSES = ['draft', 'pending', 'approved', 'rejected', 'cancelled'];
+const LeaveRequest = mongoose.model('LeaveRequest', (() => {
+  const s = new Schema({
+    organizationId: org,
+    requestNo: { type: String, required: true },
+    employee: { type: ObjectId, ref: 'Employee', required: true },
+    leaveType: { type: ObjectId, ref: 'LeaveType', required: true },
+    leaveCode: String, paid: Boolean, // snapshot, so later leave-type edits never rewrite history
+    fromDate: { type: Date, required: true }, toDate: { type: Date, required: true },
+    year: Number, // leave year; a request never spans two
+    halfDay: { type: Boolean, default: false }, halfDaySession: { type: String, enum: ['first', 'second'] },
+    days: { type: Number, required: true },
+    dates: [{ _id: false, date: Date, weight: Number }], // the days that count, for the calendar and attendance
+    holidays: [{ _id: false, date: Date, name: String }], weeklyOffs: [Date],
+    reason: { type: String, required: true },
+    attachment: { _id: false, key: String, name: String, mime: String, size: Number },
+    status: { type: String, enum: LEAVE_STATUSES, required: true },
+    allowNegative: Boolean, held: { type: Boolean, default: false }, // held: days currently sit in the balance's Pending bucket
+    workflow: { type: ObjectId, ref: 'ApprovalWorkflow' },
+    levels: [{
+      _id: false, sequence: Number, approverType: String, approver: { type: ObjectId, ref: 'Employee' }, role: String,
+      status: { type: String, enum: ['pending', 'approved', 'rejected'], default: 'pending' },
+      actedBy: ObjectId, actedByName: String, actedAt: Date, comment: String,
+    }],
+    submittedAt: Date, decidedAt: Date, rejectionReason: String,
+    cancelledAt: Date, cancelledBy: ObjectId, cancelledByName: String, cancelReason: String,
+  }, { timestamps: true });
+  s.index({ organizationId: 1, requestNo: 1 }, { unique: true });
+  s.index({ organizationId: 1, employee: 1, fromDate: 1 });
+  s.index({ organizationId: 1, status: 1 });
+  return s;
+})());
+
+// One balance per employee, leave type and leave year. The buckets only ever change through a LeaveTransaction (see leave.js).
+const LeaveBalance = mongoose.model('LeaveBalance', (() => {
+  const s = new Schema({
+    organizationId: org,
+    employee: { type: ObjectId, ref: 'Employee', required: true },
+    leaveType: { type: ObjectId, ref: 'LeaveType', required: true },
+    year: { type: Number, required: true },
+    opening: { type: Number, default: 0 }, accrued: { type: Number, default: 0 }, adjusted: { type: Number, default: 0 }, carriedForward: { type: Number, default: 0 },
+    used: { type: Number, default: 0 }, pending: { type: Number, default: 0 },
+    encashed: { type: Number, default: 0 }, expired: { type: Number, default: 0 }, carriedOut: { type: Number, default: 0 },
+  }, { timestamps: true });
+  s.index({ organizationId: 1, employee: 1, leaveType: 1, year: 1 }, { unique: true });
+  return s;
+})());
+
+const TXN_TYPES = ['opening', 'accrual', 'leave_pending', 'leave_released', 'leave_used', 'leave_cancelled', 'adjustment', 'carry_forward', 'encashment', 'expiry'];
+// Append-only ledger. `amount` is the change to the available balance; `idem` makes automatic postings (accrual, carry forward) safe to repeat.
+const LeaveTransaction = mongoose.model('LeaveTransaction', (() => {
+  const s = new Schema({
+    organizationId: org,
+    employee: { type: ObjectId, ref: 'Employee', required: true },
+    leaveType: { type: ObjectId, ref: 'LeaveType', required: true },
+    year: { type: Number, required: true },
+    type: { type: String, enum: TXN_TYPES, required: true },
+    date: { type: Date, required: true },
+    amount: { type: Number, required: true }, balanceAfter: Number,
+    reason: String, request: { type: ObjectId, ref: 'LeaveRequest' }, idem: String,
+    createdBy: ObjectId, createdByName: String,
+  }, { timestamps: { createdAt: true, updatedAt: false } });
+  s.index({ organizationId: 1, employee: 1, leaveType: 1, year: 1, createdAt: 1 });
+  s.index({ organizationId: 1, idem: 1 }, { unique: true, partialFilterExpression: { idem: { $type: 'string' } } });
+  return s;
+})());
+
+module.exports = { LeavePolicy, LeaveRequest, LeaveBalance, LeaveTransaction, LEAVE_STATUSES, TXN_TYPES, SHIFT_TYPES, Shift, ShiftRotation, ShiftAssignment, ShiftChange, AttendanceLock, AttendanceChange, SOURCES, ATT_STATUSES, REG_TYPES, Attendance, AttendancePunch, Regularization, Organization, Counter, User, Session, Master, KINDS, HolidayCalendar, AttendanceCode, AttendanceConfig, LeaveType, ApprovalWorkflow, LeaveRecord, AttendanceRecord, Employee, EmployeeDocument, FORMER, PreviousEmployment, AuditLog, Notification };

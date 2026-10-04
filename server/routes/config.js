@@ -339,6 +339,7 @@ const ACCRUAL = ['none', 'monthly', 'quarterly', 'half_yearly', 'yearly'];
 const leaveView = (l) => ({
   id: l._id, name: l.name, code: l.code, paid: l.paid, annualEntitlement: l.annualEntitlement, accrualFrequency: l.accrualFrequency,
   carryForward: l.carryForward, maxCarryForward: l.maxCarryForward, encashmentAllowed: l.encashmentAllowed, requiresApproval: l.requiresApproval, active: l.active,
+  minDays: l.minDays ?? 0.5, maxDays: l.maxDays ?? 0, allowHalfDay: l.allowHalfDay !== false, requiresAttachment: !!l.requiresAttachment, attachmentAfterDays: l.attachmentAfterDays ?? 0,
 });
 router.get('/leave-types', can('leaveConfig'), async (req, res) => {
   const { q, status, paid } = req.query;
@@ -361,9 +362,15 @@ const saveLeave = async (req, existing) => {
   const maxCarryForward = carryForward ? num(b.maxCarryForward, 0, 366) : 0;
   if (maxCarryForward === null) errors.maxCarryForward = 'Enter 0 to 366 days';
   if (b.paid === false && annualEntitlement > 0) errors.annualEntitlement = 'Unpaid leave has no entitlement';
+  const minDays = b.minDays === undefined ? 0.5 : num(b.minDays, 0.5, 366), maxDays = b.maxDays === undefined || b.maxDays === '' ? 0 : num(b.maxDays, 0, 366);
+  if (minDays === null || Math.round(minDays * 2) !== minDays * 2) errors.minDays = 'Enter 0.5 to 366 days (in half days)';
+  if (maxDays === null) errors.maxDays = 'Enter 0 (no limit) to 366 days';
+  else if (!errors.minDays && maxDays > 0 && maxDays < minDays) errors.maxDays = 'Cannot be less than the minimum days';
+  const requiresAttachment = flag(b.requiresAttachment, false), attachmentAfterDays = requiresAttachment && b.attachmentAfterDays !== undefined && b.attachmentAfterDays !== '' ? num(b.attachmentAfterDays, 0, 366) : 0;
+  if (attachmentAfterDays === null) errors.attachmentAfterDays = 'Enter 0 to 366 days';
   if (Object.keys(errors).length) throw bad(errors);
   const l = existing || new LeaveType({ organizationId: req.org });
-  const next = { name, code, paid: b.paid, annualEntitlement, accrualFrequency: b.accrualFrequency, carryForward, maxCarryForward, encashmentAllowed: flag(b.encashmentAllowed, false), requiresApproval: flag(b.requiresApproval, true) };
+  const next = { name, code, paid: b.paid, annualEntitlement, accrualFrequency: b.accrualFrequency, carryForward, maxCarryForward, encashmentAllowed: flag(b.encashmentAllowed, false), requiresApproval: flag(b.requiresApproval, true), minDays, maxDays, allowHalfDay: flag(b.allowHalfDay, true), requiresAttachment, attachmentAfterDays };
   const before = existing && existing.toObject(), wasActive = l.active;
   const changed = existing ? Object.keys(next).filter((k) => String(before[k]) !== String(next[k])) : [];
   if (typeof b.active === 'boolean') l.active = b.active;

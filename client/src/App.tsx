@@ -19,6 +19,8 @@ import { ShiftsPage } from './pages/Shifts';
 import { ShiftAssignmentPage } from './pages/ShiftAssignment';
 import { ShiftCalendarPage } from './pages/ShiftCalendar';
 import { AttendanceLockPage } from './pages/AttendanceLock';
+import { ApplyLeavePage, LeaveApprovalsPage, LeaveBalancePage, LeaveCalendarPage, MyRequestsPage } from './pages/Leave';
+import { LeaveManagePage, LeavePoliciesPage } from './pages/LeaveAdmin';
 
 const useHash = () => {
   const read = () => location.hash.replace(/^#\/?/, '');
@@ -29,13 +31,13 @@ const useHash = () => {
 
 const SOON: Record<string, string> = {
   integrations: 'Attendance Integrations',
-  'leave-dashboard': 'Leave Dashboard', 'apply-leave': 'Apply Leave', 'leave-balance': 'Leave Balance', 'my-requests': 'My Requests', payroll: 'Payroll',
+  payroll: 'Payroll',
   'reports-dashboard': 'Reports Dashboard', 'muster-roll': 'Muster Roll', 'system-settings': 'System Settings',
 };
 // Routes the server will refuse for a given effective role; mirrored here only to avoid dead-end screens
-const PERM_ROUTES: Record<string, string> = { hierarchy: 'orgStructure', 'attendance-config': 'attendanceConfig', 'leave-config': 'leaveConfig', 'approval-workflows': 'approvalWorkflows', shifts: 'shiftManagement', 'shift-assignment': 'shiftManagement', 'attendance-lock': 'attendanceLock' };
+const PERM_ROUTES: Record<string, string> = { hierarchy: 'orgStructure', 'attendance-config': 'attendanceConfig', 'leave-config': 'leaveConfig', 'approval-workflows': 'approvalWorkflows', shifts: 'shiftManagement', 'shift-assignment': 'shiftManagement', 'attendance-lock': 'attendanceLock', 'leave-policies': 'leavePolicy', 'leave-manage': 'leaveManage' };
 const ADMIN_ONLY = ['org-settings', 'audit-logs', 'employees/new', 'employees/import', 'integrations', 'system-settings'];
-const NO_EMPLOYEE = ['employees', 'attendance-dashboard', 'leave-dashboard', 'reports-dashboard', 'muster-roll'];
+const NO_EMPLOYEE = ['employees', 'attendance-dashboard', 'leave-approvals', 'reports-dashboard', 'muster-roll'];
 
 const Shell: React.FC = () => {
   const { me, role, can } = useAuth();
@@ -68,6 +70,13 @@ const Shell: React.FC = () => {
   else if (key === 'shift-assignment') page = <ShiftAssignmentPage />;
   else if (key === 'shift-calendar') page = <ShiftCalendarPage />;
   else if (key === 'attendance-lock') page = <AttendanceLockPage />;
+  else if (key === 'apply-leave') page = <ApplyLeavePage />;
+  else if (key === 'my-requests') page = <MyRequestsPage />;
+  else if (key === 'leave-approvals') page = <LeaveApprovalsPage />;
+  else if (key === 'leave-calendar') page = <LeaveCalendarPage />;
+  else if (key === 'leave-balance') page = <LeaveBalancePage />;
+  else if (key === 'leave-policies') page = <LeavePoliciesPage />;
+  else if (key === 'leave-manage') page = <LeaveManagePage />;
   else if (key === 'regularization') page = <RegularizationPage key={query} initialDate={new URLSearchParams(query).get('date') || undefined} />;
   else if (key === 'users') page = <UsersPage />;
   else if (key === 'org-settings') page = <OrgSettings />;

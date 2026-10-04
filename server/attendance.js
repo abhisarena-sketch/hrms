@@ -1,7 +1,7 @@
 // Attendance engine: punch state machine, hours/late/early/half-day calculation, and day-status resolution.
 // All rules come from the org's attendance configuration (Phase 2); nothing is hardcoded here.
 // Timestamps are stored as UTC instants; "dates" are org-local calendar days (YYYY-MM-DD, stored at 00:00 UTC).
-const { Organization, Employee, Attendance, AttendancePunch, HolidayCalendar, LeaveRecord, AttendanceRecord, AttendanceCode, AttendanceLock, AttendanceChange } = require('./models');
+const { Organization, Employee, Attendance, AttendancePunch, HolidayCalendar, LeaveRecord, AttendanceRecord, AttendanceCode, AttendanceLock, AttendanceChange, LeaveRequest } = require('./models');
 const SH = require('./shifts');
 const { HttpError } = require('./lib');
 const { currentRules } = require('./routes/config');
@@ -123,8 +123,11 @@ const isWeeklyOff = (ctx, ymd, own) => { const d = new Date(ymd).getUTCDay(); re
 // Loads rows + leave for emps over [from, to] and returns one entry per employee per day (future days and days before joining are skipped).
 const daysFor = async (ctx, emps, from, to) => {
   const q = { organizationId: ctx.orgId, employee: { $in: emps.map((e) => e._id) }, date: { $gte: dayDate(from), $lte: dayDate(to) } };
-  const [rows, leaves, legacy, codes] = await Promise.all([Attendance.find(q), LeaveRecord.find(q).lean(), AttendanceRecord.find(q).lean(), AttendanceCode.find({ organizationId: ctx.orgId }).lean()]);
+  const [rows, leaves, legacy, codes, requests] = await Promise.all([Attendance.find(q), LeaveRecord.find(q).lean(), AttendanceRecord.find(q).lean(), AttendanceCode.find({ organizationId: ctx.orgId }).lean(),
+    // Phase 6: approved leave (read, never written here: cancelling a leave simply stops it applying, so the day recalculates)
+    LeaveRequest.find({ organizationId: ctx.orgId, employee: q.employee, status: 'approved', fromDate: { $lte: q.date.$lte }, toDate: { $gte: q.date.$gte } }).select('employee dates halfDay').lean()]);
   const key = (e, d) => `${e}|${ymdOf(d)}`;
+  const approved = new Map(requests.flatMap((r) => r.dates.map((d) => [key(r.employee, d.date), r.halfDay])));
   const rowBy = new Map(rows.map((r) => [key(r.employee, r.date), r]));
   const leaveBy = new Set(leaves.map((l) => key(l.employee, l.date)));
   const cat = new Map(codes.map((c) => [String(c._id), c.category]));
@@ -135,12 +138,20 @@ const daysFor = async (ctx, emps, from, to) => {
     for (const emp of emps) {
       if (ymdOf(emp.dateOfJoining) > ymd) continue;
       const k = key(emp._id, dayDate(ymd)), att = rowBy.get(k);
-      if (att) { out.push({ emp, ymd, att, shift: att.shift, status: shownStatus(ctx, att, now) }); continue; }
+      if (att) {
+        let status = shownStatus(ctx, att, now), note;
+        const half = approved.get(k);
+        if (half !== undefined && !att.statusOverride) { // approved leave: a day with no check-in is Leave; a half day worked on a half-day leave is a full Present day
+          if (!att.checkIn) status = 'leave'; else if (half && status === 'half_day') status = 'present';
+          if (half) note = 'Half-day leave';
+        }
+        out.push({ emp, ymd, att, shift: att.shift, status, note }); continue;
+      }
       const { shift, weeklyOff } = R.on(emp, ymd);
       let status, note;
       if (isWeeklyOff(ctx, ymd, weeklyOff)) status = 'weekly_off';
       else if ((note = holidayName(ctx, emp, ymd))) status = 'holiday';
-      else if (leaveBy.has(k)) status = 'leave';
+      else if (leaveBy.has(k) || approved.has(k)) { status = 'leave'; if (approved.get(k)) note = 'Half-day leave'; }
       else if (CATEGORY_STATUS[legacyBy.get(k)]) status = CATEGORY_STATUS[legacyBy.get(k)];
       else status = 'absent';
       out.push({ emp, ymd, shift, status, note, pending: status === 'absent' && ymd === ctx.today });
@@ -248,5 +259,5 @@ const logChange = (ctx, emp, ymd, kind, before, after, { user, reason }) => {
 
 module.exports = {
   ymdIn, minutesIn, addDays, dayDate, ymdOf, isYmd, isHm, zonedToUtc, loadCtx, shiftFor, shiftOn, shiftTimes, rulesOf, lockOf, assertUnlocked, snapshot, logChange, isWeeklyOff, shownStatus, isStale, compute, refresh, daysFor, holidayName,
-  stateOf, allowedActions, punch, applyTimes, rowFor, requestedTimes, ACTION_LABEL,
+  serial, stateOf, allowedActions, punch, applyTimes, rowFor, requestedTimes, ACTION_LABEL,
 };

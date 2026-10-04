@@ -1,6 +1,6 @@
 const bcrypt = require('bcryptjs');
 const connect = require('../db');
-const { Organization, Counter, User, Master, Employee, EmployeeDocument, PreviousEmployment, Notification, HolidayCalendar, AttendanceCode, AttendanceConfig, LeaveType, ApprovalWorkflow, Attendance, AttendancePunch, Regularization, LeaveRecord, AttendanceRecord, Shift, ShiftRotation, ShiftAssignment, ShiftChange, AttendanceLock, AttendanceChange } = require('./models');
+const { Organization, Counter, User, Master, Employee, EmployeeDocument, PreviousEmployment, Notification, HolidayCalendar, AttendanceCode, AttendanceConfig, LeaveType, ApprovalWorkflow, Attendance, AttendancePunch, Regularization, LeaveRecord, AttendanceRecord, LeavePolicy, LeaveRequest, LeaveBalance, LeaveTransaction, Shift, ShiftRotation, ShiftAssignment, ShiftChange, AttendanceLock, AttendanceChange } = require('./models');
 const { seedDefaults } = require('./defaults');
 const { blindIndex, encrypt } = require('./crypto');
 
@@ -60,8 +60,8 @@ const PREVIOUS = [
 const aadhaar = (i) => String(2 + (i % 7)) + String(100000000 + i * 7919123).slice(0, 11).padEnd(11, '3');
 const pan = (i) => `ABCPD${String(1000 + i * 37).slice(0, 4)}${'FGHJKLMNPQRS'[i % 12]}`;
 
-async function seed({ reset = false } = {}) {
-  if (reset) await Promise.all([Organization, Counter, User, Master, Employee, PreviousEmployment, Notification, HolidayCalendar, AttendanceCode, AttendanceConfig, LeaveType, ApprovalWorkflow, EmployeeDocument, Attendance, AttendancePunch, Regularization, LeaveRecord, AttendanceRecord, Shift, ShiftRotation, ShiftAssignment, ShiftChange, AttendanceLock, AttendanceChange].map((m) => m.deleteMany({})));
+async function seed({ reset = false, accrue = false } = {}) {
+  if (reset) await Promise.all([Organization, Counter, User, Master, Employee, PreviousEmployment, Notification, HolidayCalendar, AttendanceCode, AttendanceConfig, LeaveType, ApprovalWorkflow, EmployeeDocument, Attendance, AttendancePunch, Regularization, LeaveRecord, AttendanceRecord, Shift, ShiftRotation, ShiftAssignment, ShiftChange, AttendanceLock, AttendanceChange, LeavePolicy, LeaveRequest, LeaveBalance, LeaveTransaction].map((m) => m.deleteMany({})));
   if (await Organization.findOne()) return { skipped: true };
 
   const org = await Organization.create({ name: 'Roy Legal Consultants', code: 'RLC', country: 'India', currency: 'INR', timezone: 'Asia/Kolkata' });
@@ -123,6 +123,17 @@ async function seed({ reset = false } = {}) {
     organizationId: org._id, employee: emps[n - 1]._id, employeeCode: emps[n - 1].employeeId, employer, designation, employmentType,
     dateOfJoining: new Date(from), dateOfLeaving: new Date(to), lastDrawnSalary, reasonForLeaving, location,
   })));
+  // Leave policies: permanent staff, contract/other staff, and gender-specific leave. Rules left blank follow the leave type.
+  const lt = Object.fromEntries((await LeaveType.find({ organizationId: org._id }).lean()).map((t) => [t.code, t._id]));
+  const rules = (...codes) => codes.map((c) => ({ leaveTypeId: lt[c] }));
+  await LeavePolicy.insertMany([
+    { name: 'Permanent Employees', employeeTypeIds: [typ.Permanent], rules: rules('CL', 'SL', 'EL', 'PL', 'LOP') },
+    { name: 'Contract & Other Staff', employeeTypeIds: [typ.Contract, typ.Consultant, typ.Intern, typ.Temporary], rules: [{ leaveTypeId: lt.CL, entitlement: 6 }, { leaveTypeId: lt.SL, entitlement: 6 }, { leaveTypeId: lt.LOP }] },
+    { name: 'Maternity', gender: 'female', rules: [{ leaveTypeId: lt.ML, minServiceMonths: 6 }] },
+    { name: 'Paternity', gender: 'male', rules: rules('PTL') },
+  ].map((p) => ({ organizationId: org._id, ...p })));
+  // Balances come from the accrual run; the demo database runs it once so people have something to apply against (tests call it themselves).
+  if (accrue) await require('./leave').runAccrual(org._id, { asOf: require('./attendance').ymdIn(new Date(), org.timezone) });
   await Notification.create({ organizationId: org._id, audience: 'admins', title: 'Welcome to Roy Legal HRMS', message: 'Employee Core (profiles, documents, import/export) and organization configuration are live. Attendance, Leave and Payroll are coming soon.' });
   return { employees: emps.length };
 }
@@ -130,6 +141,6 @@ async function seed({ reset = false } = {}) {
 module.exports = seed;
 
 if (require.main === module) {
-  connect().then(() => seed({ reset: process.argv.includes('--reset') })).then((r) => { console.log('seed:', r); process.exit(0); })
+  connect().then(() => seed({ reset: process.argv.includes('--reset'), accrue: true })).then((r) => { console.log('seed:', r); process.exit(0); })
     .catch((e) => { console.error('seed failed:', e.message); process.exit(1); });
 }

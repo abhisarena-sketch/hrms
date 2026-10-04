@@ -42,6 +42,7 @@ const HR = ['super_admin', 'hr_admin'];
 const PERMISSIONS = Object.fromEntries(['orgStructure', 'departments', 'designations', 'jobLevels', 'businessUnits', 'locations', 'employeeTypes',
   'holidayCalendar', 'attendanceConfig', 'leaveConfig', 'approvalWorkflows'].map((p) => [p, HR]));
 for (const p of ['shiftManagement', 'attendanceManage', 'attendanceLock']) PERMISSIONS[p] = HR; // Phase 5: shifts, manual attendance operations, attendance lock
+for (const p of ['leavePolicy', 'leaveManage']) PERMISSIONS[p] = HR; // Phase 6: policies; balances, accrual, carry forward, adjustments, encashment
 PERMISSIONS.employeeExport = HR;
 PERMISSIONS.sensitiveExport = ['super_admin']; // Aadhaar/PAN in exports: a separate, narrower permission
 const can = (perm) => (req, _res, next) => {
