@@ -1,0 +1,20 @@
+# fly launch --no-deploy --copy-config   (pick a unique app name)
+app = "hrms-workfonic"
+primary_region = "bom"
+
+[build]
+
+[env]
+  BASE_DOMAIN = "hrms.workfonic.com"
+  PUBLIC_SCHEME = "https"
+  TRUST_PROXY = "1"
+
+[mounts]
+  source = "hrms_data"      # fly volumes create hrms_data --region bom --size 3  (uploaded documents)
+  destination = "/data"
+
+[http_service]
+  internal_port = 8080
+  force_https = true
+  auto_stop_machines = "off"   # scheduled accruals/reports/syncs need the process running
+  min_machines_running = 1
