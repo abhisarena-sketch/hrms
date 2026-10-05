@@ -27,7 +27,7 @@ const PDF = Buffer.from('%PDF-1.4\n% secret-passport-scan\n%%EOF\n');
 const file = (buf, name = 'scan.pdf') => ({ name, data: buf.toString('base64') });
 const csvFile = (text, name = 'people.csv') => ({ name, data: Buffer.from(text).toString('base64') });
 const AADHAAR = '345678901234', PAN = 'QWERT9876Z', PASSPORT = 'Z1234567';
-const STORE = path.join(require('os').tmpdir(), 'hrms_test_files');
+const storage = require('../storage');
 
 let hr, admin, emp, mgr, other;
 before(async () => {
@@ -161,7 +161,7 @@ describe('documents', () => {
     assert.ok(!JSON.stringify(passport).includes(PASSPORT));
     const d = await EmployeeDocument.findById(passport.id).lean();
     assert.ok(!JSON.stringify(d).includes(PASSPORT), 'number is encrypted at rest');
-    const onDisk = fs.readFileSync(path.join(STORE, d.file.key));
+    const onDisk = await storage.raw(d.file.key);
     assert.ok(!onDisk.includes('secret-passport-scan'), 'file is encrypted at rest');
     assert.match(d.file.key, /^[0-9a-f]{32}$/);
     assert.ok(!fs.existsSync(path.join(__dirname, '..', '..', 'client', 'dist', d.file.key)));
@@ -213,7 +213,7 @@ describe('documents', () => {
     const key = (await EmployeeDocument.findById(passport.id)).file.key;
     const r = await hr.put(`${base()}/${passport.id}`).send({ file: file(PNG, 'new.png'), notes: 'Replaced scan' });
     assert.equal(r.status, 200); assert.equal(r.body.file.mime, 'image/png'); assert.equal(r.body.number, 'XXXX4567'); assert.equal(r.body.notes, 'Replaced scan');
-    assert.ok(!fs.existsSync(path.join(STORE, key)), 'old file deleted');
+    assert.ok(!(await storage.exists(key)), 'old file deleted');
     assert.equal((await hr.put(`${base()}/${passport.id}`).send({ number: 'P7654321' })).body.number, 'XXXX4321');
     assert.ok(await AuditLog.findOne({ action: 'Document Replaced', employeeCode: e.employeeId }));
     assert.ok(await AuditLog.findOne({ action: 'Document Updated', employeeCode: e.employeeId }));
@@ -236,10 +236,10 @@ describe('documents', () => {
   });
   test('delete removes the record and the file; a replaced/deleted document cannot be fetched again', async () => {
     const d = await EmployeeDocument.findById(passport.id);
-    const f = path.join(STORE, d.file.key);
-    assert.ok(fs.existsSync(f));
+    const f = d.file.key;
+    assert.ok(await storage.exists(f));
     assert.equal((await hr.delete(`${base()}/${passport.id}`)).status, 200);
-    assert.ok(!fs.existsSync(f));
+    assert.ok(!(await storage.exists(f)));
     assert.equal((await hr.get(`${base()}/${passport.id}/file`)).status, 404);
     assert.equal((await hr.delete(`${base()}/${passport.id}`)).status, 404);
     assert.ok(await AuditLog.findOne({ action: 'Document Deleted', employeeCode: e.employeeId }));

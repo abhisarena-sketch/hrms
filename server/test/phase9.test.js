@@ -313,6 +313,19 @@ describe('query-level enforcement of organizationId', () => {
   });
 });
 
+describe('cron endpoint', () => {
+  test('needs the CRON_SECRET bearer token and runs the jobs for all organizations', async () => {
+    process.env.CRON_SECRET = 'test-secret-123';
+    try {
+      assert.equal((await request(app).get('/api/cron')).status, 401);
+      assert.equal((await request(app).get('/api/cron').set('Authorization', 'Bearer wrong')).status, 401);
+      const b = ok(await request(app).get('/api/cron').set('Authorization', 'Bearer test-secret-123'));
+      assert.deepEqual(b, { leaveAccrual: 'ok', integrationSync: 'ok', reports: 'ok' });
+    } finally { delete process.env.CRON_SECRET; }
+    assert.equal((await request(app).get('/api/cron').set('Authorization', 'Bearer ')).status, 401, 'refused when no secret is configured');
+  });
+});
+
 describe('indexes', () => {
   const tenantModels = () => Object.values(mongoose.models).filter((m) => m.schema.path('organizationId'));
   test('every tenant model indexes organizationId', () => {

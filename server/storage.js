@@ -1,22 +1,26 @@
-// Private file store for employee documents. Files live outside the web root (and outside client/dist), encrypted,
-// under random keys; only a database record that passed an access check can map a request to a key.
-const fs = require('fs');
-const os = require('os');
-const path = require('path');
+// Private file store for employee documents. Files are encrypted, kept in the database under random keys; only a database record that passed an access check can map a request to a key.
+const mongoose = require('mongoose');
 const crypto = require('crypto');
 const { encryptBuf, decryptBuf } = require('./crypto');
 
-const dir = () => {
-  const d = process.env.UPLOAD_DIR || (process.env.NODE_ENV === 'test' ? path.join(os.tmpdir(), 'hrms_test_files') : path.join(__dirname, '..', 'storage'));
-  fs.mkdirSync(d, { recursive: true });
-  return d;
-};
+// Stored in MongoDB GridFS (serverless hosts such as Vercel have no persistent disk). Files are encrypted before they are written.
+const bucket = () => new mongoose.mongo.GridFSBucket(mongoose.connection.db, { bucketName: 'files' });
 const KEY = /^[0-9a-f]{32}$/;
-const file = (key) => { if (!KEY.test(key || '')) throw new Error('bad storage key'); return path.join(dir(), key); };
+const name = (key) => { if (!KEY.test(key || '')) throw new Error('bad storage key'); return key; };
 
-const put = async (buf) => { const key = crypto.randomBytes(16).toString('hex'); await fs.promises.writeFile(file(key), encryptBuf(buf), { mode: 0o600 }); return key; };
-const get = async (key) => decryptBuf(await fs.promises.readFile(file(key)));
-const del = (key) => (key ? fs.promises.rm(file(key), { force: true }) : Promise.resolve());
+const put = async (buf) => {
+  const key = crypto.randomBytes(16).toString('hex');
+  await new Promise((resolve, reject) => bucket().openUploadStream(key).once('error', reject).once('finish', resolve).end(encryptBuf(buf)));
+  return key;
+};
+const raw = async (key) => { // the encrypted bytes as stored
+  const chunks = [];
+  try { for await (const c of bucket().openDownloadStreamByName(name(key))) chunks.push(c); } catch (e) { if (e.code === 'ENOENT' || /FileNotFound/.test(e.message)) throw Object.assign(new Error('missing'), { code: 'ENOENT' }); throw e; }
+  return Buffer.concat(chunks);
+};
+const get = async (key) => decryptBuf(await raw(key));
+const exists = async (key) => !!(await bucket().find({ filename: name(key) }, { limit: 1 }).next());
+const del = async (key) => { if (!key) return; for await (const f of bucket().find({ filename: name(key) })) await bucket().delete(f._id); };
 
 // Type comes from the file's own bytes, never from the name or the client's claim.
 const sniff = (b) => {
@@ -27,4 +31,4 @@ const sniff = (b) => {
   return null;
 };
 
-module.exports = { put, get, del, sniff, MAX_BYTES: 5 * 1024 * 1024 };
+module.exports = { put, get, raw, exists, del, sniff, MAX_BYTES: 5 * 1024 * 1024 };

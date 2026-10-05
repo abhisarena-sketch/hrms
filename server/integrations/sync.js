@@ -137,21 +137,22 @@ const notifyFailure = (integ, message) => Notification.create({ organizationId: 
 
 // ---------- schedule ----------
 // Every minute: run each enabled integration whose next sync is due. Safe on several instances: a sync takes a lease first.
+const syncDue = async () => {
+  const off = await Organization.find({ status: 'inactive' }).distinct('_id'); // inactive organizations run nothing
+  const due = await AttendanceIntegration.find({ enabled: true, organizationId: { $nin: off }, scheduleMinutes: { $gt: 0 }, $or: [{ nextSyncAt: null }, { nextSyncAt: { $lte: new Date() } }] });
+  for (const integ of due) {
+    try { await runSync(integ, { trigger: 'scheduled' }); } catch (e) { if (e.status !== 409) console.error('scheduled sync failed:', e.message); }
+  }
+};
 const startSchedule = (everyMs = 60000) => {
   let busy = false;
   const tick = async () => {
     if (busy) return;
     busy = true;
-    try {
-      const off = await Organization.find({ status: 'inactive' }).distinct('_id'); // inactive organizations run nothing
-      const due = await AttendanceIntegration.find({ enabled: true, organizationId: { $nin: off }, scheduleMinutes: { $gt: 0 }, $or: [{ nextSyncAt: null }, { nextSyncAt: { $lte: new Date() } }] });
-      for (const integ of due) {
-        try { await runSync(integ, { trigger: 'scheduled' }); } catch (e) { if (e.status !== 409) console.error('scheduled sync failed:', e.message); }
-      }
-    } catch (e) { console.error('integration schedule failed:', e.message); } finally { busy = false; }
+    try { await syncDue(); } catch (e) { console.error('integration schedule failed:', e.message); } finally { busy = false; }
   };
   tick();
   return setInterval(tick, everyMs).unref();
 };
 
-module.exports = { readCreds, packCreds, sealCreds, credFlags, testConnection, runSync, startSchedule, sysAudit, healthOf, safe, SECRET_KEYS };
+module.exports = { readCreds, packCreds, sealCreds, credFlags, testConnection, runSync, syncDue, startSchedule, sysAudit, healthOf, safe, SECRET_KEYS };
