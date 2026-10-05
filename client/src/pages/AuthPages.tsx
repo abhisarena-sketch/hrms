@@ -3,10 +3,12 @@ import { Lock, Mail, Moon, Sun } from 'lucide-react';
 import { api, ApiError } from '../api';
 import { useAuth } from '../context/AuthContext';
 import { useTheme } from '../context/ThemeContext';
+import { useTenant } from '../context/TenantContext';
 import { btnPrimary, card, Field, inputCls } from '../components/ui';
 
 const Shell: React.FC<{ title: string; subtitle: string; children: React.ReactNode }> = ({ title, subtitle, children }) => {
   const { theme, toggleTheme } = useTheme();
+  const tenant = useTenant();
   return (
     <div className="min-h-screen bg-slate-50 dark:bg-slate-950 flex flex-col items-center justify-center p-4">
       <button onClick={toggleTheme} className="absolute top-4 right-4 p-2 rounded-lg text-slate-500 hover:bg-slate-200 dark:hover:bg-slate-800 cursor-pointer" aria-label="Toggle theme">
@@ -14,8 +16,8 @@ const Shell: React.FC<{ title: string; subtitle: string; children: React.ReactNo
       </button>
       <div className="w-full max-w-sm">
         <div className="text-center mb-6">
-          <div className="inline-flex w-12 h-12 rounded-xl bg-indigo-600 text-white font-bold text-lg items-center justify-center mb-3">R</div>
-          <h1 className="text-xl font-semibold text-slate-900 dark:text-white">Roy Legal Consultants</h1>
+          <div className="inline-flex w-12 h-12 rounded-xl bg-indigo-600 text-white font-bold text-lg items-center justify-center mb-3">{tenant?.code?.[0] || 'R'}</div>
+          <h1 className="text-xl font-semibold text-slate-900 dark:text-white">{tenant?.name || 'Roy Legal Consultants'}</h1>
           <p className="text-sm text-slate-500 dark:text-slate-400">Human Resource Management System</p>
         </div>
         <div className={`${card} p-6 shadow-sm`}>

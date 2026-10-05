@@ -18,7 +18,7 @@ export async function api<T = any>(path: string, method = 'GET', body?: unknown)
   }
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {
-    if (res.status === 401 && !path.startsWith('/auth/')) window.dispatchEvent(new Event('session-expired'));
+    if (res.status === 401 && !path.startsWith('/auth/') && !path.startsWith('/platform/auth/') && path !== '/tenant') window.dispatchEvent(new Event('session-expired'));
     throw new ApiError(res.status, data.error || 'Something went wrong', data.fields);
   }
   return data as T;
@@ -50,9 +50,25 @@ export const STATUS_LABEL: Record<string, string> = { active: 'Active', probatio
 
 export interface Me {
   user: { id: string; name: string; email: string; role: string; effectiveRole: string; mode: 'admin' | 'employee'; isPrimary: boolean; lastLoginAt?: string; employeeId?: string; employeeCode?: string; avatar?: string };
-  org: { name: string; code: string; country: string; currency: string; timezone: string; logo?: string };
+  org: { name: string; code: string; subdomain?: string; country: string; currency: string; timezone: string; logo?: string };
   permissions: string[];
 }
 
 export const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 export const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+
+// Saves a file the server builds on request (report exports). Errors come back as JSON, so they are shown rather than saved.
+export async function download(path: string, fallbackName: string) {
+  let res: Response;
+  try { res = await fetch('/api' + path, { credentials: 'same-origin' }); } catch { throw new ApiError(0, 'Cannot reach the server. Check your connection and try again.'); }
+  if (!res.ok) {
+    if (res.status === 401) window.dispatchEvent(new Event('session-expired'));
+    const data = await res.json().catch(() => ({}));
+    throw new ApiError(res.status, data.error || 'Something went wrong', data.fields);
+  }
+  const name = /filename="([^"]+)"/.exec(res.headers.get('content-disposition') || '')?.[1] || fallbackName;
+  const url = URL.createObjectURL(await res.blob());
+  const a = document.createElement('a');
+  a.href = url; a.download = name; document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}

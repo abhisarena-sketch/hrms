@@ -1,6 +1,6 @@
 const bcrypt = require('bcryptjs');
 const connect = require('../db');
-const { Organization, Counter, User, Master, Employee, EmployeeDocument, PreviousEmployment, Notification, HolidayCalendar, AttendanceCode, AttendanceConfig, LeaveType, ApprovalWorkflow, Attendance, AttendancePunch, Regularization, LeaveRecord, AttendanceRecord, LeavePolicy, LeaveRequest, LeaveBalance, LeaveTransaction, Shift, ShiftRotation, ShiftAssignment, ShiftChange, AttendanceLock, AttendanceChange } = require('./models');
+const { PlatformAdmin, PlatformSession, PlatformAuditLog, Session, Organization, Counter, User, Master, Employee, EmployeeDocument, PreviousEmployment, Notification, HolidayCalendar, AttendanceCode, AttendanceConfig, LeaveType, ApprovalWorkflow, Attendance, AttendancePunch, Regularization, LeaveRecord, AttendanceRecord, LeavePolicy, LeaveRequest, LeaveBalance, LeaveTransaction, Shift, ShiftRotation, ShiftAssignment, ShiftChange, AttendanceLock, AttendanceChange } = require('./models');
 const { seedDefaults } = require('./defaults');
 const { blindIndex, encrypt } = require('./crypto');
 
@@ -61,10 +61,10 @@ const aadhaar = (i) => String(2 + (i % 7)) + String(100000000 + i * 7919123).sli
 const pan = (i) => `ABCPD${String(1000 + i * 37).slice(0, 4)}${'FGHJKLMNPQRS'[i % 12]}`;
 
 async function seed({ reset = false, accrue = false } = {}) {
-  if (reset) await Promise.all([Organization, Counter, User, Master, Employee, PreviousEmployment, Notification, HolidayCalendar, AttendanceCode, AttendanceConfig, LeaveType, ApprovalWorkflow, EmployeeDocument, Attendance, AttendancePunch, Regularization, LeaveRecord, AttendanceRecord, Shift, ShiftRotation, ShiftAssignment, ShiftChange, AttendanceLock, AttendanceChange, LeavePolicy, LeaveRequest, LeaveBalance, LeaveTransaction].map((m) => m.deleteMany({})));
+  if (reset) await Promise.all([PlatformAdmin, PlatformSession, PlatformAuditLog, Session, Organization, Counter, User, Master, Employee, PreviousEmployment, Notification, HolidayCalendar, AttendanceCode, AttendanceConfig, LeaveType, ApprovalWorkflow, EmployeeDocument, Attendance, AttendancePunch, Regularization, LeaveRecord, AttendanceRecord, Shift, ShiftRotation, ShiftAssignment, ShiftChange, AttendanceLock, AttendanceChange, LeavePolicy, LeaveRequest, LeaveBalance, LeaveTransaction].map((m) => m.deleteMany({})));
   if (await Organization.findOne()) return { skipped: true };
 
-  const org = await Organization.create({ name: 'Roy Legal Consultants', code: 'RLC', country: 'India', currency: 'INR', timezone: 'Asia/Kolkata' });
+  const org = await Organization.create({ name: 'Roy Legal Consultants', code: 'RLC', subdomain: 'rlc', legalName: 'Roy Legal Consultants', primaryContact: 'Rajesh Iyer', primaryEmail: 'admin@demohrms.com', status: 'active', country: 'India', currency: 'INR', timezone: 'Asia/Kolkata' });
   const mk = async (kind, names, extra = () => ({})) => Object.fromEntries((await Master.insertMany(names.map((name) => ({ organizationId: org._id, kind, name, ...extra(name) })))).map((m) => [m.name, m._id]));
   const [dept, loc, bu, typ] = [await mk('department', DEPARTMENTS, (n) => ({ code: slug(n) })), await mk('location', LOCATIONS, (n) => ({ code: LOCDATA[n][0], city: LOCDATA[n][1], state: LOCDATA[n][2], pincode: LOCDATA[n][3], country: 'India', address: `${LOCDATA[n][1]} office` })),
     await mk('businessUnit', BUSINESS_UNITS, (n) => ({ code: slug(n) })), await mk('employeeType', TYPES, (n) => ({ description: `${n} employment` }))];
@@ -115,6 +115,7 @@ async function seed({ reset = false, accrue = false } = {}) {
   await Counter.create({ _id: `employee:${org._id}`, seq: emps.length });
 
   const passwordHash = await bcrypt.hash(process.env.SEED_PASSWORD || 'Demo@12345', 10);
+  await PlatformAdmin.create({ email: 'platform@workfonic.com', name: 'Platform Admin', passwordHash }); // demo only; real platform admins come from `npm run platform:admin`
   const roles = ['super_admin', 'hr_admin', 'manager', 'employee'];
   await User.insertMany(roles.map((role, i) => ({
     organizationId: org._id, email: PEOPLE[i][11], name: `${PEOPLE[i][0]} ${PEOPLE[i][1]}`, role, passwordHash, employeeId: emps[i]._id, isPrimary: role === 'super_admin',

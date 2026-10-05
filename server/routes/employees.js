@@ -287,7 +287,7 @@ router.get('/:id', async (req, res) => {
 });
 
 // ---------- change tracking ----------
-const TRACKED = { departmentId: 'Department Changed', designationId: 'Designation Changed', reportingManagerId: 'Manager Changed', employmentStatus: 'Employee Status Changed' };
+const TRACKED = { departmentId: 'Department Changed', designationId: 'Designation Changed', reportingManagerId: 'Manager Changed', employmentStatus: 'Employee Status Changed', locationId: 'Location Changed', businessUnitId: 'Business Unit Changed', employeeTypeId: 'Employee Type Changed', jobLevelId: 'Job Level Changed' };
 // Audits each tracked change as "From -> To" using master-data labels (department names, employee IDs, status words) -- never personal values.
 const auditChanges = async (req, e, prev) => {
   const names = await lookups(req.org);
@@ -334,7 +334,7 @@ router.post('/:id/status', allow(...ADMIN), async (req, res) => {
   const status = req.body.status;
   if (!STATUSES.includes(status)) throw bad({ status: 'Invalid' });
   guardSelfLeaving(req, e, status);
-  const prev = { employmentStatus: e.employmentStatus };
+  const prev = Object.fromEntries(Object.keys(TRACKED).map((k) => [k, e[k]]));
   if (status !== e.employmentStatus) {
     e.employmentStatus = status;
     await e.save();
@@ -345,7 +345,7 @@ router.post('/:id/status', allow(...ADMIN), async (req, res) => {
 });
 
 // ---------- timeline ----------
-const TIMELINE = { 'Employee Created': 'Employee Created', 'Employee Updated': 'Profile Updated', 'Department Changed': 'Department Changed', 'Designation Changed': 'Designation Changed', 'Manager Changed': 'Manager Changed', 'Employee Status Changed': 'Status Changed',
+const TIMELINE = { 'Employee Created': 'Employee Created', 'Employee Updated': 'Profile Updated', 'Department Changed': 'Department Changed', 'Designation Changed': 'Designation Changed', 'Manager Changed': 'Manager Changed', 'Employee Status Changed': 'Status Changed', 'Location Changed': 'Location Changed', 'Business Unit Changed': 'Business Unit Changed', 'Employee Type Changed': 'Employee Type Changed', 'Job Level Changed': 'Job Level Changed',
   'Document Added': 'Document Added', 'Document Updated': 'Document Updated', 'Document Replaced': 'Document Replaced', 'Document Deleted': 'Document Deleted',
   'Previous Employment Added': 'Previous Employment Added', 'Previous Employment Updated': 'Previous Employment Updated', 'Previous Employment Deleted': 'Previous Employment Deleted' };
 router.get('/:id/timeline', async (req, res) => {

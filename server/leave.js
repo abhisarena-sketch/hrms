@@ -156,7 +156,7 @@ const runCarryForward = async (orgId, { fromYear, employeeId, user }) => {
 const startSchedule = (everyMs = 24 * 36e5) => {
   const tick = async () => {
     try {
-      for (const org of await Organization.find().select('_id timezone').lean()) await runAccrual(org._id, { asOf: A.ymdIn(new Date(), org.timezone || 'Asia/Kolkata'), quietIfEmpty: true });
+      for (const org of await Organization.find({ status: { $ne: 'inactive' } }).select('_id timezone').lean()) await runAccrual(org._id, { asOf: A.ymdIn(new Date(), org.timezone || 'Asia/Kolkata'), quietIfEmpty: true });
     } catch (e) { console.error('scheduled leave accrual failed:', e.message); }
   };
   tick();

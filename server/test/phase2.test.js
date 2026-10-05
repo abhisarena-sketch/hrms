@@ -11,8 +11,9 @@ const app = require('../app');
 const { Employee, User, AuditLog, Organization, Master, HolidayCalendar, LeaveType, ApprovalWorkflow } = require('../models');
 
 const PW = process.env.SEED_PASSWORD || 'Demo@12345';
-const as = async (email) => {
+const as = async (email, host) => {
   const a = request.agent(app);
+  if (host) a.set('Host', host);
   assert.equal((await a.post('/api/auth/login').send({ email, password: PW })).status, 200, `login ${email}`);
   return a;
 };
@@ -125,7 +126,7 @@ describe('permissions', () => {
   });
   test('/auth/me reports effective permissions per role', async () => {
     const perms = async (e) => (await (await as(e)).get('/api/auth/me')).body.permissions;
-    assert.equal((await perms('admin@demohrms.com')).length, 19); // Phase 6 added leavePolicy and leaveManage; Phase 7 added attendanceIntegration
+    assert.equal((await perms('admin@demohrms.com')).length, 21); // Phase 6 added leavePolicy and leaveManage; Phase 7 added attendanceIntegration; Phase 8 added reportSchedule and musterLock
     assert.ok((await perms('hr@demohrms.com')).includes('holidayCalendar'));
     assert.deepEqual(await perms('manager@demohrms.com'), []);
     assert.deepEqual(await perms('employee@demohrms.com'), []);
@@ -365,7 +366,7 @@ describe('organization settings', () => {
 describe('organization data isolation', () => {
   let other, mine, theirs;
   before(async () => {
-    const org = await Organization.create({ name: 'Other Firm', code: 'OTH' });
+    const org = await Organization.create({ name: 'Other Firm', code: 'OTH', subdomain: 'other' });
     await User.create({ organizationId: org._id, email: 'hr@other.test', name: 'Other HR', role: 'hr_admin', passwordHash: await bcrypt.hash(PW, 4) });
     await Master.create({ organizationId: org._id, kind: 'department', name: 'Legal', code: 'LEGAL' }); // same name as org 1 is fine
     theirs = {
@@ -373,7 +374,7 @@ describe('organization data isolation', () => {
       wf: await ApprovalWorkflow.create({ organizationId: org._id, name: 'Leave', requestType: 'leave', levels: [{ sequence: 1, approverType: 'hr_manager' }] }),
       emp: await Employee.create({ organizationId: org._id, employeeId: 'OTH0001', firstName: 'Out', lastName: 'Sider', officialEmail: 'out@other.test', dateOfJoining: new Date() }),
     };
-    other = await as('hr@other.test');
+    other = await as('hr@other.test', 'other.hrms.workfonic.com');
     mine = await as('hr@demohrms.com');
   });
   test("lists only show the caller's own organization", async () => {

@@ -1,7 +1,8 @@
 const path = require('path');
 const fs = require('fs');
 const express = require('express');
-const { HttpError } = require('./lib');
+const { HttpError, platformAudit } = require('./lib');
+const { resolveTenant, tenantOnly, platformOnly } = require('./tenant');
 const { limiters } = require('./ratelimit');
 
 const app = express();
@@ -17,6 +18,21 @@ app.use('/api', (_req, res, next) => {
   res.set({ 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' });
   next();
 });
+// Every API request first resolves its tenant from the hostname (admin.* = platform, <sub>.* = that organization); unknown or inactive tenants stop here.
+app.use('/api', resolveTenant);
+// Public: lets the SPA pick the right login screen. Only the organization's display name is exposed.
+app.get('/api/tenant', (req, res) => res.json(req.tenant.kind === 'tenant' ? { kind: 'tenant', name: req.tenant.org.name, code: req.tenant.org.code, logo: req.tenant.org.logo } : { kind: 'platform' }));
+// Platform admin API: admin host only. On a client host it is refused and recorded, never served.
+app.use('/api/platform', async (req, _res, next) => {
+  if (req.tenant.kind === 'platform') return next();
+  await platformAudit('Unauthorized Platform Access Attempt', { actor: 'anonymous', detail: 'platform API requested on a client host', targetOrgId: req.tenant.org._id });
+  next(new HttpError(403, 'You do not have permission to do this'));
+});
+app.use('/api/platform/auth/login', limiters.login);
+app.use('/api/platform/auth/reset', limiters.reset);
+app.use('/api/platform', platformOnly, require('./routes/platform'));
+// Everything below is a client HRMS route and only exists on a client host.
+app.use('/api', tenantOnly);
 app.use('/api/auth/login', limiters.login);
 app.use('/api/auth/forgot', limiters.forgot);
 app.use('/api/auth/reset', limiters.reset);
@@ -31,6 +47,7 @@ app.use('/api', require('./routes/attendance'));
 app.use('/api', require('./routes/regularization'));
 app.use('/api', require('./routes/leave'));
 app.use('/api', require('./routes/integrations'));
+app.use('/api', require('./routes/reports'));
 app.use('/api', require('./routes/admin'));
 app.use('/api', (_req, _res, next) => next(new HttpError(404, 'Not found')));
 

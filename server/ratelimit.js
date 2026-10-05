@@ -34,6 +34,7 @@ const limiters = {
   forgot: rateLimit({ name: 'forgot', windowMs: 60 * MIN, max: 5 }),           // per IP
   reset: rateLimit({ name: 'reset', windowMs: 60 * MIN, max: 10 }),            // per IP: stops reset-token guessing
   reveal: rateLimit({ name: 'reveal', windowMs: 10 * MIN, max: 30, key: (req) => String(req.user?._id || req.ip) }), // per user
+  reportExport: rateLimit({ name: 'reportExport', windowMs: MIN, max: 12, key: (req) => String(req.user?._id || req.ip) }), // per user: exports are heavy
   write: rateLimit({ name: 'write', windowMs: MIN, max: 60, key: (req) => String(req.user?._id || req.ip) }),         // per user, mutating calls
 };
 

@@ -1,5 +1,6 @@
 const mongoose = require('mongoose');
-const { Session, User, AuditLog } = require('./models');
+const { Session, User, AuditLog, PlatformAuditLog } = require('./models');
+const scope = require('./tenantScope');
 const { hash } = require('./crypto');
 
 class HttpError extends Error {
@@ -16,15 +17,30 @@ const readCookie = (req, name) => {
   return m ? decodeURIComponent(m.slice(name.length + 1)) : null;
 };
 
-// Loads the session + user; effective role is "employee" while a Super Admin is in Employee Mode.
-// The real role never changes; only what the server lets them do does.
+// Platform-level audit trail (cross-tenant attempts, unauthorized platform access, platform admin actions). Never throws into a request;
+// callers pass short fixed strings, never passwords or tokens.
+const platformAudit = (action, { admin, actor, detail, targetOrgId, sourceOrgId } = {}) =>
+  scope.system(() => PlatformAuditLog.create({ adminId: admin?._id, actor: admin?.name || actor, action, detail, targetOrgId, sourceOrgId })).catch(() => {});
+
+// Loads the session + user for the organization resolved from the hostname (req.tenant, set by resolveTenant).
+// The session, the user and the hostname must all name the same organization; anything else is refused and recorded.
+// Effective role is "employee" while a Super Admin is in Employee Mode. The real role never changes; only what the server lets them do does.
 const auth = async (req, _res, next) => {
+  if (req.tenant?.kind !== 'tenant') throw new HttpError(403, 'Missing organization context');
+  const hostOrg = String(req.tenant.org._id);
   const sid = readCookie(req, COOKIE);
-  const session = sid && (await Session.findOne({ tokenHash: hash(sid) }));
-  const user = session && (await User.findById(session.userId));
+  // looked up across organizations on purpose, so a cookie from another tenant is refused (403) and logged rather than just "not found"
+  const [session, user] = sid ? await scope.system(async () => {
+    const s = await Session.findOne({ tokenHash: hash(sid) });
+    return [s, s && (await User.findById(s.userId))];
+  }) : [];
   if (!user || user.status !== 'active') {
-    if (session) await session.deleteOne();
+    if (session) await scope.system(() => session.deleteOne());
     throw new HttpError(401, 'Please sign in');
+  }
+  if (String(user.organizationId) !== hostOrg || String(session.organizationId) !== hostOrg) {
+    await platformAudit('Cross-Tenant Access Attempt', { actor: user.email, detail: 'session used on a different organization host', targetOrgId: req.tenant.org._id, sourceOrgId: user.organizationId });
+    throw new HttpError(403, 'You do not have access to this organization');
   }
   req.user = user; req.session = session; req.org = user.organizationId;
   req.realRole = user.role;
@@ -44,6 +60,8 @@ const PERMISSIONS = Object.fromEntries(['orgStructure', 'departments', 'designat
 for (const p of ['shiftManagement', 'attendanceManage', 'attendanceLock']) PERMISSIONS[p] = HR; // Phase 5: shifts, manual attendance operations, attendance lock
 for (const p of ['leavePolicy', 'leaveManage']) PERMISSIONS[p] = HR; // Phase 6: policies; balances, accrual, carry forward, adjustments, encashment
 PERMISSIONS.attendanceIntegration = HR; // Phase 7: integrations, employee mapping, unmapped records, sync logs, manual import
+PERMISSIONS.reportSchedule = HR; // Phase 8: scheduled reports
+PERMISSIONS.musterLock = HR; // Phase 8: lock / unlock a month's Muster Roll
 PERMISSIONS.employeeExport = HR;
 PERMISSIONS.sensitiveExport = ['super_admin']; // Aadhaar/PAN in exports: a separate, narrower permission
 const can = (perm) => (req, _res, next) => {
@@ -69,4 +87,4 @@ const paging = (q, max = 100) => {
   return { limit, page, skip: (page - 1) * limit };
 };
 
-module.exports = { HttpError, bad, COOKIE, SESSION_MS, cookieOpts, readCookie, auth, allow, can, permissionsFor, PERMISSIONS, audit, isId, esc, paging };
+module.exports = { platformAudit, HttpError, bad, COOKIE, SESSION_MS, cookieOpts, readCookie, auth, allow, can, permissionsFor, PERMISSIONS, audit, isId, esc, paging };

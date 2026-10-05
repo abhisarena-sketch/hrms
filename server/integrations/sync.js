@@ -1,7 +1,7 @@
 // Phase 7: running an integration. fetch (transport) -> read each record through the adapter -> importer -> log + health.
 // A sync never touches attendance except through importer.js, keeps going past bad records, and records why it failed without ever
 // including a credential. The incremental position (`cursor`) only moves forward after a sync that got as far as importing.
-const { AttendanceIntegration, IntegrationSync, AuditLog, Notification } = require('../models');
+const { Organization, AttendanceIntegration, IntegrationSync, AuditLog, Notification } = require('../models');
 const { encrypt, decrypt } = require('../crypto');
 const A = require('../attendance');
 const N = require('./normalize');
@@ -143,7 +143,8 @@ const startSchedule = (everyMs = 60000) => {
     if (busy) return;
     busy = true;
     try {
-      const due = await AttendanceIntegration.find({ enabled: true, scheduleMinutes: { $gt: 0 }, $or: [{ nextSyncAt: null }, { nextSyncAt: { $lte: new Date() } }] });
+      const off = await Organization.find({ status: 'inactive' }).distinct('_id'); // inactive organizations run nothing
+      const due = await AttendanceIntegration.find({ enabled: true, organizationId: { $nin: off }, scheduleMinutes: { $gt: 0 }, $or: [{ nextSyncAt: null }, { nextSyncAt: { $lte: new Date() } }] });
       for (const integ of due) {
         try { await runSync(integ, { trigger: 'scheduled' }); } catch (e) { if (e.status !== 409) console.error('scheduled sync failed:', e.message); }
       }

@@ -1,4 +1,6 @@
 const mongoose = require('mongoose');
+const { tenantScope } = require('./tenantScope');
+mongoose.plugin(tenantScope); // every model with an organizationId path is tenant-scoped (see tenantScope.js); must precede model definitions
 const { Schema } = mongoose;
 const ObjectId = Schema.Types.ObjectId;
 const org = { type: ObjectId, ref: 'Organization', required: true, index: true };
@@ -6,20 +8,23 @@ const org = { type: ObjectId, ref: 'Organization', required: true, index: true }
 const Organization = mongoose.model('Organization', new Schema({
   name: { type: String, required: true },
   code: { type: String, required: true, unique: true },
+  subdomain: { type: String, lowercase: true, trim: true, match: /^[a-z0-9](?:[a-z0-9-]{0,28}[a-z0-9])?$/ }, // {subdomain}.hrms.workfonic.com; unique via the partial index below (older orgs get one from the tenancy migration)
+  legalName: String, primaryContact: String, primaryEmail: { type: String, lowercase: true, trim: true }, phone: String,
+  status: { type: String, enum: ['active', 'inactive'], default: 'active' },
   country: { type: String, default: 'India' }, currency: { type: String, default: 'INR' }, timezone: { type: String, default: 'Asia/Kolkata' }, logo: String,
   financialYearStartMonth: { type: Number, default: 4 }, // 1-12; 4 = April-March
   dateFormat: { type: String, default: 'DD/MM/YYYY' }, timeFormat: { type: String, default: '12h' },
   weekStartDay: { type: Number, default: 1 }, // 0 = Sunday
   defaultWorkingDays: { type: [Number], default: [1, 2, 3, 4, 5] },
   defaultHolidayCalendarId: { type: ObjectId, ref: 'HolidayCalendar' },
-}, { timestamps: true }));
+}, { timestamps: true }).index({ subdomain: 1 }, { unique: true, partialFilterExpression: { subdomain: { $type: 'string' } } }));
 
 // Atomic per-org sequence (employee IDs)
 const Counter = mongoose.model('Counter', new Schema({ _id: String, seq: { type: Number, default: 0 } }));
 
 const User = mongoose.model('User', new Schema({
   organizationId: org,
-  email: { type: String, required: true, unique: true, lowercase: true, trim: true },
+  email: { type: String, required: true, lowercase: true, trim: true }, // unique per organization (index below), not globally
   name: { type: String, required: true },
   passwordHash: { type: String, required: true },
   role: { type: String, enum: ['super_admin', 'hr_admin', 'manager', 'employee'], required: true },
@@ -31,13 +36,35 @@ const User = mongoose.model('User', new Schema({
   lockUntil: Date,
   resetTokenHash: String,
   resetExpires: Date,
-}, { timestamps: true }));
+}, { timestamps: true }).index({ organizationId: 1, email: 1 }, { unique: true }));
 
 const Session = mongoose.model('Session', new Schema({
+  organizationId: { type: ObjectId, ref: 'Organization', index: true }, // a session only works on its own organization's host
   tokenHash: { type: String, unique: true },
   userId: { type: ObjectId, ref: 'User', index: true },
   mode: { type: String, enum: ['admin', 'employee'], default: 'admin' },
   expiresAt: { type: Date, expires: 0 },
+}));
+
+// Platform identities live apart from tenant Users: no organizationId, own sessions, own audit trail.
+const PlatformAdmin = mongoose.model('PlatformAdmin', new Schema({
+  email: { type: String, required: true, unique: true, lowercase: true, trim: true },
+  name: { type: String, required: true },
+  passwordHash: { type: String, required: true },
+  status: { type: String, enum: ['active', 'inactive'], default: 'active' },
+  lastLoginAt: Date, failedAttempts: { type: Number, default: 0 }, lockUntil: Date, resetTokenHash: String, resetExpires: Date,
+}, { timestamps: true }));
+const PlatformSession = mongoose.model('PlatformSession', new Schema({
+  tokenHash: { type: String, unique: true },
+  adminId: { type: ObjectId, ref: 'PlatformAdmin', index: true },
+  expiresAt: { type: Date, expires: 0 },
+}));
+// targetOrgId / sourceOrgId are deliberately not called organizationId: platform entries span organizations.
+const PlatformAuditLog = mongoose.model('PlatformAuditLog', new Schema({
+  adminId: { type: ObjectId, ref: 'PlatformAdmin' }, actor: String, // actor: admin name, or the attempted email for failed attempts; never a password or token
+  action: { type: String, required: true, index: true }, detail: String,
+  targetOrgId: { type: ObjectId, index: true }, sourceOrgId: ObjectId,
+  at: { type: Date, default: Date.now, index: true },
 }));
 
 // One collection for the small org-structure lists. Kind-specific rules live in routes/config.js.
@@ -189,6 +216,8 @@ const Employee = mongoose.model('Employee', (() => {
   }, { timestamps: true });
   s.index({ organizationId: 1, employeeId: 1 }, { unique: true });
   s.index({ organizationId: 1, officialEmail: 1 }, { unique: true });
+  // Phase 8: reports filter on these
+  for (const f of ['departmentId', 'designationId', 'locationId', 'businessUnitId', 'employeeTypeId', 'reportingManagerId', 'employmentStatus']) s.index({ organizationId: 1, [f]: 1 });
   for (const f of ['aadhaarIdx', 'panIdx']) s.index({ organizationId: 1, [f]: 1 }, { unique: true, partialFilterExpression: { [f]: { $type: 'string' } } });
   s.pre('validate', function () {
     this.searchText = [this.employeeId, this.firstName, this.middleName, this.lastName, this.preferredName, this.officialEmail].filter(Boolean).join(' ').toLowerCase();
@@ -307,6 +336,7 @@ const Regularization = mongoose.model('Regularization', (() => {
   }, { timestamps: true });
   s.index({ organizationId: 1, employee: 1, date: 1 });
   s.index({ organizationId: 1, status: 1 });
+  s.index({ organizationId: 1, date: 1 }); // Phase 8 reports
   return s;
 })());
 
@@ -456,6 +486,7 @@ const LeaveRequest = mongoose.model('LeaveRequest', (() => {
     cancelledAt: Date, cancelledBy: ObjectId, cancelledByName: String, cancelReason: String,
   }, { timestamps: true });
   s.index({ organizationId: 1, requestNo: 1 }, { unique: true });
+  s.index({ organizationId: 1, fromDate: 1, toDate: 1 }); // Phase 8 reports
   s.index({ organizationId: 1, employee: 1, fromDate: 1 });
   s.index({ organizationId: 1, status: 1 });
   return s;
@@ -473,6 +504,7 @@ const LeaveBalance = mongoose.model('LeaveBalance', (() => {
     encashed: { type: Number, default: 0 }, expired: { type: Number, default: 0 }, carriedOut: { type: Number, default: 0 },
   }, { timestamps: true });
   s.index({ organizationId: 1, employee: 1, leaveType: 1, year: 1 }, { unique: true });
+  s.index({ organizationId: 1, year: 1, leaveType: 1 }); // Phase 8 reports
   return s;
 })());
 
@@ -580,4 +612,42 @@ const ExternalPunch = mongoose.model('ExternalPunch', (() => {
   return s;
 })());
 
-module.exports = { AttendanceIntegration, IntegrationSync, EmployeeMapping, ExternalPunch, INTEGRATION_TYPES, INTEGRATION_HEALTH, LeavePolicy, LeaveRequest, LeaveBalance, LeaveTransaction, LEAVE_STATUSES, TXN_TYPES, SHIFT_TYPES, Shift, ShiftRotation, ShiftAssignment, ShiftChange, AttendanceLock, AttendanceChange, SOURCES, ATT_STATUSES, REG_TYPES, Attendance, AttendancePunch, Regularization, Organization, Counter, User, Session, Master, KINDS, HolidayCalendar, AttendanceCode, AttendanceConfig, LeaveType, ApprovalWorkflow, LeaveRecord, AttendanceRecord, Employee, EmployeeDocument, FORMER, PreviousEmployment, AuditLog, Notification };
+// ---------- Phase 8: reports ----------
+const REPORT_FORMATS = ['xlsx', 'csv', 'pdf'];
+const REPORT_FREQUENCIES = ['daily', 'weekly', 'monthly'];
+// A recurring report. The date range is relative ("period") so every run covers the right days; it runs with the creator's own access.
+const ReportSchedule = mongoose.model('ReportSchedule', (() => {
+  const s = new Schema({
+    organizationId: org,
+    name: { type: String, required: true, trim: true },
+    reportId: { type: String, required: true },
+    filters: { type: Schema.Types.Mixed, default: {} }, // validated at save; never holds a date range (see period)
+    period: { type: String, required: true },
+    format: { type: String, enum: REPORT_FORMATS, required: true },
+    frequency: { type: String, enum: REPORT_FREQUENCIES, required: true },
+    dayOfWeek: Number, dayOfMonth: Number, time: { type: String, default: '07:00' }, // org-local
+    recipients: [String],
+    active: { type: Boolean, default: true },
+    createdBy: { type: ObjectId, ref: 'User' }, createdByName: String,
+    nextRunAt: { type: Date, index: true }, lastRunAt: Date, lastStatus: String,
+  }, { timestamps: true });
+  s.index({ organizationId: 1, name: 1 }, { unique: true });
+  return s;
+})());
+
+const ReportRun = mongoose.model('ReportRun', (() => {
+  const s = new Schema({
+    organizationId: org,
+    schedule: { type: ObjectId, ref: 'ReportSchedule', required: true, index: true },
+    name: String, reportId: String, format: String,
+    from: String, to: String, // the period the file covers
+    status: { type: String, enum: ['delivered', 'generated', 'failed'], required: true },
+    rows: Number, recipients: Number, error: String,
+    file: { _id: false, key: String, name: String, mime: String, size: Number },
+    at: { type: Date, default: Date.now },
+  });
+  s.index({ schedule: 1, at: -1 });
+  return s;
+})());
+
+module.exports = { PlatformAdmin, PlatformSession, PlatformAuditLog, ReportSchedule, ReportRun, REPORT_FORMATS, REPORT_FREQUENCIES, AttendanceIntegration, IntegrationSync, EmployeeMapping, ExternalPunch, INTEGRATION_TYPES, INTEGRATION_HEALTH, LeavePolicy, LeaveRequest, LeaveBalance, LeaveTransaction, LEAVE_STATUSES, TXN_TYPES, SHIFT_TYPES, Shift, ShiftRotation, ShiftAssignment, ShiftChange, AttendanceLock, AttendanceChange, SOURCES, ATT_STATUSES, REG_TYPES, Attendance, AttendancePunch, Regularization, Organization, Counter, User, Session, Master, KINDS, HolidayCalendar, AttendanceCode, AttendanceConfig, LeaveType, ApprovalWorkflow, LeaveRecord, AttendanceRecord, Employee, EmployeeDocument, FORMER, PreviousEmployment, AuditLog, Notification };

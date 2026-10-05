@@ -2,7 +2,8 @@ const router = require('express').Router();
 const bcrypt = require('bcryptjs');
 const { User, Session, Organization, Employee } = require('../models');
 const { token, hash } = require('../crypto');
-const { HttpError, bad, COOKIE, SESSION_MS, cookieOpts, readCookie, auth, permissionsFor, audit } = require('../lib');
+const { HttpError, bad, COOKIE, SESSION_MS, cookieOpts, readCookie, auth, permissionsFor, audit, platformAudit } = require('../lib');
+const scope = require('../tenantScope');
 
 const MAX_FAILS = 5, LOCK_MS = 15 * 60 * 1000;
 const DUMMY = bcrypt.hashSync('not-a-real-password', 10); // keeps timing similar for unknown emails
@@ -13,7 +14,7 @@ const me = async (req) => {
   return {
     user: { id: req.user.id, name: req.user.name, email: req.user.email, role: req.realRole, effectiveRole: req.role, mode: req.session.mode,
       isPrimary: req.user.isPrimary, lastLoginAt: req.user.lastLoginAt, employeeId: emp?._id, employeeCode: emp?.employeeId, avatar: emp?.profilePicture },
-    org: { name: org.name, code: org.code, country: org.country, currency: org.currency, timezone: org.timezone, logo: org.logo },
+    org: { name: org.name, code: org.code, subdomain: org.subdomain, country: org.country, currency: org.currency, timezone: org.timezone, logo: org.logo },
     permissions: permissionsFor(req.role),
   };
 };
@@ -21,8 +22,9 @@ const me = async (req) => {
 router.post('/login', async (req, res) => {
   const email = String(req.body.email || '').toLowerCase().trim();
   const password = String(req.body.password || '');
-  const user = await User.findOne({ email });
-  const orgId = user?.organizationId || (await Organization.findOne())?._id;
+  const orgId = req.org; // resolved from the hostname; the login form cannot choose an organization
+  // only users of THIS organization are candidates (the plugin enforces it too)
+  const user = await User.findOne({ organizationId: orgId, email });
   // the attempted email is logged, never the password
   const logFail = (why) => audit({ org: orgId }, 'Failed Login', { user: { _id: user?._id, name: email, organizationId: orgId }, detail: why });
   const fail = async (why) => {
@@ -36,6 +38,14 @@ router.post('/login', async (req, res) => {
   };
   if (user?.lockUntil > new Date()) { await logFail('account locked'); throw new HttpError(423, 'Too many failed attempts. Try again later.'); }
   const ok = await bcrypt.compare(password, user?.passwordHash || DUMMY);
+  if (!user && ok === false) {
+    // valid credentials belonging to a different organization: deny, say nothing about which one, record it for the platform admins
+    const other = await scope.system(() => User.findOne({ email, organizationId: { $ne: orgId } }));
+    if (other && (await bcrypt.compare(password, other.passwordHash))) {
+      await platformAudit('Cross-Tenant Access Attempt', { actor: email, detail: 'login with a different organization account', targetOrgId: orgId, sourceOrgId: other.organizationId });
+      throw new HttpError(403, 'You do not have access to this organization');
+    }
+  }
   if (!user || !ok) return fail(user ? 'wrong password' : 'unknown email');
   if (user.status !== 'active') return fail('inactive account');
 
@@ -44,10 +54,11 @@ router.post('/login', async (req, res) => {
   user.lastLoginAt = new Date();
   await user.save();
   const sid = token();
-  await Session.create({ tokenHash: hash(sid), userId: user._id, mode: 'admin', expiresAt: new Date(Date.now() + SESSION_MS) });
+  await Session.create({ organizationId: orgId, tokenHash: hash(sid), userId: user._id, mode: 'admin', expiresAt: new Date(Date.now() + SESSION_MS) });
   res.cookie(COOKIE, sid, cookieOpts());
   req.user = user; req.org = user.organizationId; req.realRole = req.role = user.role; req.session = { mode: 'admin' };
   await audit(req, 'Login');
+  if (user.role === 'super_admin') await platformAudit('Client Admin Login', { actor: user.name, targetOrgId: orgId });
   const out = await me(req);
   out.user.lastLoginAt = prev;
   res.json(out);
@@ -78,7 +89,7 @@ router.put('/mode', auth, async (req, res) => {
 
 // No SMTP is configured yet, so outside production the reset token is returned/printed for local use.
 router.post('/forgot', async (req, res) => {
-  const user = await User.findOne({ email: String(req.body.email || '').toLowerCase().trim(), status: 'active' });
+  const user = await User.findOne({ organizationId: req.org, email: String(req.body.email || '').toLowerCase().trim(), status: 'active' });
   const out = { ok: true, message: 'If that email is registered, a reset link has been sent.' };
   if (user) {
     const t = token();
@@ -93,7 +104,7 @@ router.post('/forgot', async (req, res) => {
 router.post('/reset', async (req, res) => {
   const { token: t, password } = req.body;
   if (!strong(password)) throw bad({ password: 'At least 8 characters with a letter and a number' });
-  const user = t && (await User.findOne({ resetTokenHash: hash(String(t)), resetExpires: { $gt: new Date() } }));
+  const user = t && (await User.findOne({ organizationId: req.org, resetTokenHash: hash(String(t)), resetExpires: { $gt: new Date() } }));
   if (!user) throw new HttpError(400, 'This reset link is invalid or has expired');
   user.passwordHash = await bcrypt.hash(password, 10);
   user.resetTokenHash = undefined; user.resetExpires = undefined; user.failedAttempts = 0; user.lockUntil = undefined;

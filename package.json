@@ -11,7 +11,9 @@
     "seed:defaults": "node server/defaults.js",
     "build": "npm --prefix client run build",
     "lint": "npm --prefix client run lint",
-    "start": "NODE_ENV=production node server/index.js"
+    "start": "NODE_ENV=production node server/index.js",
+    "migrate:tenancy": "node server/migrateTenancy.js",
+    "platform:admin": "node server/platformAdmin.js"
   },
   "repository": {
     "type": "git",
@@ -33,6 +35,8 @@
     "mongoose": "^9.10.4",
     "mssql": "^12.7.2",
     "mysql2": "^3.24.5",
+    "nodemailer": "^10.0.14",
+    "pdfkit": "^0.20.2",
     "pg": "^8.23.1",
     "ssh2-sftp-client": "^12.1.1"
   },

@@ -72,7 +72,7 @@ router.post('/users', allow('super_admin'), async (req, res) => {
   if (!strong(password)) errors.password = 'At least 8 characters with a letter and a number';
   if (req.body.employeeId && !(isId(req.body.employeeId) && (await Employee.exists({ _id: req.body.employeeId, organizationId: req.org })))) errors.employeeId = 'Invalid employee';
   if (Object.keys(errors).length) throw bad(errors);
-  if (await User.exists({ email })) throw bad({ email: 'Already in use' });
+  if (await User.exists({ organizationId: req.org, email })) throw bad({ email: 'Already in use' });
   const u = await User.create({ organizationId: req.org, name: name.trim(), email, role, employeeId: req.body.employeeId || undefined, passwordHash: await bcrypt.hash(password, 10) });
   await audit(req, 'User Created', { detail: `Role: ${role}` });
   res.status(201).json(userView(u));
@@ -91,7 +91,7 @@ router.put('/users/:id', allow('super_admin'), async (req, res) => {
   if (req.body.email !== undefined) {
     const e = String(req.body.email).trim().toLowerCase();
     if (!EMAIL.test(e)) errors.email = 'Invalid email';
-    else if (e !== u.email) { if (await User.exists({ email: e })) errors.email = 'Already in use'; else { u.email = e; changed.push('email'); } }
+    else if (e !== u.email) { if (await User.exists({ organizationId: req.org, email: e })) errors.email = 'Already in use'; else { u.email = e; changed.push('email'); } }
   }
   if (Object.keys(errors).length) throw bad(errors);
   await u.save();

@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
-  ArrowLeft, Link2, PlugZap, Unlink, Upload, Bell, CalendarCheck, CalendarClock, CalendarPlus, CalendarRange, ClipboardList, Scale, SlidersHorizontal, Lock, Repeat, Briefcase, Building2, CalendarDays, ChevronDown, ChevronRight, Clock, Cog, FileBarChart, IdCard, LayoutDashboard, LogOut, MapPin, Menu,
+  ArrowLeft, Link2, PlugZap, Unlink, Upload, Bell, CalendarCheck, CalendarClock, CalendarPlus, CalendarRange, ClipboardList, Scale, SlidersHorizontal, Lock, Repeat, Briefcase, Building2, CalendarDays, ChevronDown, ChevronRight, Clock, Cog, FileBarChart, Grid3x3, IdCard, LayoutDashboard, LogOut, MapPin, Menu,
   Moon, Network, BarChart3, GitBranch, ScrollText, Search, Settings, ShieldAlert, Sun, Tags, UserCog, UserRound, Users, Wallet, Layers, X,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
@@ -55,9 +55,10 @@ const NAV: (Item | Group)[] = [
     { path: 'leave-config', label: 'Leave Configuration', icon: Cog, perm: 'leaveConfig' },
   ] },
   { path: 'payroll', label: 'Payroll', icon: Wallet },
-  { label: 'Reports', icon: FileBarChart, roles: ['super_admin', 'hr_admin', 'manager'], items: [
+  { label: 'Reports', icon: FileBarChart, items: [
     { path: 'reports-dashboard', label: 'Reports Dashboard', icon: FileBarChart },
-    { path: 'muster-roll', label: 'Muster Roll', icon: FileBarChart },
+    { path: 'muster-roll', label: 'Muster Roll', icon: Grid3x3 },
+    { path: 'scheduled-reports', label: 'Scheduled Reports', icon: CalendarClock, perm: 'reportSchedule' },
   ] },
   { label: 'Administration', icon: Settings, items: [
     { path: 'users', label: 'Users', icon: UserCog, roles: ['super_admin'] },

@@ -1,5 +1,8 @@
 import React, { useEffect, useState } from 'react';
 import { AuthProvider, useAuth } from './context/AuthContext';
+import { TenantInfo, TenantProvider } from './context/TenantContext';
+import { api } from './api';
+import { PlatformApp } from './pages/Platform';
 import { ThemeProvider } from './context/ThemeContext';
 import { ComingSoon, ErrorState, Spinner, UiProvider } from './components/ui';
 import { ModeBanner, Navbar, Sidebar } from './components/Layout';
@@ -21,6 +24,9 @@ import { ShiftCalendarPage } from './pages/ShiftCalendar';
 import { AttendanceLockPage } from './pages/AttendanceLock';
 import { ApplyLeavePage, LeaveApprovalsPage, LeaveBalancePage, LeaveCalendarPage, MyRequestsPage } from './pages/Leave';
 import { LeaveManagePage, LeavePoliciesPage } from './pages/LeaveAdmin';
+import { MusterRollPage } from './pages/Muster';
+import { ReportPage, ReportsDashboardPage } from './pages/Reports';
+import { ScheduledReportsPage } from './pages/ScheduledReports';
 import { EmployeeMappingPage, ImportAttendancePage, IntegrationLogsPage, IntegrationsPage, UnmappedRecordsPage } from './pages/Integrations';
 
 const useHash = () => {
@@ -32,13 +38,13 @@ const useHash = () => {
 
 const SOON: Record<string, string> = {
   payroll: 'Payroll',
-  'reports-dashboard': 'Reports Dashboard', 'muster-roll': 'Muster Roll', 'system-settings': 'System Settings',
+  'system-settings': 'System Settings',
 };
 // Routes the server will refuse for a given effective role; mirrored here only to avoid dead-end screens
 const PERM_ROUTES: Record<string, string> = { hierarchy: 'orgStructure', 'attendance-config': 'attendanceConfig', 'leave-config': 'leaveConfig', 'approval-workflows': 'approvalWorkflows', shifts: 'shiftManagement', 'shift-assignment': 'shiftManagement', 'attendance-lock': 'attendanceLock', 'leave-policies': 'leavePolicy', 'leave-manage': 'leaveManage',
-  integrations: 'attendanceIntegration', 'integration-logs': 'attendanceIntegration', 'employee-mapping': 'attendanceIntegration', 'unmapped-records': 'attendanceIntegration', 'import-attendance': 'attendanceIntegration' };
+  integrations: 'attendanceIntegration', 'integration-logs': 'attendanceIntegration', 'employee-mapping': 'attendanceIntegration', 'unmapped-records': 'attendanceIntegration', 'import-attendance': 'attendanceIntegration', 'scheduled-reports': 'reportSchedule' };
 const ADMIN_ONLY = ['org-settings', 'audit-logs', 'employees/new', 'employees/import', 'system-settings'];
-const NO_EMPLOYEE = ['employees', 'attendance-dashboard', 'leave-approvals', 'reports-dashboard', 'muster-roll'];
+const NO_EMPLOYEE = ['employees', 'attendance-dashboard', 'leave-approvals'];
 
 const Shell: React.FC = () => {
   const { me, role, can } = useAuth();
@@ -47,7 +53,7 @@ const Shell: React.FC = () => {
   const [path, query = ''] = hash.split('?');
   const seg = path.split('/').filter(Boolean);
   const key = seg[0] || 'dashboard';
-  const route = seg[0] === 'employees' ? 'employees' : key;
+  const route = seg[0] === 'employees' ? 'employees' : key === 'report' ? 'reports-dashboard' : key;
 
   let page: React.ReactNode;
   const denied = (['super_admin', 'hr_admin'].includes(role) ? [] : ADMIN_ONLY).includes(path.replace(/\/$/, '') || key) || (role === 'employee' && NO_EMPLOYEE.includes(path.replace(/\/$/, ''))) || (role !== 'super_admin' && (key === 'users' || key === 'day-records')) || (MASTER_KINDS[key] ? !can(MASTER_KINDS[key].perm) : PERM_ROUTES[key] ? !can(PERM_ROUTES[key]) : false);
@@ -88,6 +94,10 @@ const Shell: React.FC = () => {
   else if (key === 'org-settings') page = <OrgSettings />;
   else if (key === 'audit-logs') page = <AuditLogs />;
   else if (key === 'notifications') page = <NotificationsPage />;
+  else if (key === 'reports-dashboard') page = <ReportsDashboardPage />;
+  else if (key === 'report' && seg[1]) page = <ReportPage key={`${seg[1]}?${query}`} id={seg[1]} initial={query} />;
+  else if (key === 'muster-roll') page = <MusterRollPage />;
+  else if (key === 'scheduled-reports') page = <ScheduledReportsPage />;
   else if (SOON[key]) page = <ComingSoon title={SOON[key]} />;
   else page = <Dashboard />;
 
@@ -114,13 +124,20 @@ const Gate: React.FC = () => {
   return <Shell />;
 };
 
+type Resolved = { kind: 'platform' } | ({ kind: 'tenant' } & TenantInfo);
+
+// The first thing every tab does: ask the server which organization this hostname belongs to. Nothing else loads until that is known.
 export default function App() {
+  const [t, setT] = useState<Resolved | null>(null);
+  const [error, setError] = useState('');
+  useEffect(() => { api<Resolved>('/tenant').then((r) => { if (r.kind === 'tenant') document.title = `${r.name} - HRMS`; setT(r); }, (e) => setError(e instanceof Error ? e.message : 'Something went wrong')); }, []);
   return (
     <ThemeProvider>
       <UiProvider>
-        <AuthProvider>
-          <Gate />
-        </AuthProvider>
+        {error ? <div className="min-h-screen bg-slate-50 dark:bg-slate-950 flex items-center justify-center p-4"><ErrorState error={error} /></div>
+          : !t ? <div className="min-h-screen bg-slate-50 dark:bg-slate-950"><Spinner /></div>
+          : t.kind === 'platform' ? <PlatformApp />
+          : <TenantProvider tenant={t}><AuthProvider><Gate /></AuthProvider></TenantProvider>}
       </UiProvider>
     </ThemeProvider>
   );

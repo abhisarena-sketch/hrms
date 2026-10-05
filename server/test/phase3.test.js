@@ -14,8 +14,9 @@ const app = require('../app');
 const { Employee, User, AuditLog, Organization, EmployeeDocument } = require('../models');
 
 const PW = process.env.SEED_PASSWORD || 'Demo@12345';
-const as = async (email, password = PW) => {
+const as = async (email, password = PW, host) => {
   const a = request.agent(app);
+  if (host) a.set('Host', host);
   assert.equal((await a.post('/api/auth/login').send({ email, password })).status, 200, `login ${email}`);
   return a;
 };
@@ -493,10 +494,10 @@ describe('export', () => {
 describe('organization data isolation', () => {
   let o, mine;
   before(async () => {
-    const org = await Organization.create({ name: 'Other Firm', code: 'OTH' });
+    const org = await Organization.create({ name: 'Other Firm', code: 'OTH', subdomain: 'other3' });
     await User.create({ organizationId: org._id, email: 'hr@other3.test', name: 'Other HR', role: 'hr_admin', passwordHash: await bcrypt.hash(PW, 4) });
     await Employee.create({ organizationId: org._id, employeeId: 'OTH0001', firstName: 'Out', lastName: 'Sider', officialEmail: 'out@other3.test', personalEmail: 'outsider.private@gmail.com', dateOfJoining: new Date() });
-    o = await as('hr@other3.test');
+    o = await as('hr@other3.test', PW, 'other3.hrms.workfonic.com');
     mine = (await Employee.findOne({ employeeId: 'RLC0005' }))._id;
   });
   test("another organization's HR cannot reach documents, timeline, previous employment or search results", async () => {
