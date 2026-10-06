@@ -147,9 +147,9 @@ export const EmployeeProfile: React.FC<{ code: string }> = ({ code }) => {
   const toast = useToast();
   const confirm = useConfirm();
   const { data: e, loading, error, reload } = useAsync(() => api<any>(`/employees/${code}`), [code]);
+  const [statusModal, setStatusModal] = useState(false);
   if (loading && !e) return <Spinner />;
   if (error) return <ErrorState error={error} onRetry={reload} />;
-  const [statusModal, setStatusModal] = useState(false);
   const setStatus = async (status: string) => {
     const leaving = ['inactive', 'resigned', 'terminated'].includes(status);
     if (leaving && !(await confirm({ title: `Mark as ${STATUS_LABEL[status]}`, message: `${e.fullName} will be removed from active lists and their login (if any) disabled. Their record, history and Employee ID are kept.`, confirmLabel: 'Confirm', danger: true }))) return;
