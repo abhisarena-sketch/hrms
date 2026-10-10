@@ -79,6 +79,12 @@ const audit = (req, action, { employee, detail, user } = {}) => AuditLog.create(
   action, detail,
 });
 
+// People who have left lose their login at once; their employee record and history stay.
+const onLeaving = async (e) => {
+  const ids = (await User.find({ employeeId: e._id, isPrimary: { $ne: true } }).select('_id').lean()).map((u) => u._id);
+  await User.updateMany({ _id: { $in: ids } }, { status: 'inactive' });
+  await Session.deleteMany({ userId: { $in: ids } });
+};
 const isId = (v) => typeof v === 'string' && mongoose.isValidObjectId(v);
 const esc = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 const paging = (q, max = 100) => {
@@ -87,4 +93,4 @@ const paging = (q, max = 100) => {
   return { limit, page, skip: (page - 1) * limit };
 };
 
-module.exports = { platformAudit, HttpError, bad, COOKIE, SESSION_MS, cookieOpts, readCookie, auth, allow, can, permissionsFor, PERMISSIONS, audit, isId, esc, paging };
+module.exports = { platformAudit, HttpError, bad, COOKIE, SESSION_MS, cookieOpts, readCookie, auth, allow, can, permissionsFor, PERMISSIONS, audit, onLeaving, isId, esc, paging };

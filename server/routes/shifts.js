@@ -27,7 +27,7 @@ const maxDate = '9999-12-31';
 // ======================================================================
 const shiftView = (s, n = 0) => ({
   id: s._id, name: s.name, code: s.code, type: s.type, startTime: s.startTime, endTime: s.endTime, overnight: s.type === 'overnight', breakMinutes: s.breakMinutes, workingHours: s.workingHours,
-  minimumWorkingHours: s.minimumWorkingHours, halfDayHours: s.halfDayHours, graceMinutes: s.graceMinutes, lateComing: s.lateComing, earlyLeaving: s.earlyLeaving,
+  minimumWorkingHours: s.minimumWorkingHours, halfDayHours: s.halfDayHours, graceMinutes: s.graceMinutes, lateComing: s.lateComing, earlyLeaving: s.earlyLeaving, lateLopAfter: s.lateLopAfter ?? null,
   weeklyOff: s.weeklyOff ?? null, active: s.active, assignedCount: n,
 });
 
@@ -79,6 +79,8 @@ const parseShift = async (req, existing) => {
     const v = b[k] ?? rules[k], n = num(v?.allowedPerMonth, 0, 31, true);
     if (n === null || !ACTIONS.includes(v?.action)) errors[k] = 'Enter allowed occurrences per month (0-31) and an action'; else d[k] = { allowedPerMonth: n, action: v.action };
   }
+  if (b.lateLopAfter == null || b.lateLopAfter === '' || flexible) d.lateLopAfter = undefined;
+  else { const n = num(b.lateLopAfter, 1, 31, true); if (n === null) errors.lateLopAfter = 'Enter late days between 1 and 31'; else d.lateLopAfter = n; }
   if (b.weeklyOff == null) d.weeklyOff = undefined; else if (dayList(b.weeklyOff)) d.weeklyOff = [...b.weeklyOff].sort(); else errors.weeklyOff = 'Choose up to six days of the week';
   if (typeof b.active === 'boolean') d.active = b.active; else if (!existing) d.active = true;
   if (flexible) { d.startTime = undefined; d.endTime = undefined; }
@@ -86,7 +88,7 @@ const parseShift = async (req, existing) => {
   return d;
 };
 const dup = (e) => (e.code === 11000 ? bad({ [Object.keys(e.keyPattern || {}).includes('name') ? 'name' : 'code']: 'Already exists' }) : e);
-const FIELDS = ['name', 'code', 'type', 'startTime', 'endTime', 'breakMinutes', 'workingHours', 'minimumWorkingHours', 'halfDayHours', 'graceMinutes', 'lateComing', 'earlyLeaving', 'weeklyOff', 'active'];
+const FIELDS = ['name', 'code', 'type', 'startTime', 'endTime', 'breakMinutes', 'workingHours', 'minimumWorkingHours', 'halfDayHours', 'graceMinutes', 'lateComing', 'earlyLeaving', 'lateLopAfter', 'weeklyOff', 'active'];
 const same = (a, b) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
 
 router.post('/shifts', can('shiftManagement'), async (req, res) => {

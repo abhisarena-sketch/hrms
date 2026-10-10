@@ -2,7 +2,7 @@ const router = require('express').Router();
 const { Employee, PreviousEmployment, Master, HolidayCalendar, Organization, Counter, User, Session, Notification, AuditLog, FORMER } = require('../models');
 const { blindIndex, encrypt, decrypt, maskAadhaar, maskPan } = require('../crypto');
 const { limiters } = require('../ratelimit');
-const { HttpError, bad, auth, allow, audit, isId, esc, paging } = require('../lib');
+const { HttpError, bad, auth, allow, audit, onLeaving, isId, esc, paging } = require('../lib');
 const { chainFor } = require('./config');
 
 router.use(auth);
@@ -296,12 +296,6 @@ const auditChanges = async (req, e, prev) => {
   for (const [k, action] of Object.entries(TRACKED)) {
     if (String(prev[k] ?? '') !== String(e[k] ?? '')) await audit(req, action, { employee: e, detail: `${show(k, prev[k])} -> ${show(k, e[k])}` });
   }
-};
-// People who have left lose their login at once; their employee record and history stay.
-const onLeaving = async (e) => {
-  const ids = (await User.find({ employeeId: e._id, isPrimary: { $ne: true } }).select('_id').lean()).map((u) => u._id);
-  await User.updateMany({ _id: { $in: ids } }, { status: 'inactive' });
-  await Session.deleteMany({ userId: { $in: ids } });
 };
 const guardSelfLeaving = (req, e, status) => {
   if (FORMER.includes(status) && String(e._id) === String(req.user.employeeId)) throw new HttpError(409, 'You cannot end your own employment record');

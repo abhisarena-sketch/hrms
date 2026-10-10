@@ -162,7 +162,7 @@ const ApprovalWorkflow = mongoose.model('ApprovalWorkflow', (() => {
   const s = new Schema({
     organizationId: org,
     name: { type: String, required: true, trim: true },
-    requestType: { type: String, required: true, enum: ['leave', 'attendance_regularization', 'employee_request', 'payroll', 'other'] },
+    requestType: { type: String, required: true, enum: ['leave', 'attendance_regularization', 'employee_request', 'payroll', 'separation', 'other'] },
     active: { type: Boolean, default: true },
     levels: [{
       sequence: { type: Number, required: true },
@@ -340,6 +340,33 @@ const Regularization = mongoose.model('Regularization', (() => {
   return s;
 })());
 
+// Separation: resignation (employee-raised, approved through the 'separation' workflow) or retirement/termination (HR-raised).
+// On approval the employee moves to notice period; HR then clears each department and completes the exit on/after the last working day.
+const SEP_TYPES = ['resignation', 'retirement', 'termination'];
+const CLEARANCE = ['it', 'finance', 'admin', 'hr'];
+const Separation = mongoose.model('Separation', (() => {
+  const s = new Schema({
+    organizationId: org,
+    employee: { type: ObjectId, ref: 'Employee', required: true },
+    type: { type: String, enum: SEP_TYPES, required: true },
+    reason: { type: String, required: true },
+    requestedLwd: { type: Date, required: true }, lastWorkingDay: { type: Date, required: true },
+    prevStatus: String, // employment status to restore if the separation is withdrawn
+    status: { type: String, enum: ['pending', 'approved', 'rejected', 'withdrawn', 'completed'], default: 'pending' },
+    workflow: { type: ObjectId, ref: 'ApprovalWorkflow' },
+    levels: [{
+      _id: false, sequence: Number, approverType: String, approver: { type: ObjectId, ref: 'Employee' }, role: String,
+      status: { type: String, enum: ['pending', 'approved', 'rejected'], default: 'pending' },
+      actedBy: ObjectId, actedByName: String, actedAt: Date, comment: String,
+    }],
+    clearance: [{ _id: false, key: { type: String, enum: CLEARANCE }, cleared: { type: Boolean, default: false }, byName: String, at: Date, remarks: String }],
+    completedAt: Date,
+  }, { timestamps: true });
+  s.index({ organizationId: 1, employee: 1, status: 1 });
+  s.index({ organizationId: 1, status: 1 });
+  return s;
+})());
+
 // ---------- Phase 5: shifts ----------
 const SHIFT_TYPES = ['fixed', 'overnight', 'flexible'];
 const ruleSchema = { _id: false, allowedPerMonth: Number, action: String };
@@ -354,6 +381,7 @@ const Shift = mongoose.model('Shift', (() => {
     minimumWorkingHours: { type: Number, required: true }, halfDayHours: { type: Number, required: true },
     graceMinutes: { type: Number, default: 0 },
     lateComing: ruleSchema, earlyLeaving: ruleSchema,
+    lateLopAfter: Number, // late days in a month that cost one full day's pay (for payroll); unset = none
     weeklyOff: { type: [Number], default: undefined }, // undefined = follow the organization's weekly off
     active: { type: Boolean, default: true },
   }, { timestamps: true });
@@ -650,4 +678,4 @@ const ReportRun = mongoose.model('ReportRun', (() => {
   return s;
 })());
 
-module.exports = { PlatformAdmin, PlatformSession, PlatformAuditLog, ReportSchedule, ReportRun, REPORT_FORMATS, REPORT_FREQUENCIES, AttendanceIntegration, IntegrationSync, EmployeeMapping, ExternalPunch, INTEGRATION_TYPES, INTEGRATION_HEALTH, LeavePolicy, LeaveRequest, LeaveBalance, LeaveTransaction, LEAVE_STATUSES, TXN_TYPES, SHIFT_TYPES, Shift, ShiftRotation, ShiftAssignment, ShiftChange, AttendanceLock, AttendanceChange, SOURCES, ATT_STATUSES, REG_TYPES, Attendance, AttendancePunch, Regularization, Organization, Counter, User, Session, Master, KINDS, HolidayCalendar, AttendanceCode, AttendanceConfig, LeaveType, ApprovalWorkflow, LeaveRecord, AttendanceRecord, Employee, EmployeeDocument, FORMER, PreviousEmployment, AuditLog, Notification };
+module.exports = { Separation, SEP_TYPES, CLEARANCE, PlatformAdmin, PlatformSession, PlatformAuditLog, ReportSchedule, ReportRun, REPORT_FORMATS, REPORT_FREQUENCIES, AttendanceIntegration, IntegrationSync, EmployeeMapping, ExternalPunch, INTEGRATION_TYPES, INTEGRATION_HEALTH, LeavePolicy, LeaveRequest, LeaveBalance, LeaveTransaction, LEAVE_STATUSES, TXN_TYPES, SHIFT_TYPES, Shift, ShiftRotation, ShiftAssignment, ShiftChange, AttendanceLock, AttendanceChange, SOURCES, ATT_STATUSES, REG_TYPES, Attendance, AttendancePunch, Regularization, Organization, Counter, User, Session, Master, KINDS, HolidayCalendar, AttendanceCode, AttendanceConfig, LeaveType, ApprovalWorkflow, LeaveRecord, AttendanceRecord, Employee, EmployeeDocument, FORMER, PreviousEmployment, AuditLog, Notification };

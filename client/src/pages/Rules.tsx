@@ -224,7 +224,7 @@ export const LeaveConfigPage: React.FC = () => {
 // ======================================================================
 // Approval workflows
 // ======================================================================
-const REQUEST_TYPES = [{ value: 'leave', label: 'Leave' }, { value: 'attendance_regularization', label: 'Attendance Regularization' }, { value: 'employee_request', label: 'Employee Request' }, { value: 'payroll', label: 'Payroll' }, { value: 'other', label: 'Other' }];
+const REQUEST_TYPES = [{ value: 'leave', label: 'Leave' }, { value: 'attendance_regularization', label: 'Attendance Regularization' }, { value: 'employee_request', label: 'Employee Request' }, { value: 'payroll', label: 'Payroll' }, { value: 'separation', label: 'Separation' }, { value: 'other', label: 'Other' }];
 const APPROVER_TYPES = [{ value: 'reporting_manager', label: 'Reporting Manager' }, { value: 'hr_manager', label: 'HR Manager' }, { value: 'department_head', label: 'Department Head' }, { value: 'business_unit_head', label: 'Business Unit Head' }, { value: 'role', label: 'A role' }, { value: 'employee', label: 'A named employee' }];
 const ROLES = [{ value: 'hr_admin', label: 'HR Admin' }, { value: 'super_admin', label: 'Super Admin' }];
 const approverLabel = (l: Row) => (l.approverType === 'role' ? label(ROLES, l.role) : l.approverType === 'employee' ? (l.approver || 'Employee') : label(APPROVER_TYPES, l.approverType));

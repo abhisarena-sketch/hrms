@@ -394,7 +394,7 @@ router.put('/leave-types/:id', can('leaveConfig'), async (req, res) => res.json(
 // ======================================================================
 // Approval workflows (definition only; reusable by leave, regularization, payroll, ...)
 // ======================================================================
-const REQUEST_TYPES = ['leave', 'attendance_regularization', 'employee_request', 'payroll', 'other'];
+const REQUEST_TYPES = ['leave', 'attendance_regularization', 'employee_request', 'payroll', 'separation', 'other'];
 const APPROVERS = ['reporting_manager', 'hr_manager', 'department_head', 'business_unit_head', 'role', 'employee'];
 const APPROVER_ROLES = ['hr_admin', 'super_admin'];
 

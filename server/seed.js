@@ -82,12 +82,11 @@ async function seed({ reset = false, accrue = false } = {}) {
   // Shifts are defined but not assigned: until HR assigns one, everybody follows the organization's attendance rules (the "General" default).
   const rule = { lateComing: { allowedPerMonth: 3, action: 'half_day' }, earlyLeaving: { allowedPerMonth: 3, action: 'half_day' } };
   const shifts = await Shift.insertMany([
-    { name: 'General Shift', code: 'GEN', type: 'fixed', startTime: '09:30', endTime: '18:30', breakMinutes: 60, workingHours: 8, minimumWorkingHours: 4, halfDayHours: 4.5, graceMinutes: 15, ...rule },
     { name: 'Evening Shift', code: 'EVE', type: 'fixed', startTime: '14:00', endTime: '22:00', breakMinutes: 30, workingHours: 7.5, minimumWorkingHours: 4, halfDayHours: 4, graceMinutes: 10, ...rule },
     { name: 'Night Shift', code: 'NIGHT', type: 'overnight', startTime: '22:00', endTime: '06:00', breakMinutes: 30, workingHours: 7.5, minimumWorkingHours: 4, halfDayHours: 4, graceMinutes: 10, ...rule },
     { name: 'Flexible Shift', code: 'FLEX', type: 'flexible', breakMinutes: 60, workingHours: 8, minimumWorkingHours: 4, halfDayHours: 4.5, graceMinutes: 0 },
   ].map((x) => ({ organizationId: org._id, ...x })));
-  await ShiftRotation.create({ organizationId: org._id, name: 'Weekly Rotation', unit: 'weeks', periodLength: 1, startDate: new Date('2026-01-05'), steps: shifts.slice(0, 3).map((x) => ({ shift: x._id })) });
+  await ShiftRotation.create({ organizationId: org._id, name: 'Weekly Rotation', unit: 'weeks', periodLength: 1, startDate: new Date('2026-01-05'), steps: [(await Shift.findOne({ organizationId: org._id, code: 'GEN' }))._id, ...shifts.slice(0, 2).map((x) => x._id)].map((shift) => ({ shift })) });
 
   const emps = [];
   for (const [i, p] of PEOPLE.entries()) {
