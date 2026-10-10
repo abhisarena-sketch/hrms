@@ -376,6 +376,7 @@ router.get('/leave/calendar', async (req, res) => {
 // ======================================================================
 router.get('/leave/balances', async (req, res) => {
   const ctx = await A.loadCtx(req.org), emp = await viewable(req, req.query.employeeId), year = yearParam(req.query.year, ctx);
+  if (year === +ctx.today.slice(0, 4)) await L.runAccrual(req.org, { asOf: ctx.today, employeeId: emp._id, quietIfEmpty: true }); // catch up any missed scheduled accrual (idempotent)
   const [rules, bals, types] = await Promise.all([L.loadRules(req.org, emp), LeaveBalance.find({ organizationId: req.org, employee: emp._id, year }).lean(), LeaveType.find({ organizationId: req.org }).lean()]);
   const T = new Map(types.map((t) => [String(t._id), t])), B = new Map(bals.map((b) => [String(b.leaveType), b]));
   const ids = new Set([...[...rules].filter(([, r]) => r.type.paid).map(([id]) => id), ...bals.map((b) => String(b.leaveType))]);
