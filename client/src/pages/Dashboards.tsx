@@ -72,6 +72,33 @@ const AdminDashboard: React.FC<{ d: any }> = ({ d }) => {
   );
 };
 
+const Big: React.FC<{ v: React.ReactNode; hint?: string }> = ({ v, hint }) => (
+  <div><div className="text-2xl font-semibold text-slate-900 dark:text-white">{v}</div>{hint && <div className="text-xs text-slate-500 mt-1">{hint}</div>}</div>
+);
+
+const nextHoliday = async () => {
+  const cals = await api<any[]>('/holiday-calendars?status=active');
+  const c = cals.find((x) => x.isDefault) || cals[0];
+  if (!c) return null;
+  const today = new Date().toISOString().slice(0, 10);
+  return (await api<any>(`/holiday-calendars/${c.id}`)).holidays.find((h: any) => h.active !== false && String(h.date).slice(0, 10) >= today) || null;
+};
+
+const EmployeeSummary: React.FC = () => {
+  const bal = useAsync(() => api<any>('/leave/balances'), []);
+  const hol = useAsync(nextHoliday, []);
+  const req = useAsync(() => api<any>('/leave/requests?status=pending'), []);
+  const available = bal.data ? Math.round(bal.data.items.reduce((n: number, b: any) => n + b.available, 0) * 100) / 100 : '…';
+  const pending = req.data ? (req.data.total ?? req.data.items?.length ?? 0) : '…';
+  return (
+    <div className="grid md:grid-cols-3 gap-4">
+      <Panel title="Leave Balance"><Big v={available} hint="Paid leave available" /></Panel>
+      <Panel title="Upcoming Holiday"><Big v={hol.loading ? '…' : hol.data ? hol.data.name : 'NA'} hint={hol.data ? fmtDate(hol.data.date) : undefined} /></Panel>
+      <Panel title="Pending Requests"><Big v={pending === 0 ? 'None' : pending} hint={pending === 0 ? 'No pending requests' : 'Awaiting approval'} /></Panel>
+    </div>
+  );
+};
+
 const EmployeeDashboard: React.FC<{ d: any }> = ({ d }) => {
   const actions = [['Apply Leave', 'apply-leave'], ['View Attendance', 'my-attendance'], ['Regularize Attendance', 'regularization']];
   return (
@@ -82,8 +109,9 @@ const EmployeeDashboard: React.FC<{ d: any }> = ({ d }) => {
           <button key={path} onClick={() => go(path)} className="px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 text-sm text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer">{label}</button>
         ))}
       </div>
+      <TodayPunch />
+      <EmployeeSummary />
       <div className="grid md:grid-cols-2 gap-4">
-        <div className="md:col-span-2"><TodayPunch /></div>
         <Notifs items={d.notifications} />
       </div>
     </div>
