@@ -1,9 +1,10 @@
 import React from 'react';
-import { Bell, CalendarDays, Clock, FileText, Users, Wallet } from 'lucide-react';
+import { Bell, Users } from 'lucide-react';
 import { api, fmtDate, fmtDateTime } from '../api';
 import { useAuth } from '../context/AuthContext';
-import { Avatar, card, ComingSoon, ErrorState, PageHeader, Spinner, useAsync } from '../components/ui';
+import { Avatar, card, ErrorState, PageHeader, Spinner, useAsync } from '../components/ui';
 import { go } from '../components/Layout';
+import { TodayPunch } from './Attendance';
 
 const Stat: React.FC<{ label: string; value?: React.ReactNode; icon: React.ElementType }> = ({ label, value, icon: Icon }) => (
   <div className={`${card} p-4`}>
@@ -41,17 +42,10 @@ const AdminDashboard: React.FC<{ d: any }> = ({ d }) => {
       <PageHeader title="Dashboard" subtitle="Workforce overview" />
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
         <Stat label="Total Employees" value={d.total} icon={Users} />
-        <Stat label="Present Today" icon={Clock} />
-        <Stat label="Absent Today" icon={Clock} />
-        <Stat label="On Leave" icon={CalendarDays} />
-        <Stat label="Pending Approvals" icon={FileText} />
-        <Stat label="Payroll Status" icon={Wallet} />
         <Stat label="Active" value={d.byStatus.active || 0} icon={Users} />
         <Stat label="On Probation / Notice" value={(d.byStatus.probation || 0) + (d.byStatus.notice_period || 0)} icon={Users} />
       </div>
       <div className="grid lg:grid-cols-2 gap-4">
-        <Panel title="Attendance Overview"><ComingSoon compact title="Attendance module" /></Panel>
-        <Panel title="Leave Overview"><ComingSoon compact title="Leave module" /></Panel>
         <Panel title="Employees by Department">
           <ul className="space-y-2">{d.byDepartment.map((x: any) => (
             <li key={x.name} className="text-sm"><div className="flex justify-between text-slate-700 dark:text-slate-200"><span>{x.name}</span><span>{x.count}</span></div>
@@ -79,20 +73,17 @@ const AdminDashboard: React.FC<{ d: any }> = ({ d }) => {
 };
 
 const EmployeeDashboard: React.FC<{ d: any }> = ({ d }) => {
-  const actions = [['Apply Leave', 'apply-leave'], ['View Attendance', 'my-attendance'], ['Regularize Attendance', 'regularization'], ['View Payslip', 'payroll']];
+  const actions = [['Apply Leave', 'apply-leave'], ['View Attendance', 'my-attendance'], ['Regularize Attendance', 'regularization']];
   return (
     <div className="space-y-6">
       <PageHeader title={`Welcome, ${d.name}`} subtitle={d.employeeId ? `Employee ID ${d.employeeId}` : undefined} />
       <div className="flex flex-wrap gap-2">
         {actions.map(([label, path]) => (
-          <button key={path} onClick={() => go(path)} className="px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 text-sm text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer">{label}{!['my-attendance', 'regularization'].includes(path) && <span className="text-[10px] text-slate-400"> soon</span>}</button>
+          <button key={path} onClick={() => go(path)} className="px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 text-sm text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer">{label}</button>
         ))}
       </div>
       <div className="grid md:grid-cols-2 gap-4">
-        <Panel title="Today's Attendance"><ComingSoon compact title="Attendance" /></Panel>
-        <Panel title="Leave Balance"><ComingSoon compact title="Leave" /></Panel>
-        <Panel title="Upcoming Holidays"><ComingSoon compact title="Holiday calendar" /></Panel>
-        <Panel title="Pending Requests"><ComingSoon compact title="Requests" /></Panel>
+        <div className="md:col-span-2"><TodayPunch /></div>
         <Notifs items={d.notifications} />
       </div>
     </div>

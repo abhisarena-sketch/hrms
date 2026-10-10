@@ -279,7 +279,8 @@ const EmployeeAttendance: React.FC<{ employeeId?: string; canManage?: boolean; r
 };
 
 // ---------- Attendance → My Attendance ----------
-export const MyAttendancePage: React.FC = () => {
+// Today's status + punch buttons; shared by My Attendance and the employee dashboard
+export const TodayPunch: React.FC<{ onPunched?: () => void }> = ({ onPunched }) => {
   const toast = useToast();
   const { me } = useAuth();
   const [bump, setBump] = useState(0);
@@ -287,15 +288,13 @@ export const MyAttendancePage: React.FC = () => {
   const { data: t, error, loading, reload } = useAsync(() => api<Row>('/attendance/today'), [bump, me?.user.mode]);
   const punch = async (action: string) => {
     setBusy(true);
-    try { await api('/attendance/punch', 'POST', { action }); toast(`${ACTION[action].label} recorded`); setBump((b) => b + 1); }
+    try { await api('/attendance/punch', 'POST', { action }); toast(`${ACTION[action].label} recorded`); setBump((b) => b + 1); onPunched?.(); }
     catch (x) { toast(x instanceof ApiError ? x.message : 'Something went wrong', 'error'); } finally { setBusy(false); }
   };
   if (loading && !t) return <Spinner />;
   if (error) return <ErrorState error={error} onRetry={reload} />;
   const tz = t.timezone;
   return (
-    <div className="space-y-4">
-      <PageHeader title="My Attendance" subtitle={`Times shown in ${tz}`} />
       <section className={`${card} p-4 flex flex-wrap items-center gap-x-8 gap-y-3`}>
         <div className="mr-auto">
           <div className="text-xs text-slate-500">Today · {fmtDay(t.date)}</div>
@@ -309,7 +308,17 @@ export const MyAttendancePage: React.FC = () => {
           return <button key={a} disabled={busy} onClick={() => punch(a)} className={a === 'check_in' || a === 'check_out' ? (a === 'check_out' ? btnDanger : btnPrimary) : btnGhost}><I className="w-4 h-4" />{ACTION[a].label}</button>;
         })}</div>
       </section>
-      <EmployeeAttendance reloadKey={bump} today={t.date} />
+  );
+};
+
+export const MyAttendancePage: React.FC = () => {
+  const [bump, setBump] = useState(0);
+  const { data: t } = useAsync(() => api<Row>('/attendance/today'), [bump]);
+  return (
+    <div className="space-y-4">
+      <PageHeader title="My Attendance" subtitle={t ? `Times shown in ${t.timezone}` : undefined} />
+      <TodayPunch onPunched={() => setBump((b) => b + 1)} />
+      {t && <EmployeeAttendance reloadKey={bump} today={t.date} />}
     </div>
   );
 };

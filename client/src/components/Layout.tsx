@@ -49,24 +49,24 @@ const NAV: (Item | Group)[] = [
     { path: 'my-requests', label: 'My Requests', icon: ClipboardList },
     { path: 'leave-approvals', label: 'Approvals', icon: CalendarCheck, roles: ['super_admin', 'hr_admin', 'manager'] },
     { path: 'leave-calendar', label: 'Leave Calendar', icon: CalendarRange },
+    { path: 'holiday-calendar', label: 'Holiday Calendar', icon: CalendarDays },
     { path: 'leave-balance', label: 'Leave Balance', icon: Scale },
     { path: 'leave-manage', label: 'Manage Balances', icon: SlidersHorizontal, perm: 'leaveManage' },
     { path: 'leave-policies', label: 'Leave Policies', icon: ScrollText, perm: 'leavePolicy' },
     { path: 'leave-config', label: 'Leave Configuration', icon: Cog, perm: 'leaveConfig' },
   ] },
+  { path: 'separation', label: 'Separation', icon: LogOut },
   { path: 'payroll', label: 'Payroll', icon: Wallet },
-  { label: 'Reports', icon: FileBarChart, items: [
+  { label: 'Reports', icon: FileBarChart, roles: ['super_admin', 'hr_admin', 'manager'], items: [
     { path: 'reports-dashboard', label: 'Reports Dashboard', icon: FileBarChart },
     { path: 'muster-roll', label: 'Muster Roll', icon: Grid3x3 },
     { path: 'scheduled-reports', label: 'Scheduled Reports', icon: CalendarClock, perm: 'reportSchedule' },
   ] },
-  { label: 'Administration', icon: Settings, items: [
+  { label: 'Administration', icon: Settings, roles: ['super_admin', 'hr_admin', 'manager'], items: [
     { path: 'users', label: 'Users', icon: UserCog, roles: ['super_admin'] },
     { path: 'org-settings', label: 'Organization Settings', icon: Building2, roles: ADMIN },
     { path: 'day-records', label: 'Day Records', icon: CalendarDays, roles: ['super_admin'] },
-    { path: 'holiday-calendar', label: 'Holiday Calendar', icon: CalendarDays },
     { path: 'approval-workflows', label: 'Approval Workflows', icon: GitBranch, perm: 'approvalWorkflows' },
-    { path: 'notifications', label: 'Notifications', icon: Bell },
     { path: 'audit-logs', label: 'Audit Logs', icon: ScrollText, roles: ADMIN },
     { path: 'system-settings', label: 'System Settings', icon: Settings, roles: ADMIN },
   ] },

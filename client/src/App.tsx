@@ -24,6 +24,7 @@ import { ShiftCalendarPage } from './pages/ShiftCalendar';
 import { AttendanceLockPage } from './pages/AttendanceLock';
 import { ApplyLeavePage, LeaveApprovalsPage, LeaveBalancePage, LeaveCalendarPage, MyRequestsPage } from './pages/Leave';
 import { LeaveManagePage, LeavePoliciesPage } from './pages/LeaveAdmin';
+import { SeparationPage } from './pages/Separation';
 import { MusterRollPage } from './pages/Muster';
 import { ReportPage, ReportsDashboardPage } from './pages/Reports';
 import { ScheduledReportsPage } from './pages/ScheduledReports';
@@ -44,7 +45,7 @@ const SOON: Record<string, string> = {
 const PERM_ROUTES: Record<string, string> = { hierarchy: 'orgStructure', 'attendance-config': 'attendanceConfig', 'leave-config': 'leaveConfig', 'approval-workflows': 'approvalWorkflows', shifts: 'shiftManagement', 'shift-assignment': 'shiftManagement', 'attendance-lock': 'attendanceLock', 'leave-policies': 'leavePolicy', 'leave-manage': 'leaveManage',
   integrations: 'attendanceIntegration', 'integration-logs': 'attendanceIntegration', 'employee-mapping': 'attendanceIntegration', 'unmapped-records': 'attendanceIntegration', 'import-attendance': 'attendanceIntegration', 'scheduled-reports': 'reportSchedule' };
 const ADMIN_ONLY = ['org-settings', 'audit-logs', 'employees/new', 'employees/import', 'system-settings'];
-const NO_EMPLOYEE = ['employees', 'attendance-dashboard', 'leave-approvals'];
+const NO_EMPLOYEE = ['employees', 'attendance-dashboard', 'leave-approvals', 'reports-dashboard', 'muster-roll', 'scheduled-reports', 'users', 'org-settings', 'day-records', 'approval-workflows', 'audit-logs', 'system-settings'];
 
 const Shell: React.FC = () => {
   const { me, role, can } = useAuth();
@@ -89,6 +90,7 @@ const Shell: React.FC = () => {
   else if (key === 'leave-balance') page = <LeaveBalancePage />;
   else if (key === 'leave-policies') page = <LeavePoliciesPage />;
   else if (key === 'leave-manage') page = <LeaveManagePage />;
+  else if (key === 'separation') page = <SeparationPage />;
   else if (key === 'regularization') page = <RegularizationPage key={query} initialDate={new URLSearchParams(query).get('date') || undefined} />;
   else if (key === 'users') page = <UsersPage />;
   else if (key === 'org-settings') page = <OrgSettings />;

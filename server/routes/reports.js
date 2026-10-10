@@ -10,6 +10,7 @@ const S = require('../reportSchedule');
 const storage = require('../storage');
 
 router.use(auth);
+router.use('/reports', (req, res, next) => (req.role === 'employee' ? next(new HttpError(403, 'Reports are not available to employees')) : next()));
 router.use((req, res, next) => (req.method === 'GET' ? next() : limiters.write(req, res, next)));
 
 const env = (req) => R.envFor(req);
