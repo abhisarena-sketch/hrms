@@ -94,7 +94,7 @@ const EmployeeSummary: React.FC = () => {
     <div className="grid md:grid-cols-3 gap-4">
       <Panel title="Leave Balance"><Big v={available} hint="Paid leave available" /></Panel>
       <Panel title="Upcoming Holiday"><Big v={hol.loading ? '…' : hol.data ? hol.data.name : 'NA'} hint={hol.data ? fmtDate(hol.data.date) : undefined} /></Panel>
-      <Panel title="Pending Requests"><Big v={pending === 0 ? 'None' : pending} hint={pending === 0 ? 'No pending requests' : 'Awaiting approval'} /></Panel>
+      <Panel title="Pending Requests">{pending === 0 ? <p className="text-sm text-slate-500">No pending requests</p> : <Big v={pending} hint="Awaiting approval" />}</Panel>
     </div>
   );
 };
