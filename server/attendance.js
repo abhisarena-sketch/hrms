@@ -73,7 +73,7 @@ const compute = (ctx, ymd, sh, punches, prior = { late: 0, early: 0 }) => {
   const late = t.start ? Math.floor((first.at - t.start) / 6e4) : 0; // a flexible shift has no start to be late for
   if (late > r.gracePeriodMinutes) out.lateByMinutes = late;
   // too many late arrivals / early exits this month, where the configured action is a half day
-  const exceeds = (k, n, seen) => n > 0 && r[k].action === 'half_day' && seen + 1 > r[k].allowedPerMonth;
+  const exceeds = (k, n, seen) => n > 0 && r[k].action === 'half_day' && seen + 1 > (k === 'lateComing' ? 0 : r[k].allowedPerMonth); // late coming has no free marks
   // every late arrival costs a half day; each r.lateLopAfter-th late mark in a month costs the whole day (unpaid)
   const lopDay = out.lateByMinutes > 0 && (prior.late + 1) % r.lateLopAfter === 0;
   if (!out.checkOut) return { ...out, status: lopDay ? 'absent' : exceeds('lateComing', out.lateByMinutes, prior.late) ? 'half_day' : 'present' }; // in progress; shownStatus() turns it into a missed punch later
@@ -129,6 +129,7 @@ const daysFor = async (ctx, emps, from, to) => {
   const [rows, leaves, legacy, codes, requests] = await Promise.all([Attendance.find(q), LeaveRecord.find(q).lean(), AttendanceRecord.find(q).lean(), AttendanceCode.find({ organizationId: ctx.orgId }).lean(),
     // Phase 6: approved leave (read, never written here: cancelling a leave simply stops it applying, so the day recalculates)
     LeaveRequest.find({ organizationId: ctx.orgId, employee: q.employee, status: 'approved', fromDate: { $lte: q.date.$lte }, toDate: { $gte: q.date.$gte } }).select('employee dates halfDay').lean()]);
+  for (const r of rows) if (r.checkIn && !r.checkOut && !r.statusOverride) await refresh(ctx, r); // an open day is re-derived so rule changes show without another punch
   const key = (e, d) => `${e}|${ymdOf(d)}`;
   const approved = new Map(requests.flatMap((r) => r.dates.map((d) => [key(r.employee, d.date), r.halfDay])));
   const rowBy = new Map(rows.map((r) => [key(r.employee, r.date), r]));
