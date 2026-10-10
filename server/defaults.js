@@ -5,7 +5,7 @@ const { Master, AttendanceCode, LeaveType, LeavePolicy, Shift, ApprovalWorkflow,
 const attendanceDefaults = (workingDays = [1, 2, 3, 4, 5]) => ({
   workingDays, weeklyOff: [0, 1, 2, 3, 4, 5, 6].filter((d) => !workingDays.includes(d)),
   shiftStart: '09:30', shiftEnd: '18:00', gracePeriodMinutes: 15,
-  lateComing: { allowedPerMonth: 3, action: 'half_day' }, earlyLeaving: { allowedPerMonth: 3, action: 'half_day' },
+  lateComing: { allowedPerMonth: 0, action: 'half_day' }, earlyLeaving: { allowedPerMonth: 3, action: 'half_day' },
   minimumWorkingHours: 4, halfDayHours: 4.5, fullDayHours: 8,
 });
 
@@ -13,13 +13,6 @@ const JOB_LEVELS = [['L1', 'Entry level'], ['L2', 'Associate'], ['L3', 'Senior']
 const ATTENDANCE_CODES = [['P', 'Present', 'present'], ['A', 'Absent', 'absent'], ['HD', 'Half Day', 'half_day'], ['L', 'On Leave', 'leave'], ['WO', 'Weekly Off', 'weekly_off'], ['H', 'Holiday', 'holiday']];
 // [name, code, paid, entitlement, accrual, carryForward, maxCarry, encashment, approval]
 const LEAVE_TYPES = [
-  ['Casual Leave', 'CL', true, 12, 'monthly', false, 0, false, true],
-  ['Sick Leave', 'SL', true, 12, 'yearly', false, 0, false, true],
-  ['Earned Leave', 'EL', true, 18, 'monthly', true, 30, true, true],
-  ['Privilege Leave', 'PL', true, 15, 'yearly', true, 15, true, true],
-  ['Maternity Leave', 'ML', true, 182, 'yearly', false, 0, false, true],
-  ['Paternity Leave', 'PTL', true, 15, 'yearly', false, 0, false, true],
-  ['Loss of Pay', 'LOP', false, 0, 'none', false, 0, false, true],
   ['Paid Leave', 'PDL', true, 12, 'monthly', false, 0, false, true], // 1 per month
   ['Unpaid Leave', 'UPL', false, 0, 'none', false, 0, false, true],
 ];

@@ -59,11 +59,14 @@ describe('punches and hours', () => {
     await hr.put('/api/attendance/config').send({ fullDayHours: 8, halfDayHours: 4.5, minimumWorkingHours: 4 });
   });
 
-  test('too many late arrivals in a month make the day a half day (configured action)', async () => {
+  test('each late arrival is a half day and every third late mark is a full unpaid day', async () => {
     const e = await emp('RLC0008');
-    for (const d of ['2026-02-09', '2026-02-10', '2026-02-11']) assert.equal((await punches(e, d, [['check_in', '10:00'], ['check_out', '18:30']])).status, 'present');
-    const fourth = await punches(e, '2026-02-12', [['check_in', '10:00'], ['check_out', '18:30']]);
-    assert.equal(fourth.lateByMinutes, 30); assert.equal(fourth.status, 'half_day'); // allowedPerMonth = 3
+    const late = (d) => punches(e, d, [['check_in', '10:00'], ['check_out', '18:30']]);
+    assert.equal((await late('2026-02-09')).status, 'half_day');
+    assert.equal((await late('2026-02-10')).status, 'half_day');
+    const third = await late('2026-02-11');
+    assert.equal(third.lateByMinutes, 30); assert.equal(third.status, 'absent');
+    assert.equal((await late('2026-02-12')).status, 'half_day');
   });
 
   test('an unclosed session from a finished shift is a Missed Punch and no longer blocks check-in', async () => {

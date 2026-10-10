@@ -80,7 +80,7 @@ async function seed({ reset = false, accrue = false } = {}) {
   org.defaultHolidayCalendarId = cals['']; await org.save();
 
   // Shifts are defined but not assigned: until HR assigns one, everybody follows the organization's attendance rules (the "General" default).
-  const rule = { lateComing: { allowedPerMonth: 3, action: 'half_day' }, earlyLeaving: { allowedPerMonth: 3, action: 'half_day' } };
+  const rule = { lateComing: { allowedPerMonth: 0, action: 'half_day' }, earlyLeaving: { allowedPerMonth: 3, action: 'half_day' } };
   const shifts = await Shift.insertMany([
     { name: 'Evening Shift', code: 'EVE', type: 'fixed', startTime: '14:00', endTime: '22:00', breakMinutes: 30, workingHours: 7.5, minimumWorkingHours: 4, halfDayHours: 4, graceMinutes: 10, ...rule },
     { name: 'Night Shift', code: 'NIGHT', type: 'overnight', startTime: '22:00', endTime: '06:00', breakMinutes: 30, workingHours: 7.5, minimumWorkingHours: 4, halfDayHours: 4, graceMinutes: 10, ...rule },
@@ -123,15 +123,7 @@ async function seed({ reset = false, accrue = false } = {}) {
     organizationId: org._id, employee: emps[n - 1]._id, employeeCode: emps[n - 1].employeeId, employer, designation, employmentType,
     dateOfJoining: new Date(from), dateOfLeaving: new Date(to), lastDrawnSalary, reasonForLeaving, location,
   })));
-  // Leave policies: permanent staff, contract/other staff, and gender-specific leave. Rules left blank follow the leave type.
-  const lt = Object.fromEntries((await LeaveType.find({ organizationId: org._id }).lean()).map((t) => [t.code, t._id]));
-  const rules = (...codes) => codes.map((c) => ({ leaveTypeId: lt[c] }));
-  await LeavePolicy.insertMany([
-    { name: 'Permanent Employees', employeeTypeIds: [typ.Permanent], rules: rules('CL', 'SL', 'EL', 'PL', 'LOP') },
-    { name: 'Contract & Other Staff', employeeTypeIds: [typ.Contract, typ.Consultant, typ.Intern, typ.Temporary], rules: [{ leaveTypeId: lt.CL, entitlement: 6 }, { leaveTypeId: lt.SL, entitlement: 6 }, { leaveTypeId: lt.LOP }] },
-    { name: 'Maternity', gender: 'female', rules: [{ leaveTypeId: lt.ML, minServiceMonths: 6 }] },
-    { name: 'Paternity', gender: 'male', rules: rules('PTL') },
-  ].map((p) => ({ organizationId: org._id, ...p })));
+  // Leave: every employee gets the default 'Paid & Unpaid Leave' policy from seedDefaults (1 paid day a month, the rest unpaid).
   // Balances come from the accrual run; the demo database runs it once so people have something to apply against (tests call it themselves).
   if (accrue) await require('./leave').runAccrual(org._id, { asOf: require('./attendance').ymdIn(new Date(), org.timezone) });
   await Notification.create({ organizationId: org._id, audience: 'admins', title: 'Welcome to Roy Legal HRMS', message: 'Employee Core (profiles, documents, import/export) and organization configuration are live. Attendance, Leave and Payroll are coming soon.' });

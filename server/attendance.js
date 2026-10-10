@@ -52,7 +52,7 @@ const shiftTimes = (ctx, ymd, sh) => (sh.flexible ? {} : { start: zonedToUtc(ymd
 const rulesOf = (ctx, sh) => {
   const r = ctx.rules, own = (x) => (x?.action ? x : undefined);
   return { gracePeriodMinutes: sh.graceMinutes ?? r.gracePeriodMinutes, lateComing: own(sh.lateComing) ?? r.lateComing, earlyLeaving: own(sh.earlyLeaving) ?? r.earlyLeaving,
-    minimumWorkingHours: sh.minimumWorkingHours ?? r.minimumWorkingHours, halfDayHours: sh.halfDayHours ?? r.halfDayHours, fullDayHours: sh.fullDayHours ?? r.fullDayHours };
+    lateLopAfter: sh.lateLopAfter ?? 3, minimumWorkingHours: sh.minimumWorkingHours ?? r.minimumWorkingHours, halfDayHours: sh.halfDayHours ?? r.halfDayHours, fullDayHours: sh.fullDayHours ?? r.fullDayHours };
 };
 
 const MISSED_AFTER_MS = 8 * 36e5; // an unclosed session counts as a missed punch this long after the shift ends (or after a late check-in)
@@ -74,7 +74,9 @@ const compute = (ctx, ymd, sh, punches, prior = { late: 0, early: 0 }) => {
   if (late > r.gracePeriodMinutes) out.lateByMinutes = late;
   // too many late arrivals / early exits this month, where the configured action is a half day
   const exceeds = (k, n, seen) => n > 0 && r[k].action === 'half_day' && seen + 1 > r[k].allowedPerMonth;
-  if (!out.checkOut) return { ...out, status: exceeds('lateComing', out.lateByMinutes, prior.late) ? 'half_day' : 'present' }; // in progress (a late arrival already costs the half day); shownStatus() turns it into a missed punch later
+  // every late arrival costs a half day; each r.lateLopAfter-th late mark in a month costs the whole day (unpaid)
+  const lopDay = out.lateByMinutes > 0 && (prior.late + 1) % r.lateLopAfter === 0;
+  if (!out.checkOut) return { ...out, status: lopDay ? 'absent' : exceeds('lateComing', out.lateByMinutes, prior.late) ? 'half_day' : 'present' }; // in progress; shownStatus() turns it into a missed punch later
   let breakMs = 0, away = null;
   for (const p of ps) {
     if (p.at < first.at || p.at > out.checkOut) continue;
@@ -91,7 +93,8 @@ const compute = (ctx, ymd, sh, punches, prior = { late: 0, early: 0 }) => {
   else if (eff >= r.fullDayHours) status = 'present';
   else if (eff >= r.halfDayHours) status = 'half_day';
   else status = 'absent';
-  if (status === 'present' && (exceeds('lateComing', out.lateByMinutes, prior.late) || exceeds('earlyLeaving', out.earlyByMinutes, prior.early))) status = 'half_day';
+  if (lopDay) status = 'absent';
+  else if (status === 'present' && (exceeds('lateComing', out.lateByMinutes, prior.late) || exceeds('earlyLeaving', out.earlyByMinutes, prior.early))) status = 'half_day';
   return { ...out, status };
 };
 
