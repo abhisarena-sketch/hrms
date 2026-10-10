@@ -62,6 +62,9 @@ for (const p of ['leavePolicy', 'leaveManage']) PERMISSIONS[p] = HR; // Phase 6:
 PERMISSIONS.attendanceIntegration = HR; // Phase 7: integrations, employee mapping, unmapped records, sync logs, manual import
 PERMISSIONS.reportSchedule = HR; // Phase 8: scheduled reports
 PERMISSIONS.musterLock = HR; // Phase 8: lock / unlock a month's Muster Roll
+PERMISSIONS.ctcConfig = ['super_admin']; // creating salary structures: CTC components, formulas, PF configuration, minimum-wage rules
+PERMISSIONS.ctcAssign = ['super_admin']; // assigning a salary structure to an employee
+PERMISSIONS.ctcCalculate = ['super_admin']; // running the calculation. Every other role may only see the CTC assigned to them
 PERMISSIONS.employeeExport = HR;
 PERMISSIONS.sensitiveExport = ['super_admin']; // Aadhaar/PAN in exports: a separate, narrower permission
 const can = (perm) => (req, _res, next) => {

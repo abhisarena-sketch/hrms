@@ -678,4 +678,94 @@ const ReportRun = mongoose.model('ReportRun', (() => {
   return s;
 })());
 
-module.exports = { Separation, SEP_TYPES, CLEARANCE, PlatformAdmin, PlatformSession, PlatformAuditLog, ReportSchedule, ReportRun, REPORT_FORMATS, REPORT_FREQUENCIES, AttendanceIntegration, IntegrationSync, EmployeeMapping, ExternalPunch, INTEGRATION_TYPES, INTEGRATION_HEALTH, LeavePolicy, LeaveRequest, LeaveBalance, LeaveTransaction, LEAVE_STATUSES, TXN_TYPES, SHIFT_TYPES, Shift, ShiftRotation, ShiftAssignment, ShiftChange, AttendanceLock, AttendanceChange, SOURCES, ATT_STATUSES, REG_TYPES, Attendance, AttendancePunch, Regularization, Organization, Counter, User, Session, Master, KINDS, HolidayCalendar, AttendanceCode, AttendanceConfig, LeaveType, ApprovalWorkflow, LeaveRecord, AttendanceRecord, Employee, EmployeeDocument, FORMER, PreviousEmployment, AuditLog, Notification };
+// ---------- Compensation: CTC components, PF / statutory configuration, minimum-wage rules ----------
+// Nothing here carries a salary value, rate or formula: HR/Admin configures all of it per organization (see ctc.js for the engine).
+const CTC_TYPES = ['earning', 'deduction', 'employer_contribution', 'benefit', 'reimbursement', 'employer_cost', 'informational'];
+const CTC_CALC = ['fixed', 'percentage', 'formula', 'manual', 'statutory'];
+const CTC_FREQ = ['monthly', 'quarterly', 'half_yearly', 'annual', 'one_time', 'manual'];
+const CTC_CATEGORIES = ['fixed', 'variable', 'bonus', 'incentive'];
+const CtcComponent = mongoose.model('CtcComponent', (() => {
+  const s = new Schema({
+    organizationId: org,
+    name: { type: String, required: true, trim: true },
+    code: { type: String, required: true },
+    description: String,
+    type: { type: String, enum: CTC_TYPES, required: true },
+    category: { type: String, enum: [...CTC_CATEGORIES, ''], default: '' }, // optional tag for the variable-pay / bonus / incentive breakdown
+    calculationType: { type: String, enum: CTC_CALC, required: true },
+    amount: Number,                                  // fixed
+    percentage: Number, percentOf: String,           // percentage: % of another component (code)
+    formula: String,                                 // formula
+    statutory: { _id: false, kind: { type: String, enum: ['pf'] }, side: { type: String, enum: ['employee', 'employer'] } },
+    frequency: { type: String, enum: CTC_FREQ, required: true },
+    annualPeriods: Number,                           // overrides how many times a year the amount is paid (needed for "manual" frequency)
+    includeInCtc: { type: Boolean, default: true },
+    basicWage: { type: Boolean, default: false },    // counts as "basic" for the minimum-basic check
+    effectiveFrom: { type: Date, required: true }, effectiveTo: Date,
+    status: { type: String, enum: ['active', 'inactive'], default: 'inactive' },
+    displayOrder: { type: Number, default: 0 },
+    roundingRule: { type: String, enum: ['none', 'nearest', 'up', 'down'], default: 'nearest' },
+    decimalPrecision: { type: Number, default: 2, min: 0, max: 6 },
+    minValue: Number, maxValue: Number, minPercent: Number, maxPercent: Number, // percent limits are relative to percentOf
+    createdBy: { type: ObjectId, ref: 'User' }, createdByName: String, updatedBy: { type: ObjectId, ref: 'User' }, updatedByName: String,
+  }, { timestamps: true });
+  s.index({ organizationId: 1, code: 1 }, { unique: true });
+  return s;
+})());
+
+// Statutory configuration. Only values and scope live here; the contribution rule itself is generic (rate x wage up to a ceiling, capped).
+const PfConfig = mongoose.model('PfConfig', (() => {
+  const s = new Schema({
+    organizationId: org,
+    name: { type: String, trim: true },
+    employeeRate: { type: Number, required: true, min: 0 }, employerRate: { type: Number, required: true, min: 0 }, // percent
+    wageCeiling: Number, maxContribution: Number,    // blank = no limit
+    applicableComponents: [String],                  // component codes that make up the PF wage
+    employeeCategory: { type: String, default: '' }, state: { type: String, default: '' }, // blank = applies to all
+    effectiveFrom: { type: Date, required: true }, effectiveTo: Date,
+    status: { type: String, enum: ['active', 'inactive'], default: 'active' },
+    createdByName: String, updatedByName: String,
+  }, { timestamps: true });
+  s.index({ organizationId: 1, state: 1, effectiveFrom: -1 });
+  return s;
+})());
+
+const WAGE_PERIODS = ['monthly', 'daily', 'hourly'];
+const WAGE_ENFORCEMENT = ['warning', 'block', 'auto_adjust'];
+const WageRule = mongoose.model('WageRule', (() => {
+  const s = new Schema({
+    organizationId: org,
+    state: { type: String, default: '' }, zone: { type: String, default: '' },
+    employmentCategory: { type: String, default: '' }, skillCategory: { type: String, default: '' }, jobCategory: { type: String, default: '' }, // blank = any
+    minimumWage: { type: Number, required: true, min: 0 },
+    wagePeriod: { type: String, enum: WAGE_PERIODS, default: 'monthly' },
+    daysPerMonth: { type: Number, default: 26 }, hoursPerDay: { type: Number, default: 8 }, // to compare a monthly wage with a daily / hourly minimum
+    minimumBasic: Number, minimumGross: Number,      // monthly
+    applicableComponents: [String],                  // codes that count as "wage"; blank = all earnings
+    effectiveFrom: { type: Date, required: true }, effectiveTo: Date,
+    status: { type: String, enum: ['active', 'inactive'], default: 'active' },
+    enforcement: { type: String, enum: WAGE_ENFORCEMENT, default: 'warning' },
+    source: String,                                  // e.g. "saralweb" for imported rules
+    createdByName: String, updatedByName: String,
+  }, { timestamps: true });
+  s.index({ organizationId: 1, state: 1, effectiveFrom: -1 });
+  return s;
+})());
+
+// A salary structure assigned to one employee. The calculated result is frozen at assignment time (snapshot), so later changes to
+// components, PF or wage rules never alter what was assigned. The current assignment is the latest one that has taken effect.
+const CtcAssignment = mongoose.model('CtcAssignment', (() => {
+  const s = new Schema({
+    organizationId: org,
+    employeeId: { type: ObjectId, ref: 'Employee', required: true }, employeeCode: String,
+    effectiveFrom: { type: Date, required: true },
+    inputs: { type: Schema.Types.Mixed, default: {} },   // per-employee amounts (fixed overrides, manual components)
+    context: { type: Schema.Types.Mixed, default: {} },  // state, zone, categories used for PF / minimum-wage lookups
+    snapshot: { type: Schema.Types.Mixed, required: true },
+    assignedBy: { type: ObjectId, ref: 'User' }, assignedByName: String,
+  }, { timestamps: true });
+  s.index({ organizationId: 1, employeeId: 1, effectiveFrom: 1 }, { unique: true });
+  return s;
+})());
+
+module.exports = { CtcAssignment, CtcComponent, PfConfig, WageRule, CTC_TYPES, CTC_CALC, CTC_FREQ, CTC_CATEGORIES, WAGE_PERIODS, WAGE_ENFORCEMENT, Separation, SEP_TYPES, CLEARANCE, PlatformAdmin, PlatformSession, PlatformAuditLog, ReportSchedule, ReportRun, REPORT_FORMATS, REPORT_FREQUENCIES, AttendanceIntegration, IntegrationSync, EmployeeMapping, ExternalPunch, INTEGRATION_TYPES, INTEGRATION_HEALTH, LeavePolicy, LeaveRequest, LeaveBalance, LeaveTransaction, LEAVE_STATUSES, TXN_TYPES, SHIFT_TYPES, Shift, ShiftRotation, ShiftAssignment, ShiftChange, AttendanceLock, AttendanceChange, SOURCES, ATT_STATUSES, REG_TYPES, Attendance, AttendancePunch, Regularization, Organization, Counter, User, Session, Master, KINDS, HolidayCalendar, AttendanceCode, AttendanceConfig, LeaveType, ApprovalWorkflow, LeaveRecord, AttendanceRecord, Employee, EmployeeDocument, FORMER, PreviousEmployment, AuditLog, Notification };

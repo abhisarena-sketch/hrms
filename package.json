@@ -8,6 +8,7 @@
     "server": "node server/index.js",
     "dev": "node server/index.js",
     "seed": "node server/seed.js",
+    "import:wages": "node server/importWages.js",
     "seed:defaults": "node server/defaults.js",
     "build": "npm --prefix client run build",
     "lint": "npm --prefix client run lint",

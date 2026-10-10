@@ -28,6 +28,7 @@ import { SeparationPage } from './pages/Separation';
 import { MusterRollPage } from './pages/Muster';
 import { ReportPage, ReportsDashboardPage } from './pages/Reports';
 import { ScheduledReportsPage } from './pages/ScheduledReports';
+import { CalculationPreviewPage, CtcAssignmentPage, MyCtcPage, CtcComponentsPage, FormulaBuilderPage, MinimumWagePage } from './pages/Compensation';
 import { EmployeeMappingPage, ImportAttendancePage, IntegrationLogsPage, IntegrationsPage, UnmappedRecordsPage } from './pages/Integrations';
 
 const useHash = () => {
@@ -43,9 +44,10 @@ const SOON: Record<string, string> = {
 };
 // Routes the server will refuse for a given effective role; mirrored here only to avoid dead-end screens
 const PERM_ROUTES: Record<string, string> = { hierarchy: 'orgStructure', 'attendance-config': 'attendanceConfig', 'leave-config': 'leaveConfig', 'approval-workflows': 'approvalWorkflows', shifts: 'shiftManagement', 'shift-assignment': 'shiftManagement', 'attendance-lock': 'attendanceLock', 'leave-policies': 'leavePolicy', 'leave-manage': 'leaveManage',
-  integrations: 'attendanceIntegration', 'integration-logs': 'attendanceIntegration', 'employee-mapping': 'attendanceIntegration', 'unmapped-records': 'attendanceIntegration', 'import-attendance': 'attendanceIntegration', 'scheduled-reports': 'reportSchedule' };
+  integrations: 'attendanceIntegration', 'integration-logs': 'attendanceIntegration', 'employee-mapping': 'attendanceIntegration', 'unmapped-records': 'attendanceIntegration', 'import-attendance': 'attendanceIntegration', 'scheduled-reports': 'reportSchedule',
+  'ctc-components': 'ctcConfig', 'minimum-wage': 'ctcConfig', 'formula-builder': 'ctcConfig', 'calculation-preview': 'ctcCalculate', 'ctc-assignment': 'ctcAssign' };
 const ADMIN_ONLY = ['org-settings', 'audit-logs', 'employees/new', 'employees/import', 'system-settings'];
-const NO_EMPLOYEE = ['employees', 'attendance-dashboard', 'leave-approvals', 'reports-dashboard', 'muster-roll', 'scheduled-reports', 'users', 'org-settings', 'day-records', 'approval-workflows', 'audit-logs', 'system-settings'];
+const NO_EMPLOYEE = ['employees', 'attendance-dashboard', 'leave-approvals', 'reports-dashboard', 'muster-roll', 'scheduled-reports', 'users', 'org-settings', 'day-records', 'approval-workflows', 'audit-logs', 'system-settings', 'ctc-components', 'minimum-wage', 'formula-builder', 'calculation-preview', 'ctc-assignment'];
 
 const Shell: React.FC = () => {
   const { me, role, can } = useAuth();
@@ -90,6 +92,12 @@ const Shell: React.FC = () => {
   else if (key === 'leave-balance') page = <LeaveBalancePage />;
   else if (key === 'leave-policies') page = <LeavePoliciesPage />;
   else if (key === 'leave-manage') page = <LeaveManagePage />;
+  else if (key === 'ctc-components') page = <CtcComponentsPage />;
+  else if (key === 'minimum-wage') page = <MinimumWagePage />;
+  else if (key === 'formula-builder') page = <FormulaBuilderPage />;
+  else if (key === 'calculation-preview') page = <CalculationPreviewPage />;
+  else if (key === 'ctc-assignment') page = <CtcAssignmentPage />;
+  else if (key === 'my-ctc') page = <MyCtcPage />;
   else if (key === 'separation') page = <SeparationPage />;
   else if (key === 'regularization') page = <RegularizationPage key={query} initialDate={new URLSearchParams(query).get('date') || undefined} />;
   else if (key === 'users') page = <UsersPage />;

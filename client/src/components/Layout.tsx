@@ -55,7 +55,15 @@ const NAV: (Item | Group)[] = [
     { path: 'leave-policies', label: 'Leave Policies', icon: ScrollText, perm: 'leavePolicy' },
     { path: 'leave-config', label: 'Leave Configuration', icon: Cog, perm: 'leaveConfig' },
   ] },
+  { label: 'Compensation', icon: Wallet, roles: ['super_admin'], items: [
+    { path: 'ctc-components', label: 'CTC Components', icon: Layers, perm: 'ctcConfig' },
+    { path: 'minimum-wage', label: 'Minimum Wage', icon: Scale, perm: 'ctcConfig' },
+    { path: 'formula-builder', label: 'Formula Builder', icon: Cog, perm: 'ctcConfig' },
+    { path: 'ctc-assignment', label: 'CTC Assignment', icon: Users, perm: 'ctcAssign' },
+    { path: 'calculation-preview', label: 'Calculation Preview', icon: Grid3x3, perm: 'ctcCalculate' },
+  ] },
   { path: 'separation', label: 'Separation', icon: LogOut },
+  { path: 'my-ctc', label: 'My CTC', icon: Wallet },
   { path: 'payroll', label: 'Payroll', icon: Wallet },
   { label: 'Reports', icon: FileBarChart, roles: ['super_admin', 'hr_admin', 'manager'], items: [
     { path: 'reports-dashboard', label: 'Reports Dashboard', icon: FileBarChart },
