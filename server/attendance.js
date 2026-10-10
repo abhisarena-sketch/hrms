@@ -72,7 +72,9 @@ const compute = (ctx, ymd, sh, punches, prior = { late: 0, early: 0 }) => {
   const t = shiftTimes(ctx, ymd, sh);
   const late = t.start ? Math.floor((first.at - t.start) / 6e4) : 0; // a flexible shift has no start to be late for
   if (late > r.gracePeriodMinutes) out.lateByMinutes = late;
-  if (!out.checkOut) return { ...out, status: 'present' }; // in progress; shownStatus() turns it into a missed punch later
+  // too many late arrivals / early exits this month, where the configured action is a half day
+  const exceeds = (k, n, seen) => n > 0 && r[k].action === 'half_day' && seen + 1 > r[k].allowedPerMonth;
+  if (!out.checkOut) return { ...out, status: exceeds('lateComing', out.lateByMinutes, prior.late) ? 'half_day' : 'present' }; // in progress (a late arrival already costs the half day); shownStatus() turns it into a missed punch later
   let breakMs = 0, away = null;
   for (const p of ps) {
     if (p.at < first.at || p.at > out.checkOut) continue;
@@ -89,8 +91,6 @@ const compute = (ctx, ymd, sh, punches, prior = { late: 0, early: 0 }) => {
   else if (eff >= r.fullDayHours) status = 'present';
   else if (eff >= r.halfDayHours) status = 'half_day';
   else status = 'absent';
-  // too many late arrivals / early exits this month, where the configured action is a half day
-  const exceeds = (k, n, seen) => n > 0 && r[k].action === 'half_day' && seen + 1 > r[k].allowedPerMonth;
   if (status === 'present' && (exceeds('lateComing', out.lateByMinutes, prior.late) || exceeds('earlyLeaving', out.earlyByMinutes, prior.early))) status = 'half_day';
   return { ...out, status };
 };
