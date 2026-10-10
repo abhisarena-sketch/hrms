@@ -211,6 +211,8 @@ const Employee = mongoose.model('Employee', (() => {
     aadhaarEnc: String, aadhaarHint: String, // hint = last 4 digits
     panEnc: String, panHint: String,         // hint = the 4 digits in the middle
     aadhaarIdx: String, panIdx: String, // HMAC blind indexes: enforce one Aadhaar/PAN per employee per org
+    payrollEligible: { type: Boolean, default: true }, // Super Admin can hold an employee out of payroll (with a reason, audited)
+    bank: { _id: false, name: String, accountHint: String, ifsc: String }, // only the last digits of the account; read by the payroll bank-information check
     searchText: { type: String, index: true },
     contactText: String, // personal email + phone; searchable by HR/Admin only
   }, { timestamps: true });
@@ -257,6 +259,7 @@ const AuditLog = mongoose.model('AuditLog', new Schema({
   employeeId: ObjectId, employeeCode: String, employeeName: String,
   action: { type: String, required: true },
   detail: String,
+  reason: String, payrollMonth: String, // payroll actions: why, and which period
   at: { type: Date, default: Date.now, index: true },
 }));
 
@@ -768,4 +771,102 @@ const CtcAssignment = mongoose.model('CtcAssignment', (() => {
   return s;
 })());
 
-module.exports = { CtcAssignment, CtcComponent, PfConfig, WageRule, CTC_TYPES, CTC_CALC, CTC_FREQ, CTC_CATEGORIES, WAGE_PERIODS, WAGE_ENFORCEMENT, Separation, SEP_TYPES, CLEARANCE, PlatformAdmin, PlatformSession, PlatformAuditLog, ReportSchedule, ReportRun, REPORT_FORMATS, REPORT_FREQUENCIES, AttendanceIntegration, IntegrationSync, EmployeeMapping, ExternalPunch, INTEGRATION_TYPES, INTEGRATION_HEALTH, LeavePolicy, LeaveRequest, LeaveBalance, LeaveTransaction, LEAVE_STATUSES, TXN_TYPES, SHIFT_TYPES, Shift, ShiftRotation, ShiftAssignment, ShiftChange, AttendanceLock, AttendanceChange, SOURCES, ATT_STATUSES, REG_TYPES, Attendance, AttendancePunch, Regularization, Organization, Counter, User, Session, Master, KINDS, HolidayCalendar, AttendanceCode, AttendanceConfig, LeaveType, ApprovalWorkflow, LeaveRecord, AttendanceRecord, Employee, EmployeeDocument, FORMER, PreviousEmployment, AuditLog, Notification };
+// ---------- Payroll (Phase 1) ----------
+const PAYROLL_STATUSES = ['draft', 'processing', 'calculated', 'under_review', 'approved', 'finalized', 'cancelled'];
+const ACTIVE_PERIOD = ['draft', 'processing', 'calculated', 'under_review', 'approved', 'finalized']; // everything except cancelled
+const PAYROLL_INPUT_TYPES = ['bonus', 'incentive', 'variable_pay', 'reimbursement', 'other_earning', 'other_deduction', 'arrears', 'recovery', 'manual_adjustment', 'lop_adjustment'];
+const PROMETHOD = ['calendar_days', 'fixed_days', 'working_days'];
+const PAYROLL_EXC = ['no_salary_structure', 'invalid_salary_structure', 'formula_error', 'missing_employee_info', 'missing_bank_info', 'minimum_wage', 'missing_attendance', 'missing_leave_info', 'invalid_input', 'negative_net_pay', 'duplicate_record', 'calculation_error', 'missing_punch'];
+
+// How the organization wants a partial month divided. One document per organization; created on first use with these defaults.
+const PayrollConfig = mongoose.model('PayrollConfig', new Schema({
+  organizationId: { ...org, unique: true },
+  prorationMethod: { type: String, enum: PROMETHOD, default: 'calendar_days' }, // days in the period | a fixed day count | working days of the period
+  fixedDays: { type: Number, default: 30, min: 1, max: 31 },
+  requireBankInfo: { type: Boolean, default: false },
+  includedEmployeeTypes: [{ type: ObjectId, ref: 'Master' }], // empty = every employee type
+}, { timestamps: true }), 'payroll_config');
+
+const PayrollPeriod = mongoose.model('PayrollPeriod', (() => {
+  const s = new Schema({
+    organizationId: org,
+    payrollMonth: { type: String, required: true, match: /^\d{4}-\d{2}$/ }, financialYear: { type: String, required: true },
+    startDate: { type: Date, required: true }, endDate: { type: Date, required: true }, cutoffDate: { type: Date, required: true }, paymentDate: { type: Date, required: true },
+    status: { type: String, enum: PAYROLL_STATUSES, default: 'draft' },
+    needsRecalc: { type: Boolean, default: false }, // a payroll input changed after the last calculation
+    calcCount: { type: Number, default: 0 }, lastCalculatedAt: Date, lastCalculatedBy: ObjectId, lastCalculatedByName: String,
+    summary: { type: Schema.Types.Mixed, default: {} }, // eligible / processed / errors and totals of the last calculation
+    config: { type: Schema.Types.Mixed }, // the payroll configuration used by the last calculation
+    reopened: [{ _id: false, at: Date, by: ObjectId, byName: String, reason: String }],
+    statusHistory: [{ _id: false, from: String, to: String, at: Date, by: ObjectId, byName: String, reason: String }],
+    createdBy: ObjectId, createdByName: String,
+  }, { timestamps: true });
+  s.index({ organizationId: 1, status: 1 });
+  s.index({ organizationId: 1, startDate: 1, endDate: 1 });
+  s.index({ organizationId: 1, payrollMonth: 1 }, { unique: true, partialFilterExpression: { status: { $in: ACTIVE_PERIOD } } }); // one live period per month
+  return s;
+})(), 'payroll_periods');
+
+const PayrollRecord = mongoose.model('PayrollRecord', (() => {
+  const s = new Schema({
+    organizationId: org,
+    payrollPeriodId: { type: ObjectId, ref: 'PayrollPeriod', required: true },
+    employeeId: { type: ObjectId, ref: 'Employee', required: true },
+    employee: Schema.Types.Mixed,       // snapshot: code, name, department, designation, location, employment type, joining / exit dates
+    status: { type: String, enum: ['calculated', 'with_exceptions', 'failed', 'skipped'], default: 'calculated' },
+    structure: Schema.Types.Mixed,      // salary structure used: the assignments, their dates and the days each covered
+    components: [Schema.Types.Mixed],   // component-wise values with their source
+    proration: Schema.Types.Mixed, attendance: Schema.Types.Mixed, leave: Schema.Types.Mixed,
+    lop: Schema.Types.Mixed,            // { days, amount, sources, details }
+    earnings: Schema.Types.Mixed, deductions: Schema.Types.Mixed, employerContributions: Schema.Types.Mixed,
+    inputs: [Schema.Types.Mixed],       // the payroll inputs applied
+    arrears: { type: Number, default: 0 }, recoveries: { type: Number, default: 0 }, adjustments: { type: Number, default: 0 },
+    grossEarnings: { type: Number, default: 0 }, totalDeductions: { type: Number, default: 0 }, totalEmployerContributions: { type: Number, default: 0 },
+    netPay: { type: Number, default: 0 }, employerCost: { type: Number, default: 0 },
+    calcVersion: { type: Number, default: 1 }, calculatedAt: Date, calculatedBy: ObjectId, calculatedByName: String,
+    calcHistory: [{ _id: false, version: Number, at: Date, byName: String, reason: String, grossEarnings: Number, netPay: Number }],
+    finalized: { type: Boolean, default: false }, finalizedAt: Date,
+    searchText: String,
+  }, { timestamps: true });
+  s.index({ organizationId: 1, payrollPeriodId: 1, employeeId: 1 }, { unique: true });
+  s.index({ organizationId: 1, employeeId: 1 });
+  s.index({ organizationId: 1, payrollPeriodId: 1 });
+  s.index({ organizationId: 1, status: 1 });
+  s.pre('save', function () { if (!this.isNew && this.finalized && !this.$locals.allowFinalized) throw Object.assign(new Error('A finalized payroll record is read-only'), { status: 423 }); });
+  return s;
+})(), 'payroll_records');
+
+const PayrollInput = mongoose.model('PayrollInput', (() => {
+  const s = new Schema({
+    organizationId: org,
+    payrollPeriodId: { type: ObjectId, ref: 'PayrollPeriod', required: true },
+    employeeId: { type: ObjectId, ref: 'Employee', required: true }, employeeCode: String,
+    type: { type: String, enum: PAYROLL_INPUT_TYPES, required: true },
+    amount: { type: Number, required: true }, // rupees; days for lop_adjustment; signed for manual_adjustment and lop_adjustment
+    reason: String, description: String,
+    voided: { type: Boolean, default: false }, voidedAt: Date, voidedByName: String, voidReason: String,
+    createdBy: ObjectId, createdByName: String,
+  }, { timestamps: true });
+  s.index({ organizationId: 1, payrollPeriodId: 1, employeeId: 1 });
+  s.index({ organizationId: 1, employeeId: 1 });
+  return s;
+})(), 'payroll_inputs');
+
+const PayrollException = mongoose.model('PayrollException', (() => {
+  const s = new Schema({
+    organizationId: org,
+    payrollPeriodId: { type: ObjectId, ref: 'PayrollPeriod', required: true },
+    employeeId: { type: ObjectId, ref: 'Employee' }, employeeCode: String, employeeName: String,
+    code: { type: String, enum: PAYROLL_EXC, required: true },
+    severity: { type: String, enum: ['error', 'warning'], default: 'error' }, // errors must be waived (or fixed and recalculated) before finalization
+    message: { type: String, required: true },
+    status: { type: String, enum: ['open', 'waived'], default: 'open' },
+    handledBy: ObjectId, handledByName: String, handledAt: Date, note: String,
+  }, { timestamps: true });
+  s.index({ organizationId: 1, payrollPeriodId: 1, status: 1 });
+  s.index({ organizationId: 1, employeeId: 1 });
+  s.index({ organizationId: 1, status: 1 });
+  return s;
+})(), 'payroll_exceptions');
+
+module.exports = { PayrollConfig, PayrollPeriod, PayrollRecord, PayrollInput, PayrollException, PAYROLL_STATUSES, ACTIVE_PERIOD, PAYROLL_INPUT_TYPES, PROMETHOD, PAYROLL_EXC, CtcAssignment, CtcComponent, PfConfig, WageRule, CTC_TYPES, CTC_CALC, CTC_FREQ, CTC_CATEGORIES, WAGE_PERIODS, WAGE_ENFORCEMENT, Separation, SEP_TYPES, CLEARANCE, PlatformAdmin, PlatformSession, PlatformAuditLog, ReportSchedule, ReportRun, REPORT_FORMATS, REPORT_FREQUENCIES, AttendanceIntegration, IntegrationSync, EmployeeMapping, ExternalPunch, INTEGRATION_TYPES, INTEGRATION_HEALTH, LeavePolicy, LeaveRequest, LeaveBalance, LeaveTransaction, LEAVE_STATUSES, TXN_TYPES, SHIFT_TYPES, Shift, ShiftRotation, ShiftAssignment, ShiftChange, AttendanceLock, AttendanceChange, SOURCES, ATT_STATUSES, REG_TYPES, Attendance, AttendancePunch, Regularization, Organization, Counter, User, Session, Master, KINDS, HolidayCalendar, AttendanceCode, AttendanceConfig, LeaveType, ApprovalWorkflow, LeaveRecord, AttendanceRecord, Employee, EmployeeDocument, FORMER, PreviousEmployment, AuditLog, Notification };

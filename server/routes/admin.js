@@ -132,7 +132,7 @@ router.get('/audit', allow(...ADMIN), async (req, res) => {
   const [items, total, actions] = await Promise.all([
     AuditLog.find(filter).sort({ at: -1 }).skip(skip).limit(limit).lean(), AuditLog.countDocuments(filter), AuditLog.distinct('action', { organizationId: req.org }),
   ]);
-  res.json({ items: items.map((a) => ({ id: a._id, user: a.userName, employee: a.employeeCode ? `${a.employeeCode} - ${a.employeeName}` : null, action: a.action, detail: a.detail, at: a.at })), total, page, pages: Math.max(Math.ceil(total / limit), 1), actions: actions.sort() });
+  res.json({ items: items.map((a) => ({ id: a._id, user: a.userName, employee: a.employeeCode ? `${a.employeeCode} - ${a.employeeName}` : null, action: a.action, detail: a.detail, period: a.payrollMonth, reason: req.role === 'super_admin' ? a.reason : undefined, at: a.at })), total, page, pages: Math.max(Math.ceil(total / limit), 1), actions: actions.sort() });
 });
 
 // ---------- notifications ----------

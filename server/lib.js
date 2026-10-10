@@ -65,6 +65,9 @@ PERMISSIONS.musterLock = HR; // Phase 8: lock / unlock a month's Muster Roll
 PERMISSIONS.ctcConfig = ['super_admin']; // creating salary structures: CTC components, formulas, PF configuration, minimum-wage rules
 PERMISSIONS.ctcAssign = ['super_admin']; // assigning a salary structure to an employee
 PERMISSIONS.ctcCalculate = ['super_admin']; // running the calculation. Every other role may only see the CTC assigned to them
+// Payroll Phase 1: Super Admin only. A read-only HR Admin permission can be added later by listing 'hr_admin' under payrollView alone.
+PERMISSIONS.payrollView = ['super_admin'];
+PERMISSIONS.payrollManage = ['super_admin']; // create, process, recalculate, adjust, review, approve, finalize, reopen, cancel, reports
 PERMISSIONS.employeeExport = HR;
 PERMISSIONS.sensitiveExport = ['super_admin']; // Aadhaar/PAN in exports: a separate, narrower permission
 const can = (perm) => (req, _res, next) => {
@@ -74,12 +77,12 @@ const can = (perm) => (req, _res, next) => {
 const permissionsFor = (role) => Object.keys(PERMISSIONS).filter((p) => PERMISSIONS[p].includes(role));
 
 // Audit entries never take free-form values from callers: detail is short, built from field names.
-const audit = (req, action, { employee, detail, user } = {}) => AuditLog.create({
+const audit = (req, action, { employee, detail, user, reason, payrollMonth } = {}) => AuditLog.create({
   organizationId: req.org || user?.organizationId,
   userId: (user || req.user)?._id, userName: (user || req.user)?.name,
   employeeId: employee?._id, employeeCode: employee?.employeeId,
   employeeName: employee ? `${employee.firstName} ${employee.lastName}` : undefined,
-  action, detail,
+  action, detail, reason: reason ? String(reason).slice(0, 300) : undefined, payrollMonth,
 });
 
 // People who have left lose their login at once; their employee record and history stay.

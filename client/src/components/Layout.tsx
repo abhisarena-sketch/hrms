@@ -64,7 +64,13 @@ const NAV: (Item | Group)[] = [
   ] },
   { path: 'separation', label: 'Separation', icon: LogOut },
   { path: 'my-ctc', label: 'My CTC', icon: Wallet },
-  { path: 'payroll', label: 'Payroll', icon: Wallet },
+  { label: 'Payroll', icon: Wallet, roles: ['super_admin'], items: [
+    { path: 'payroll', label: 'Payroll Dashboard', icon: Grid3x3, perm: 'payrollView' },
+    { path: 'payroll-periods', label: 'Payroll Periods', icon: CalendarRange, perm: 'payrollView' },
+    { path: 'payroll-process', label: 'Process Payroll', icon: Cog, perm: 'payrollView' },
+    { path: 'payroll-history', label: 'Payroll History', icon: ScrollText, perm: 'payrollView' },
+    { path: 'payroll-reports', label: 'Payroll Reports', icon: FileBarChart, perm: 'payrollView' },
+  ] },
   { label: 'Reports', icon: FileBarChart, roles: ['super_admin', 'hr_admin', 'manager'], items: [
     { path: 'reports-dashboard', label: 'Reports Dashboard', icon: FileBarChart },
     { path: 'muster-roll', label: 'Muster Roll', icon: Grid3x3 },
