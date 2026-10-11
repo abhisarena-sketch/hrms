@@ -26,7 +26,7 @@ const compView = (c) => ({
   roundingRule: c.roundingRule, decimalPrecision: c.decimalPrecision, minValue: c.minValue, maxValue: c.maxValue, minPercent: c.minPercent, maxPercent: c.maxPercent,
   createdByName: c.createdByName, updatedByName: c.updatedByName, createdAt: c.createdAt, updatedAt: c.updatedAt,
 });
-const pfView = (p) => ({ id: p._id, name: p.name, employeeRate: p.employeeRate, employerRate: p.employerRate, wageCeiling: p.wageCeiling, maxContribution: p.maxContribution, applicableComponents: p.applicableComponents, employeeCategory: p.employeeCategory, state: p.state, effectiveFrom: ymd(p.effectiveFrom), effectiveTo: ymd(p.effectiveTo), status: p.status, updatedByName: p.updatedByName || p.createdByName, updatedAt: p.updatedAt });
+const pfView = (p) => ({ id: p._id, name: p.name, employeeRate: p.employeeRate, employerRate: p.employerRate, wageCeiling: p.wageCeiling, maxContribution: p.maxContribution, epsRate: p.epsRate, epsWageCeiling: p.epsWageCeiling, version: p.version || 1, applicableComponents: p.applicableComponents, employeeCategory: p.employeeCategory, state: p.state, effectiveFrom: ymd(p.effectiveFrom), effectiveTo: ymd(p.effectiveTo), status: p.status, updatedByName: p.updatedByName || p.createdByName, updatedAt: p.updatedAt });
 const ruleView = (r) => ({ id: r._id, state: r.state, zone: r.zone, employmentCategory: r.employmentCategory, skillCategory: r.skillCategory, jobCategory: r.jobCategory, minimumWage: r.minimumWage, wagePeriod: r.wagePeriod, daysPerMonth: r.daysPerMonth, hoursPerDay: r.hoursPerDay, minimumBasic: r.minimumBasic, minimumGross: r.minimumGross, applicableComponents: r.applicableComponents, effectiveFrom: ymd(r.effectiveFrom), effectiveTo: ymd(r.effectiveTo), status: r.status, enforcement: r.enforcement, source: r.source, updatedByName: r.updatedByName || r.createdByName, updatedAt: r.updatedAt });
 
 const detail = (code, fields) => [code && `Code: ${code}`, fields?.length && `Fields: ${fields.join(', ')}`].filter(Boolean).join('; ') || undefined;
@@ -162,7 +162,8 @@ const savePf = async (req, existing) => {
   const b = req.body, errors = {}, d = {};
   d.name = str(b.name, 80) || undefined;
   for (const k of ['employeeRate', 'employerRate']) { d[k] = num(b[k]); if (!(Number.isFinite(d[k]) && d[k] >= 0 && d[k] <= 100)) errors[k] = 'Enter a percentage from 0 to 100'; }
-  nonNeg(b, 'wageCeiling', errors, d); nonNeg(b, 'maxContribution', errors, d);
+  nonNeg(b, 'wageCeiling', errors, d); nonNeg(b, 'maxContribution', errors, d); nonNeg(b, 'epsWageCeiling', errors, d);
+  d.epsRate = num(b.epsRate); if (d.epsRate !== undefined && !(Number.isFinite(d.epsRate) && d.epsRate >= 0 && d.epsRate <= 100)) errors.epsRate = 'Enter a percentage from 0 to 100';
   d.applicableComponents = codes(b.applicableComponents);
   d.state = str(b.state, 80); d.employeeCategory = str(b.employeeCategory, 80);
   shared(req, b, errors, d);
@@ -175,8 +176,15 @@ const savePf = async (req, existing) => {
     const pfs = await PfConfig.find({ organizationId: req.org, status: 'active', ...(existing && { _id: { $ne: existing._id } }) }).lean();
     try { C.orderComponents(comps, [...pfs, d]); } catch (e) { if (e instanceof C.FormulaError) errors.applicableComponents = e.message; else throw e; }
   }
+  if (!Object.keys(errors).length && d.status === 'active' && d.effectiveFrom) {
+    // two active configurations for the same state and category must not cover the same dates
+    const clash = await PfConfig.findOne({ organizationId: req.org, status: 'active', state: d.state, employeeCategory: d.employeeCategory, ...(existing && { _id: { $ne: existing._id } }),
+      effectiveFrom: { $lte: d.effectiveTo || new Date('9999-12-31') }, $or: [{ effectiveTo: null }, { effectiveTo: { $exists: false } }, { effectiveTo: { $gte: d.effectiveFrom } }] }).lean();
+    if (clash) errors.effectiveFrom = `Overlaps an active PF configuration for the same state and category (from ${ymd(clash.effectiveFrom)}${clash.effectiveTo ? ` to ${ymd(clash.effectiveTo)}` : ''}). End that one first`;
+  }
   if (Object.keys(errors).length) throw bad(errors);
   const before = existing && pfView(existing.toObject());
+  if (existing) { const snap = existing.toObject(); delete snap.history; existing.history.push({ version: existing.version || 1, at: new Date(), byName: who(req).name, snapshot: snap }); existing.version = (existing.version || 1) + 1; }
   const p = existing || new PfConfig({ organizationId: req.org, createdByName: who(req).name });
   Object.assign(p, d, { updatedByName: who(req).name });
   await p.save();

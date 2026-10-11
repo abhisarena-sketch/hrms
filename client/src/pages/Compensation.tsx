@@ -214,7 +214,7 @@ const ComponentList: React.FC = () => {
 // ---------- PF configuration ----------
 const PfForm: React.FC<{ item?: Row; comps: Row[]; onClose: () => void; onSaved: () => void }> = ({ item, comps, onClose, onSaved }) => {
   const toast = useToast();
-  const [f, setF] = useState<Row>(item ? Object.fromEntries(Object.entries(item).map(([k, v]) => [k, v ?? ''])) : { name: '', employeeRate: '', employerRate: '', wageCeiling: '', maxContribution: '', applicableComponents: [], employeeCategory: '', state: '', effectiveFrom: today(), effectiveTo: '', status: 'active' });
+  const [f, setF] = useState<Row>(item ? Object.fromEntries(Object.entries(item).map(([k, v]) => [k, v ?? ''])) : { name: '', employeeRate: '', employerRate: '', wageCeiling: '', maxContribution: '', epsRate: '', epsWageCeiling: '', applicableComponents: [], employeeCategory: '', state: '', effectiveFrom: today(), effectiveTo: '', status: 'active' });
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
   const set = (k: string, v: any) => { setF((x) => ({ ...x, [k]: v })); setErrors((e) => ({ ...e, [k]: '' })); };
@@ -232,6 +232,8 @@ const PfForm: React.FC<{ item?: Row; comps: Row[]; onClose: () => void; onSaved:
           {inp('employerRate', 'Employer PF rate (%)', { type: 'number', step: 'any', min: 0 })}
           {inp('wageCeiling', 'Wage ceiling', { type: 'number', min: 0 }, 'Blank = no ceiling')}
           {inp('maxContribution', 'Maximum contribution', { type: 'number', min: 0 }, 'Blank = no cap')}
+          {inp('epsRate', 'EPS share (%)', { type: 'number', step: 'any', min: 0 }, 'Part of the employer contribution that goes to EPS. Blank = no EPS split')}
+          {inp('epsWageCeiling', 'EPS wage ceiling', { type: 'number', min: 0 }, 'Blank = the PF wage ceiling')}
           {inp('state', 'State', {}, 'Blank = all states')}
           {inp('employeeCategory', 'Employee category', {}, 'Blank = all')}
           {inp('effectiveFrom', 'Effective from', { type: 'date' })}
@@ -247,7 +249,7 @@ const PfForm: React.FC<{ item?: Row; comps: Row[]; onClose: () => void; onSaved:
     </Modal>
   );
 };
-const PfList: React.FC = () => {
+export const PfList: React.FC = () => {
   const { data, loading, error, reload } = useAsync(() => api<Row[]>('/compensation/pf-configs'), []);
   const comps = useAsync(() => api<Row[]>('/compensation/ctc-components'), []);
   const [edit, setEdit] = useState<Row | 'new' | null>(null);
@@ -257,11 +259,11 @@ const PfList: React.FC = () => {
       <div className={`${card} overflow-hidden`}>
         {error ? <ErrorState error={error} onRetry={reload} /> : loading && !data ? <Spinner /> : !data?.length ? <EmptyState title="No PF configuration" hint="Add the rates, ceiling and wage components PF is calculated on." /> : (
           <div className="overflow-x-auto"><table className="w-full text-sm">
-            <Th cols={['Scope', 'Employee %', 'Employer %', 'Ceiling', 'Max contribution', 'PF wage', 'Effective', 'Status', '']} />
+            <Th cols={['Scope', 'Employee %', 'Employer %', 'EPS %', 'Ceiling', 'Max contribution', 'PF wage', 'Effective', 'Status', '']} />
             <tbody className="divide-y divide-slate-100 dark:divide-slate-800">{data.map((p) => (
               <tr key={p.id} className="hover:bg-slate-50 dark:hover:bg-slate-800/40">
                 <td className="px-4 py-2.5">{[p.state || 'All states', p.employeeCategory || 'all categories'].join(' / ')}</td>
-                <td className="px-4 py-2.5">{p.employeeRate}</td><td className="px-4 py-2.5">{p.employerRate}</td>
+                <td className="px-4 py-2.5">{p.employeeRate}</td><td className="px-4 py-2.5">{p.employerRate}</td><td className="px-4 py-2.5">{p.epsRate ?? '—'}</td>
                 <td className="px-4 py-2.5">{p.wageCeiling != null ? money(p.wageCeiling) : '—'}</td><td className="px-4 py-2.5">{p.maxContribution != null ? money(p.maxContribution) : '—'}</td>
                 <td className="px-4 py-2.5 font-mono text-xs">{p.applicableComponents.join(', ')}</td>
                 <td className="px-4 py-2.5 whitespace-nowrap text-slate-500">{fmtDate(p.effectiveFrom)}{p.effectiveTo ? ` – ${fmtDate(p.effectiveTo)}` : ''}</td>

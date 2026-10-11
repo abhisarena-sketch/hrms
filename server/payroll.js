@@ -1,9 +1,11 @@
 // Payroll service (Phase 1): eligibility, input loading, calculation, proration, loss of pay, exceptions, persistence.
 // It contains no salary formula or rate. Component amounts come from the CTC engine (ctc.js) run against the employee's assignments;
 // attendance and leave are read through the existing attendance engine and leave requests and are never written here.
-// Later phases (payslips, TDS, ESI, PT, filing, bank files) add to the record/component lines without changing this structure.
-const { Employee, Master, Separation, LeaveRequest, CtcAssignment, CtcComponent, PfConfig, WageRule, PayrollConfig, PayrollPeriod, PayrollRecord, PayrollInput, PayrollException, FORMER, ACTIVE_PERIOD } = require('./models');
+// Phase 2 adds the statutory step (statutory.js): PF, ESI, Professional Tax, LWF, TDS and the minimum-wage record, after earnings and loss of pay.
+// Later phases (payslips, filing, bank files) add to the record/component lines without changing this structure.
+const { Employee, Master, Separation, LeaveRequest, CtcAssignment, CtcComponent, PfConfig, WageRule, PayrollConfig, PayrollPeriod, PayrollRecord, PayrollInput, PayrollException, StatutoryRule, EmployeeTaxDetail, PayrollStatutoryRecord, Organization, STATUTORY_TARGETS, FORMER, ACTIVE_PERIOD } = require('./models');
 const C = require('./ctc');
+const S = require('./statutory');
 const A = require('./attendance');
 const { HttpError } = require('./lib');
 
@@ -89,11 +91,13 @@ const calcEmployee = (env, row) => {
   const mine = (env.inputs.get(String(e._id)) || []);
   const money = { bonus: 0, incentive: 0, variable_pay: 0, reimbursement: 0, other_earning: 0, other_deduction: 0, arrears: 0, recovery: 0, manual_adjustment: 0 };
   let lopAdj = 0;
+  const statAdj = [];
   for (const i of mine) {
-    const signed = i.type === 'manual_adjustment' || i.type === 'lop_adjustment';
+    const signed = i.type === 'manual_adjustment' || i.type === 'lop_adjustment' || i.type === 'statutory_adjustment';
+    if (i.type === 'statutory_adjustment' && !STATUTORY_TARGETS.includes(i.target)) { raise('invalid_input', 'Statutory adjustment ignored: no statutory item chosen'); continue; }
     if (!Number.isFinite(i.amount) || (!signed && i.amount <= 0) || (signed && i.amount === 0) || (signed && !i.reason)) { raise('invalid_input', `Invalid ${i.type.replace(/_/g, ' ')} input ignored`); continue; }
-    if (i.type === 'lop_adjustment') lopAdj += i.amount; else money[i.type] += i.amount;
-    rec.inputs.push({ id: i._id, type: i.type, amount: i.amount, reason: i.reason, description: i.description, by: i.createdByName, at: i.createdAt });
+    if (i.type === 'lop_adjustment') lopAdj += i.amount; else if (i.type === 'statutory_adjustment') statAdj.push({ target: i.target, amount: i.amount, reason: i.reason, by: i.createdByName, at: i.createdAt }); else money[i.type] += i.amount;
+    rec.inputs.push({ id: i._id, type: i.type, target: i.target, amount: i.amount, reason: i.reason, description: i.description, by: i.createdByName, at: i.createdAt });
   }
 
   // salary segments: one per assignment that applies inside the employee's window
@@ -162,7 +166,7 @@ const calcEmployee = (env, row) => {
 
   // components: the CTC engine runs for each segment's assignment as of the segment start
   const lines = new Map();
-  let minWage;
+  let minWage, lastMw;
   for (let i = 0; i < segs.length; i++) {
     const { a, from, to } = segs[i];
     let res;
@@ -170,13 +174,13 @@ const calcEmployee = (env, row) => {
       res = C.calculate({ components: env.components, pfConfigs: env.pfConfigs, wageRules: env.wageRules, ctx: { asOf: day(from), inputs: a.inputs || {}, ...(a.context || {}), state: a.context?.state || e.currentState || '' } });
     } catch (x) { if (x instanceof HttpError) { raise('formula_error', `Salary structure from ${ymd(a.effectiveFrom)}: ${x.message}`); return fail(); } throw x; }
     if (!res.components.some((l) => l.type === 'earning' && l.amount > 0)) { raise('invalid_salary_structure', `Salary structure from ${ymd(a.effectiveFrom)} has no earnings`); return fail(); }
-    const mw = res.minimumWage;
+    const mw = res.minimumWage; lastMw = mw;
     if (mw?.status && ['Below Minimum Wage', 'Warning'].includes(mw.status)) minWage = { mw, from };
     for (const l of res.components) {
       const full = l.frequency === 'monthly' ? l.monthly : 0; // other frequencies are paid through payroll inputs, not every month
       const scaleLop = l.calculationType === 'statutory';
       const f = factors[i], paid = full * f;
-      const t = lines.get(l.code) || { code: l.code, name: l.name, type: l.type, category: l.category || '', calculationType: l.calculationType, frequency: l.frequency, fullMonthly: 0, amount: 0, payable: 0, notes: [], sources: [] };
+      const t = lines.get(l.code) || { code: l.code, name: l.name, type: l.type, category: l.category || '', calculationType: l.calculationType, statutory: l.statutory, frequency: l.frequency, fullMonthly: 0, amount: 0, payable: 0, notes: [], sources: [] };
       t.fullMonthly = full; t.amount += paid; t.payable += scaleLop ? paid * (1 - lopRatio) : paid;
       t.sources.push(`Structure from ${ymd(a.effectiveFrom)}${full ? ` x ${from} to ${to} (${r2(f * 100)}% of the month)` : ''}`);
       if (!full && l.type !== 'informational') t.notes.push(`${l.frequency} component: not paid monthly; add a payroll input to pay it`);
@@ -189,36 +193,53 @@ const calcEmployee = (env, row) => {
     raise('minimum_wage', auto ? `Below the minimum wage (${mw.calculatedWage} vs ${mw.applicableMinimumWage}); the structure was auto-adjusted by the rule` : `Minimum wage ${mw.status === 'Warning' ? 'warning' : 'violation'}: ${mw.calculatedWage} against ${mw.applicableMinimumWage}`, blocked ? 'error' : 'warning');
   }
 
-  const tot = { fixed: 0, variable: 0, bonus: 0, incentive: 0, reimb: 0, ded: 0, emp: 0, other: 0 };
   for (const t of lines.values()) {
     t.amount = r2(t.amount); t.payable = r2(t.payable);
+    t.source = t.sources.join('; ');
+    rec.components.push({ ...t, sources: undefined, source: t.source });
+  }
+  const tot = { fixed: 0, variable: 0, bonus: 0, incentive: 0, reimb: 0, ded: 0, emp: 0, other: 0 };
+  const lopAmount = r2(rec.components.filter((c) => c.type === 'earning').reduce((s, c) => s + c.amount, 0) * lopRatio);
+  rec.lop.amount = lopAmount;
+
+  // Statutory step: runs on the earnings and loss of pay above. PF, ESI, Professional Tax and LWF first, then TDS on the taxable income.
+  const last = asg[asg.length - 1];
+  const sctx = { asOf: day(pStart), state: last.context?.state || e.currentState || '', employeeCategory: last.context?.employeeCategory || '' };
+  let sx;
+  try {
+    sx = S.calcEmployee({ env, e, rec, lopRatio, money, adjustments: statAdj, mw: lastMw, period, exit: row.exit, ctx: sctx, taxDetail: env.taxDetails.get(String(e._id)), prior: env.priorStat.get(String(e._id)) || [] });
+  } catch (x) { raise('calculation_error', `Statutory calculation failed: ${x.message}`); return fail(); }
+  exc.push(...sx.exc);
+  const st = sx.st;
+  // a PF line in the salary structure is replaced by the statutory PF calculation (shown separately); it is never counted twice
+  for (const t of rec.components) if (t.calculationType === 'statutory' && t.statutory?.kind === 'pf' && (st.pf.applicable || st.pf.exempt)) { t.replacedByStatutory = true; t.notes = [...(t.notes || []), 'Replaced by the statutory PF calculation (see Statutory)']; }
+  for (const t of rec.components) {
+    if (t.replacedByStatutory) continue;
     const v = t.payable;
     if (t.type === 'earning') tot[['variable', 'bonus', 'incentive'].includes(t.category) ? t.category : 'fixed'] += v;
     else if (t.type === 'reimbursement') tot.reimb += v;
     else if (t.type === 'deduction') tot.ded += v;
     else if (t.type === 'employer_contribution') tot.emp += v;
     else if (t.type === 'benefit' || t.type === 'employer_cost') tot.other += v;
-    t.source = t.sources.join('; ');
-    rec.components.push({ ...t, sources: undefined, source: t.source });
   }
   const structureEarnings = tot.fixed + tot.variable + tot.bonus + tot.incentive;
-  const lopAmount = r2(rec.components.filter((c) => c.type === 'earning').reduce((s, c) => s + c.amount, 0) * lopRatio);
-  rec.lop.amount = lopAmount;
   const inFor = (t, label) => ({ amount: r2(money[t]), source: money[t] ? `Payroll input: ${label}` : '' });
   rec.earnings = { fixed: r2(tot.fixed), variable: r2(tot.variable + money.variable_pay), bonus: r2(tot.bonus + money.bonus), incentive: r2(tot.incentive + money.incentive), otherEarnings: r2(money.other_earning), reimbursements: r2(tot.reimb + money.reimbursement),
     inputs: { variablePay: inFor('variable_pay', 'variable pay'), bonus: inFor('bonus', 'bonus'), incentive: inFor('incentive', 'incentive'), reimbursement: inFor('reimbursement', 'reimbursement'), otherEarning: inFor('other_earning', 'other earnings') } };
-  rec.deductions = { employee: r2(tot.ded), other: r2(money.other_deduction), recoveries: r2(money.recovery) };
-  rec.employerContributions = { statutoryAndOther: r2(tot.emp), otherEmployerCost: r2(tot.other) };
+  rec.deductions = { employee: r2(tot.ded), other: r2(money.other_deduction), recoveries: r2(money.recovery), statutory: st.employee };
+  rec.employerContributions = { statutoryAndOther: r2(tot.emp), otherEmployerCost: r2(tot.other), statutory: st.employer };
   rec.arrears = r2(money.arrears); rec.recoveries = r2(money.recovery); rec.adjustments = r2(money.manual_adjustment);
   rec.grossEarnings = r2(rec.earnings.fixed + rec.earnings.variable + rec.earnings.bonus + rec.earnings.incentive + rec.earnings.otherEarnings);
-  rec.totalDeductions = r2(rec.deductions.employee + rec.deductions.other + rec.deductions.recoveries);
-  rec.totalEmployerContributions = rec.employerContributions.statutoryAndOther;
+  rec.totalDeductions = r2(rec.deductions.employee + st.employee.total + rec.deductions.other + rec.deductions.recoveries);
+  rec.totalEmployerContributions = r2(rec.employerContributions.statutoryAndOther + st.employer.total);
   rec.netPay = r2(rec.grossEarnings - lopAmount + rec.earnings.reimbursements + rec.arrears + rec.adjustments - rec.totalDeductions);
   rec.employerCost = r2(rec.grossEarnings - lopAmount + rec.earnings.reimbursements + rec.arrears + rec.adjustments + rec.totalEmployerContributions + rec.employerContributions.otherEmployerCost);
   rec.structure = { assignments: segs.map((s) => ({ id: s.a._id, effectiveFrom: ymd(s.a.effectiveFrom), from: s.from, to: s.to })), structureEarnings: r2(structureEarnings) };
+  st.wages.gross = rec.grossEarnings; st.wages.earnedGross = r2(rec.grossEarnings - lopAmount);
+  rec.statutoryWage = st.wages.statutoryWage; rec.taxableIncome = st.wages.taxable; rec.statutory = st.summary;
   if (rec.netPay < 0) raise('negative_net_pay', `Net pay is negative (${rec.netPay})`);
   if (exc.length) rec.status = 'with_exceptions';
-  return { rec, exc };
+  return { rec, exc, stat: st };
 };
 
 // ---------------------------------------------------------------------------------------------
@@ -229,12 +250,16 @@ const processPeriod = async (orgId, period, user, { reason, recalculation }) => 
   const list = await eligibility(orgId, period, cfg);
   const eligible = list.filter((r) => r.eligible);
   const start = ymd(period.startDate), end = ymd(period.endDate), ids = eligible.map((r) => r.e._id);
-  const [components, pfConfigs, wageRules, inputs, leaveReqs, prior, otherPeriods] = await Promise.all([
+  const [components, pfConfigs, wageRules, inputs, leaveReqs, prior, otherPeriods, rules, taxDetails, priorStatRows, org] = await Promise.all([
     CtcComponent.find({ organizationId: orgId }).lean(), PfConfig.find({ organizationId: orgId }).lean(), WageRule.find({ organizationId: orgId, status: 'active' }).lean(),
     PayrollInput.find({ organizationId: orgId, payrollPeriodId: period._id, voided: { $ne: true } }).lean(),
     LeaveRequest.find({ organizationId: orgId, employee: { $in: ids }, status: 'approved', fromDate: { $lte: period.endDate }, toDate: { $gte: period.startDate } }).select('employee requestNo leaveCode paid dates halfDay').lean(),
     PayrollRecord.find({ organizationId: orgId, payrollPeriodId: period._id }).select('employeeId calcVersion').lean(),
     PayrollPeriod.find({ organizationId: orgId, payrollMonth: period.payrollMonth, _id: { $ne: period._id }, status: { $in: ACTIVE_PERIOD } }).select('_id').lean(),
+    StatutoryRule.find({ organizationId: orgId, status: 'active' }).lean(),
+    EmployeeTaxDetail.find({ organizationId: orgId, financialYear: period.financialYear, employeeId: { $in: ids } }).lean(),
+    PayrollStatutoryRecord.find({ organizationId: orgId, financialYear: period.financialYear, employeeId: { $in: ids }, payrollPeriodId: { $ne: period._id }, payrollMonth: { $lt: period.payrollMonth } }).select('employeeId payrollMonth wages.taxable employee.tds').lean(),
+    Organization.findById(orgId).select('financialYearStartMonth').lean(),
   ]);
   const dup = new Set((otherPeriods.length ? await PayrollRecord.find({ organizationId: orgId, payrollPeriodId: { $in: otherPeriods.map((p) => p._id) }, employeeId: { $in: ids } }).select('employeeId').lean() : []).map((r) => String(r.employeeId)));
   const group = (arr, f) => arr.reduce((m, x) => (m.get(String(f(x))) || m.set(String(f(x)), []).get(String(f(x)))).push(x) && m, new Map());
@@ -243,11 +268,13 @@ const processPeriod = async (orgId, period, user, { reason, recalculation }) => 
     const chunk = eligible.slice(i, i + 100).map((r) => r.e);
     for (const x of await A.daysFor(ctx, chunk, start, end)) (days.get(String(x.emp._id)) || days.set(String(x.emp._id), []).get(String(x.emp._id))).push(x);
   }
-  const env = { period, cfg, ctx, today: ctx.today, components, pfConfigs, wageRules, inputs: group(inputs, (x) => x.employeeId), leaves: group(leaveReqs, (x) => x.employee), days, workingDays: ctx.rules.workingDays || ctx.org.defaultWorkingDays || [1, 2, 3, 4, 5] };
+  const priorStat = new Map();
+  for (const p of priorStatRows) (priorStat.get(String(p.employeeId)) || priorStat.set(String(p.employeeId), []).get(String(p.employeeId))).push({ month: p.payrollMonth, taxable: p.wages?.taxable || 0, tds: p.employee?.tds || 0 });
+  const env = { period, cfg, ctx, today: ctx.today, components, pfConfigs, wageRules, rules, taxDetails: new Map(taxDetails.map((t) => [String(t.employeeId), t])), priorStat, fyStartMonth: org?.financialYearStartMonth || 4, inputs: group(inputs, (x) => x.employeeId), leaves: group(leaveReqs, (x) => x.employee), days, workingDays: ctx.rules.workingDays || ctx.org.defaultWorkingDays || [1, 2, 3, 4, 5] };
 
   const now = new Date(), version = new Map(prior.map((p) => [String(p.employeeId), p.calcVersion || 1]));
   const results = eligible.map((r) => {
-    const out = calcEmployee(env, r);
+    const out = calcEmployee(env, { ...r });
     if (dup.has(String(r.e._id))) out.exc.push({ code: 'duplicate_record', severity: 'error', message: 'This employee already has a payroll record for the same month in another payroll period' });
     if (out.exc.length && out.rec.status === 'calculated') out.rec.status = 'with_exceptions';
     return out;
@@ -265,6 +292,13 @@ const processPeriod = async (orgId, period, user, { reason, recalculation }) => 
   });
   if (ops.length) await PayrollRecord.bulkWrite(ops, { ordered: false });
   await PayrollRecord.deleteMany({ organizationId: orgId, payrollPeriodId: period._id, employeeId: { $nin: ids } }); // no longer on payroll
+
+  // statutory detail: one record per employee per period, rebuilt on every calculation; its rule versions are frozen with it
+  const sops = results.filter((r) => r.stat).map(({ rec, stat }) => ({ updateOne: { filter: { organizationId: orgId, payrollPeriodId: period._id, employeeId: rec.employeeId, finalized: { $ne: true } },
+    update: { $set: { employeeCode: rec.employee.code, payrollMonth: period.payrollMonth, financialYear: period.financialYear, state: stat.state, wages: stat.wages, pf: stat.pf, esi: stat.esi, pt: stat.pt, lwf: stat.lwf, tds: stat.tds, minimumWage: stat.minimumWage,
+      adjustments: stat.adjustments, employee: stat.employee, employer: stat.employer, rules: stat.rules, order: stat.order, calcVersion: (version.get(String(rec.employeeId)) || 0) + 1, calculatedAt: now } }, upsert: true } }));
+  if (sops.length) await PayrollStatutoryRecord.bulkWrite(sops, { ordered: false });
+  await PayrollStatutoryRecord.deleteMany({ organizationId: orgId, payrollPeriodId: period._id, finalized: { $ne: true }, employeeId: { $nin: results.filter((r) => r.stat).map((r) => r.rec.employeeId) } });
 
   // exceptions are rebuilt; a waiver survives only if the same problem comes back for the same employee
   const old = await PayrollException.find({ organizationId: orgId, payrollPeriodId: period._id, status: 'waived' }).lean();
@@ -301,13 +335,15 @@ const syncStatuses = async (orgId, periodId) => {
 // Totals for a period, from the records and exceptions as they stand now.
 const summaryOf = async (orgId, periodId) => {
   const [rows, errs, warns] = await Promise.all([
-    PayrollRecord.aggregate([{ $match: { payrollPeriodId: periodId } }, { $group: { _id: null, records: { $sum: 1 }, processed: { $sum: { $cond: [{ $in: ['$status', ['calculated', 'with_exceptions']] }, 1, 0] } }, grossEarnings: { $sum: '$grossEarnings' }, deductions: { $sum: '$totalDeductions' }, employerContributions: { $sum: '$totalEmployerContributions' }, netPay: { $sum: '$netPay' }, employerCost: { $sum: '$employerCost' }, lopAmount: { $sum: '$lop.amount' } }, }]),
+    PayrollRecord.aggregate([{ $match: { payrollPeriodId: periodId } }, { $group: { _id: null, records: { $sum: 1 }, processed: { $sum: { $cond: [{ $in: ['$status', ['calculated', 'with_exceptions']] }, 1, 0] } }, grossEarnings: { $sum: '$grossEarnings' }, deductions: { $sum: '$totalDeductions' }, employerContributions: { $sum: '$totalEmployerContributions' }, netPay: { $sum: '$netPay' }, employerCost: { $sum: '$employerCost' }, lopAmount: { $sum: '$lop.amount' }, pf: { $sum: '$statutory.pf' }, esi: { $sum: '$statutory.esi' }, pt: { $sum: '$statutory.pt' }, tds: { $sum: '$statutory.tds' }, lwf: { $sum: '$statutory.lwf' }, employerPf: { $sum: '$statutory.employerPf' }, employerEsi: { $sum: '$statutory.esiEmployer' }, statutoryWage: { $sum: '$statutoryWage' }, taxableIncome: { $sum: '$taxableIncome' } }, }]),
     PayrollException.distinct('employeeId', { organizationId: orgId, payrollPeriodId: periodId, severity: 'error', status: 'open' }),
     PayrollException.countDocuments({ organizationId: orgId, payrollPeriodId: periodId, severity: 'warning', status: 'open' }),
   ]);
   const t = rows[0] || {};
   const R = (k) => r2(t[k] || 0);
-  return { records: t.records || 0, processed: t.processed || 0, employeesWithErrors: errs.filter(Boolean).length, openWarnings: warns, grossEarnings: R('grossEarnings'), deductions: R('deductions'), employerContributions: R('employerContributions'), netPay: R('netPay'), employerCost: R('employerCost'), lopAmount: R('lopAmount') };
+  const STAT = ['missing_pan', 'invalid_tax_config', 'missing_tax_regime', 'missing_statutory_info', 'missing_pf_info', 'missing_esi_info', 'invalid_statutory_rule', 'missing_statutory_rule', 'tax_calculation_error', 'invalid_contribution', 'minimum_wage'];
+  const statExc = await PayrollException.countDocuments({ organizationId: orgId, payrollPeriodId: periodId, status: 'open', code: { $in: STAT } });
+  return { statutoryExceptions: statExc, statutory: { pf: R('pf'), esi: R('esi'), pt: R('pt'), tds: R('tds'), lwf: R('lwf'), employerPf: R('employerPf'), employerEsi: R('employerEsi'), statutoryWage: R('statutoryWage'), taxableIncome: R('taxableIncome') }, records: t.records || 0, processed: t.processed || 0, employeesWithErrors: errs.filter(Boolean).length, openWarnings: warns, grossEarnings: R('grossEarnings'), deductions: R('deductions'), employerContributions: R('employerContributions'), netPay: R('netPay'), employerCost: R('employerCost'), lopAmount: R('lopAmount') };
 };
 
 module.exports = { getConfig, financialYearOf, eligibility, processPeriod, summaryOf, syncStatuses, calcEmployee, ymd, day, r2, BLOCKING };

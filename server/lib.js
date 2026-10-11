@@ -68,6 +68,9 @@ PERMISSIONS.ctcCalculate = ['super_admin']; // running the calculation. Every ot
 // Payroll Phase 1: Super Admin only. A read-only HR Admin permission can be added later by listing 'hr_admin' under payrollView alone.
 PERMISSIONS.payrollView = ['super_admin'];
 PERMISSIONS.payrollManage = ['super_admin']; // create, process, recalculate, adjust, review, approve, finalize, reopen, cancel, reports
+// Payroll Phase 2: statutory rules (ESI, Professional Tax, TDS, LWF; PF stays under ctcConfig) and employee tax information. Super Admin only, checked on the server.
+PERMISSIONS.statutoryConfig = ['super_admin'];
+PERMISSIONS.employeeTax = ['super_admin'];
 PERMISSIONS.employeeExport = HR;
 PERMISSIONS.sensitiveExport = ['super_admin']; // Aadhaar/PAN in exports: a separate, narrower permission
 const can = (perm) => (req, _res, next) => {

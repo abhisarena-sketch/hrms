@@ -53,6 +53,7 @@ app.use('/api', require('./routes/integrations'));
 app.use('/api', require('./routes/reports'));
 app.use('/api/compensation', require('./routes/compensation'));
 app.use('/api/payroll', require('./routes/payroll'));
+app.use('/api/statutory', require('./routes/statutory'));
 app.use('/api', require('./routes/admin'));
 app.use('/api', (_req, _res, next) => next(new HttpError(404, 'Not found')));
 

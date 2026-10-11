@@ -162,7 +162,7 @@ describe('processing and calculation', () => {
   test('new joiner is prorated from the joining date', async () => {
     const r = await row('PAY001');
     assert.equal(r.proration.window.from, '2026-04-16'); assert.equal(r.proration.employedDays, 15);
-    assert.equal(r.grossEarnings, 21500); assert.equal(r.deductions, 1000); assert.equal(r.netPay, 20500);
+    assert.equal(r.grossEarnings, 21500); assert.equal(r.deductions, 1900); assert.equal(r.netPay, 19600); // Phase 2: PF is on the earned PF wage (15000, at the ceiling), not scaled by the proration factor
   });
   test('employee leaving in the period is paid to the last working day', async () => {
     const r = await row('RLC0007');
@@ -181,7 +181,7 @@ describe('processing and calculation', () => {
     assert.deepEqual({ ...r.lop.sources }, { attendanceAbsent: 3, attendanceHalfDay: 0.5, unpaidLeave: 1, payrollAdjustment: 0 });
     assert.equal(r.lop.details.length, 5); assert.match(r.lop.calculation, /4.5 LOP/);
     assert.equal(r.attendance.absent, 3); assert.equal(r.attendance.halfDay, 1); assert.equal(r.leave.unpaidLeave, 1); assert.equal(r.leave.requests[0].requestNo, 'LV-PAY-1');
-    assert.equal(r.deductions, 1730); assert.equal(r.netPay, 34820);
+    assert.equal(r.deductions, 2000); assert.equal(r.netPay, 34550); // Phase 2: PF wage after loss of pay is still above the ceiling, so PF stays 1800
     // payroll never rewrites attendance or leave
     assert.equal(await Attendance.countDocuments({ organizationId: orgId, employee: emp.RLC0006._id, status: 'absent' }), 3);
     assert.equal((await LeaveRequest.findOne({ requestNo: 'LV-PAY-1' })).status, 'approved');

@@ -1,7 +1,7 @@
 // Payroll (Phase 1). Every route is tenant-scoped (organizationId always comes from the session, never the request), checked against the
 // caller's role on the server, and audited. Only the Super Admin holds payroll permissions; see PERMISSIONS.payrollView / payrollManage in lib.js.
 const router = require('express').Router();
-const { PayrollPeriod, PayrollRecord, PayrollInput, PayrollException, PayrollConfig, Employee, Master, PAYROLL_INPUT_TYPES, PROMETHOD, ACTIVE_PERIOD } = require('../models');
+const { PayrollPeriod, PayrollRecord, PayrollInput, PayrollException, PayrollConfig, PayrollStatutoryRecord, Employee, Master, PAYROLL_INPUT_TYPES, STATUTORY_TARGETS, PROMETHOD, ACTIVE_PERIOD } = require('../models');
 const { limiters } = require('../ratelimit');
 const { HttpError, bad, auth, can, audit, isId, esc, paging } = require('../lib');
 const P = require('../payroll');
@@ -33,20 +33,20 @@ const move = async (req, p, from, to, { reason, set = {} } = {}) => {
 const audited = (req, p, action, extra = {}) => audit(req, action, { payrollMonth: p.payrollMonth, ...extra });
 
 // ---------------------------------------------------------------- configuration
-const cfgView = (c) => ({ prorationMethod: c.prorationMethod, fixedDays: c.fixedDays, requireBankInfo: c.requireBankInfo, includedEmployeeTypes: (c.includedEmployeeTypes || []).map(String), methods: PROMETHOD });
+const cfgView = (c) => ({ prorationMethod: c.prorationMethod, fixedDays: c.fixedDays, requireBankInfo: c.requireBankInfo, requireStatutoryInfo: !!c.requireStatutoryInfo, includedEmployeeTypes: (c.includedEmployeeTypes || []).map(String), methods: PROMETHOD });
 router.get('/config', view, async (req, res) => res.json(cfgView(await P.getConfig(req.org))));
 router.put('/config', manage, async (req, res) => {
   const b = req.body, errors = {}, d = {};
   if (!PROMETHOD.includes(b.prorationMethod)) errors.prorationMethod = 'Choose how a partial month is divided'; else d.prorationMethod = b.prorationMethod;
   d.fixedDays = Number(b.fixedDays ?? 30); if (!Number.isInteger(d.fixedDays) || d.fixedDays < 1 || d.fixedDays > 31) errors.fixedDays = 'Whole number, 1 to 31';
-  d.requireBankInfo = !!b.requireBankInfo;
+  d.requireBankInfo = !!b.requireBankInfo; d.requireStatutoryInfo = !!b.requireStatutoryInfo;
   const types = (Array.isArray(b.includedEmployeeTypes) ? b.includedEmployeeTypes : []).filter(isId);
   d.includedEmployeeTypes = types;
   if (types.length && (await Master.countDocuments({ organizationId: req.org, kind: 'employeeType', _id: { $in: types } })) !== types.length) errors.includedEmployeeTypes = 'Unknown employee type';
   if (Object.keys(errors).length) throw bad(errors);
   const c = await PayrollConfig.findOneAndUpdate({ organizationId: req.org }, { $set: d, $setOnInsert: { organizationId: req.org } }, { upsert: true, new: true, setDefaultsOnInsert: true }).lean();
   await PayrollPeriod.updateMany({ organizationId: req.org, status: { $in: ['calculated', 'under_review'] } }, { needsRecalc: true }); // calculated results no longer match the settings
-  await audit(req, 'Payroll Configuration Updated', { detail: 'Fields: prorationMethod, fixedDays, requireBankInfo, includedEmployeeTypes' });
+  await audit(req, 'Payroll Configuration Updated', { detail: 'Fields: prorationMethod, fixedDays, requireBankInfo, requireStatutoryInfo, includedEmployeeTypes' });
   res.json(cfgView(c));
 });
 
@@ -122,6 +122,7 @@ const runCalc = async (req, p, from, recalculation) => {
     const done = await PayrollPeriod.findOneAndUpdate({ _id: p._id, organizationId: req.org, status: 'processing' },
       { $set: { status: 'calculated', needsRecalc: false, lastCalculatedAt: out.calculatedAt, lastCalculatedBy: req.user._id, lastCalculatedByName: req.user.name, summary: out.summary, config: out.config }, $inc: { calcCount: 1 }, $push: { statusHistory: { from: 'processing', to: 'calculated', at: new Date(), ...who(req) } } }, { new: true });
     await audited(req, p, recalculation ? 'Payroll Recalculated' : 'Payroll Processed', { detail: `Employees: ${out.eligible}; Errors: ${out.summary.employeesWithErrors}`, reason });
+    if (recalculation) await audited(req, p, 'Payroll Statutory Recalculated', { detail: `Employees: ${out.eligible}; Statutory exceptions open: ${out.summary.statutoryExceptions ?? 0}`, reason });
     return done;
   } catch (e) {
     await PayrollPeriod.updateOne({ _id: p._id, organizationId: req.org, status: 'processing' }, { $set: { status: p.status } }); // back to where it was; nothing half-processed is exposed as calculated
@@ -152,6 +153,7 @@ router.post('/periods/:id/finalize', manage, async (req, res) => {
   if (!(await PayrollRecord.countDocuments({ organizationId: req.org, payrollPeriodId: p._id }))) throw new HttpError(409, 'There is no payroll to finalize');
   const now = new Date();
   const u = await move(req, p, ['approved'], 'finalized', { set: { 'summary.finalizedAt': now } });
+  await PayrollStatutoryRecord.updateMany({ organizationId: req.org, payrollPeriodId: p._id }, { finalized: true });
   await PayrollRecord.updateMany({ organizationId: req.org, payrollPeriodId: p._id }, { finalized: true, finalizedAt: now }); // the lock: every later write path checks the period status and the record flag
   await audited(req, p, 'Payroll Finalized');
   res.json(periodView(u));
@@ -161,6 +163,7 @@ router.post('/periods/:id/reopen', manage, async (req, res) => {
   const u = await move(req, p, ['finalized'], 'under_review', { reason, set: { needsRecalc: false }, });
   await PayrollPeriod.updateOne({ _id: p._id, organizationId: req.org }, { $push: { reopened: { at: new Date(), ...who(req), reason } } });
   await PayrollRecord.updateMany({ organizationId: req.org, payrollPeriodId: p._id }, { finalized: false, finalizedAt: null });
+  await PayrollStatutoryRecord.updateMany({ organizationId: req.org, payrollPeriodId: p._id }, { finalized: false });
   await audited(req, p, 'Payroll Reopened', { reason });
   res.json(periodView(await PayrollPeriod.findById(u._id)));
 });
@@ -175,7 +178,7 @@ router.post('/periods/:id/cancel', manage, async (req, res) => {
 // ---------------------------------------------------------------- results
 const SORT = { code: 'employee.code', name: 'employee.name', department: 'employee.department', gross: 'grossEarnings', deductions: 'totalDeductions', employerContributions: 'totalEmployerContributions', lop: 'lop.amount', arrears: 'arrears', adjustments: 'adjustments', netPay: 'netPay', employerCost: 'employerCost', status: 'status' };
 const rowView = (r) => ({ id: r._id, employeeId: r.employeeId, code: r.employee?.code, name: r.employee?.name, department: r.employee?.department, grossEarnings: r.grossEarnings, deductions: r.totalDeductions, employerContributions: r.totalEmployerContributions,
-  lopDays: r.lop?.days || 0, lopAmount: r.lop?.amount || 0, arrears: r.arrears, otherAdjustments: r.adjustments, netPay: r.netPay, employerCost: r.employerCost, status: r.status, finalized: r.finalized, calcVersion: r.calcVersion });
+  lopDays: r.lop?.days || 0, lopAmount: r.lop?.amount || 0, statutoryWage: r.statutoryWage || 0, taxableIncome: r.taxableIncome || 0, statutory: r.statutory || {}, arrears: r.arrears, otherAdjustments: r.adjustments, netPay: r.netPay, employerCost: r.employerCost, status: r.status, finalized: r.finalized, calcVersion: r.calcVersion });
 
 router.get('/periods/:id/records', view, async (req, res) => {
   const p = await loadPeriod(req), f = { organizationId: req.org, payrollPeriodId: p._id };
@@ -197,16 +200,16 @@ router.get('/periods/:id/records/:employeeId', view, async (req, res) => {
   const p = await loadPeriod(req);
   const r = isId(req.params.employeeId) && (await PayrollRecord.findOne({ organizationId: req.org, payrollPeriodId: p._id, employeeId: req.params.employeeId }).lean());
   if (!r) throw new HttpError(404, 'Payroll record not found');
-  const exceptions = await PayrollException.find({ organizationId: req.org, payrollPeriodId: p._id, employeeId: r.employeeId }).lean();
-  res.json({ ...rowView(r), period: { id: p._id, payrollMonth: p.payrollMonth, status: p.status }, employee: r.employee, structure: r.structure, components: r.components, proration: r.proration, attendance: r.attendance, leave: r.leave, lop: r.lop, earnings: r.earnings,
+  const [exceptions, statutory] = await Promise.all([PayrollException.find({ organizationId: req.org, payrollPeriodId: p._id, employeeId: r.employeeId }).lean(), PayrollStatutoryRecord.findOne({ organizationId: req.org, payrollPeriodId: p._id, employeeId: r.employeeId }).select('-organizationId -__v').lean()]);
+  res.json({ ...rowView(r), statutoryDetail: statutory || null, period: { id: p._id, payrollMonth: p.payrollMonth, status: p.status }, employee: r.employee, structure: r.structure, components: r.components, proration: r.proration, attendance: r.attendance, leave: r.leave, lop: r.lop, earnings: r.earnings,
     deductionsDetail: r.deductions, employerContributionsDetail: r.employerContributions, inputs: r.inputs, adjustments: r.adjustments, calcHistory: r.calcHistory, calculatedAt: r.calculatedAt, calculatedByName: r.calculatedByName, exceptions: exceptions.map(excView),
     result: { grossEarnings: r.grossEarnings, lop: r.lop?.amount || 0, reimbursements: r.earnings?.reimbursements || 0, arrears: r.arrears, adjustments: r.adjustments, deductions: r.totalDeductions, netPay: r.netPay, employerCost: r.employerCost,
-      formula: 'Net pay = gross earnings - loss of pay + reimbursements + arrears + adjustments - deductions (employee deductions + other deductions + recoveries)' } });
+      formula: 'Net pay = gross earnings - loss of pay + reimbursements + arrears + adjustments - deductions (employee statutory deductions + other deductions + recoveries)', statutoryWage: r.statutoryWage || 0, taxableIncome: r.taxableIncome || 0 } });
 });
 
 // ---------------------------------------------------------------- inputs
-const SIGNED = ['manual_adjustment', 'lop_adjustment'], NEEDS_REASON = ['manual_adjustment', 'lop_adjustment', 'recovery', 'arrears'];
-const inputView = (i) => ({ id: i._id, employeeId: i.employeeId, employeeCode: i.employeeCode, type: i.type, amount: i.amount, reason: i.reason, description: i.description, voided: !!i.voided, voidReason: i.voidReason, createdByName: i.createdByName, createdAt: i.createdAt });
+const SIGNED = ['manual_adjustment', 'lop_adjustment', 'statutory_adjustment'], NEEDS_REASON = ['manual_adjustment', 'lop_adjustment', 'statutory_adjustment', 'recovery', 'arrears'];
+const inputView = (i) => ({ id: i._id, employeeId: i.employeeId, employeeCode: i.employeeCode, type: i.type, target: i.target, amount: i.amount, reason: i.reason, description: i.description, voided: !!i.voided, voidReason: i.voidReason, createdByName: i.createdByName, createdAt: i.createdAt });
 const editable = (p) => { if (!['draft', 'calculated', 'under_review'].includes(p.status)) throw new HttpError(423, p.status === 'finalized' ? 'This payroll is finalized and read-only. Reopen it to change inputs' : `Payroll inputs cannot be changed while the payroll is ${p.status.replace('_', ' ')}`); };
 const touched = (req, p) => (p.status === 'draft' ? null : PayrollPeriod.updateOne({ _id: p._id, organizationId: req.org }, { needsRecalc: true }));
 
@@ -221,15 +224,16 @@ router.post('/periods/:id/inputs', manage, async (req, res) => {
   const e = isId(b.employeeId) && (await Employee.findOne({ _id: b.employeeId, organizationId: req.org }));
   if (!e) errors.employeeId = 'Choose an employee';
   if (!PAYROLL_INPUT_TYPES.includes(b.type)) errors.type = 'Choose an input type';
+  if (b.type === 'statutory_adjustment' && !STATUTORY_TARGETS.includes(b.target)) errors.target = 'Choose the statutory item to adjust';
   const amount = Number(b.amount);
   if (b.amount === '' || b.amount == null || !Number.isFinite(amount) || Math.abs(amount) > 1e9) errors.amount = 'Enter a valid number';
   else if (amount === 0 || (!SIGNED.includes(b.type) && amount < 0)) errors.amount = SIGNED.includes(b.type) ? 'Enter a non-zero number (negative reduces)' : 'Enter an amount greater than 0';
   const reason = str(b.reason);
   if (NEEDS_REASON.includes(b.type) && reason.length < 3) errors.reason = 'A reason is required for this input';
   if (Object.keys(errors).length) throw bad(errors);
-  const i = await PayrollInput.create({ organizationId: req.org, payrollPeriodId: p._id, employeeId: e._id, employeeCode: e.employeeId, type: b.type, amount: Math.round(amount * 100) / 100, reason: reason || undefined, description: str(b.description, 200) || undefined, createdBy: req.user._id, createdByName: req.user.name });
+  const i = await PayrollInput.create({ organizationId: req.org, payrollPeriodId: p._id, employeeId: e._id, employeeCode: e.employeeId, type: b.type, ...(b.type === 'statutory_adjustment' && { target: b.target }), amount: Math.round(amount * 100) / 100, reason: reason || undefined, description: str(b.description, 200) || undefined, createdBy: req.user._id, createdByName: req.user.name });
   await touched(req, p);
-  await audited(req, p, b.type === 'manual_adjustment' ? 'Payroll Manual Adjustment Added' : 'Payroll Input Added', { employee: e, detail: `Type: ${b.type}`, reason });
+  await audited(req, p, b.type === 'manual_adjustment' ? 'Payroll Manual Adjustment Added' : b.type === 'statutory_adjustment' ? 'Payroll Statutory Adjustment Added' : 'Payroll Input Added', { employee: e, detail: `Type: ${b.type}${b.type === 'statutory_adjustment' ? `; Item: ${b.target}` : ''}`, reason });
   res.status(201).json(inputView(i));
 });
 router.delete('/periods/:id/inputs/:inputId', manage, async (req, res) => {
@@ -240,7 +244,7 @@ router.delete('/periods/:id/inputs/:inputId', manage, async (req, res) => {
   Object.assign(i, { voided: true, voidedAt: new Date(), voidedByName: req.user.name, voidReason: reason }); await i.save(); // kept, never deleted: the audit trail needs it
   await touched(req, p);
   const e = await Employee.findOne({ _id: i.employeeId, organizationId: req.org });
-  await audited(req, p, 'Payroll Input Removed', { employee: e, detail: `Type: ${i.type}`, reason });
+  await audited(req, p, i.type === 'statutory_adjustment' ? 'Payroll Statutory Adjustment Removed' : 'Payroll Input Removed', { employee: e, detail: `Type: ${i.type}`, reason });
   res.json({ ok: true });
 });
 

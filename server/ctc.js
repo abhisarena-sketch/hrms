@@ -232,6 +232,16 @@ const pfValue = (c, pf, vals) => {
   const v = (wage * rate) / 100;
   return pf.maxContribution != null ? Math.min(v, pf.maxContribution) : v;
 };
+// PF for a given wage, by the same rule the structure engine uses: wage limited to the ceiling, rate applied, each side limited to the maximum.
+// EPS (when configured) is the part of the employer contribution that goes to the pension scheme; the rest is the employer's provident fund share.
+const pfAmounts = (pf, wage) => {
+  const pfWage = pf.wageCeiling != null ? Math.min(wage, pf.wageCeiling) : wage;
+  const cap = (v) => (pf.maxContribution != null ? Math.min(v, pf.maxContribution) : v);
+  const employee = cap((pfWage * pf.employeeRate) / 100), employer = cap((pfWage * pf.employerRate) / 100);
+  let eps = 0;
+  if (pf.epsRate) eps = Math.min(employer, (Math.min(wage, pf.epsWageCeiling ?? pf.wageCeiling ?? Infinity) * pf.epsRate) / 100);
+  return { wage, pfWage, employee, employer, eps, employerPf: employer - eps };
+};
 const SUMMARY = { earnings: ['type', 'earning'], deductions: ['type', 'deduction'], employerContributions: ['type', 'employer_contribution'], benefits: ['type', 'benefit'], reimbursements: ['type', 'reimbursement'], employerCost: ['type', 'employer_cost'], informational: ['type', 'informational'], variablePay: ['category', 'variable'], bonuses: ['category', 'bonus'], incentives: ['category', 'incentive'] };
 const summarize = (lines) => {
   const out = {};
@@ -284,7 +294,7 @@ const calculate = ({ components, pfConfigs = [], wageRules = [], ctx }) => {
     v = roundTo(v, c.roundingRule || 'nearest', c.decimalPrecision ?? 2);
     vals[c.code] = v;
     const periods = c.annualPeriods ?? PERIODS[c.frequency] ?? 1;
-    return { code: c.code, name: c.name, type: c.type, category: c.category || '', calculationType: c.calculationType, frequency: c.frequency, displayOrder: c.displayOrder ?? 0, includeInCtc: c.includeInCtc !== false, basicWage: !!c.basicWage, amount: v, periods, annual: v * periods, monthly: (v * periods) / 12, notes };
+    return { code: c.code, name: c.name, type: c.type, category: c.category || '', calculationType: c.calculationType, frequency: c.frequency, displayOrder: c.displayOrder ?? 0, includeInCtc: c.includeInCtc !== false, basicWage: !!c.basicWage, amount: v, periods, annual: v * periods, monthly: (v * periods) / 12, notes, ...(c.statutory?.kind && { statutory: { kind: c.statutory.kind, side: c.statutory.side } }) };
   }).sort((a, b) => a.displayOrder - b.displayOrder || (a.code < b.code ? -1 : 1));
 
   const result = { asOf: asOf.toISOString().slice(0, 10), components: lines, order: ordered.map((c) => c.code), pf: pf ? { id: pf._id, state: pf.state, employeeCategory: pf.employeeCategory } : null };
@@ -324,4 +334,4 @@ const checkWage = (rules, ctx, lines) => {
   return { ...out, adjustment: { component: target.code, amount: add, perPeriod: true }, note: 'Dependent components were not recalculated after the adjustment' };
 };
 
-module.exports = { FormulaError, FUNCTIONS, PF_VARS, CODE_RE, RESERVED, PERIODS, parse, evaluate, validateFormula, refsOf, depsOf, orderComponents, pickPf, pickWageRule, calculate, summarize, r2 };
+module.exports = { best, inEffect, roundTo, pfAmounts, checkWage, FormulaError, FUNCTIONS, PF_VARS, CODE_RE, RESERVED, PERIODS, parse, evaluate, validateFormula, refsOf, depsOf, orderComponents, pickPf, pickWageRule, calculate, summarize, r2 };

@@ -7,23 +7,24 @@ import { btnDanger, btnGhost, btnPrimary, card, EmptyState, ErrorState, Field, F
 import { Tabs, failMsg } from './Rules';
 import { Row } from './Shifts';
 
-const money = (n?: number) => (n == null ? '—' : n.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 }));
+export const money = (n?: number) => (n == null ? '—' : n.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 }));
 const STATUS: Record<string, string> = { draft: 'Draft', processing: 'Processing', calculated: 'Calculated', under_review: 'Under Review', approved: 'Approved', finalized: 'Finalized', cancelled: 'Cancelled' };
 const TONE: Record<string, string> = { draft: 'bg-slate-100 text-slate-600', processing: 'bg-sky-50 text-sky-700', calculated: 'bg-indigo-50 text-indigo-700', under_review: 'bg-amber-50 text-amber-700', approved: 'bg-emerald-50 text-emerald-700', finalized: 'bg-emerald-100 text-emerald-800', cancelled: 'bg-rose-50 text-rose-700',
   with_exceptions: 'bg-amber-50 text-amber-700', failed: 'bg-rose-50 text-rose-700', skipped: 'bg-slate-100 text-slate-600' };
 const REC_STATUS: Record<string, string> = { calculated: 'Calculated', with_exceptions: 'With exceptions', failed: 'Failed', skipped: 'Skipped (waived)' };
-const Badge: React.FC<{ s: string; label?: string }> = ({ s, label }) => <span className={`inline-block px-2 py-0.5 rounded-full text-xs font-medium whitespace-nowrap ${TONE[s] || TONE.draft}`}>{label || STATUS[s] || REC_STATUS[s] || s}</span>;
-const INPUT_TYPES: Record<string, string> = { bonus: 'Bonus', incentive: 'Incentive', variable_pay: 'Variable pay', reimbursement: 'Reimbursement', other_earning: 'Other earning', other_deduction: 'Other deduction', arrears: 'Arrears', recovery: 'Recovery', manual_adjustment: 'Manual adjustment (+/−)', lop_adjustment: 'LOP adjustment, days (+/−)' };
-const NEEDS_REASON = ['manual_adjustment', 'lop_adjustment', 'recovery', 'arrears'];
+export const Badge: React.FC<{ s: string; label?: string }> = ({ s, label }) => <span className={`inline-block px-2 py-0.5 rounded-full text-xs font-medium whitespace-nowrap ${TONE[s] || TONE.draft}`}>{label || STATUS[s] || REC_STATUS[s] || s}</span>;
+const INPUT_TYPES: Record<string, string> = { bonus: 'Bonus', incentive: 'Incentive', variable_pay: 'Variable pay', reimbursement: 'Reimbursement', other_earning: 'Other earning', other_deduction: 'Other deduction', arrears: 'Arrears', recovery: 'Recovery', manual_adjustment: 'Manual adjustment (+/−)', lop_adjustment: 'LOP adjustment, days (+/−)', statutory_adjustment: 'Statutory adjustment (+/−)' };
+const TARGETS: Record<string, string> = { pf: 'PF', esi: 'ESI', pt: 'Professional Tax', tds: 'TDS', lwf: 'Labour Welfare Fund' };
+const NEEDS_REASON = ['manual_adjustment', 'lop_adjustment', 'statutory_adjustment', 'recovery', 'arrears'];
 const METHODS: Record<string, string> = { calendar_days: 'Calendar days in the period', fixed_days: 'A fixed number of days', working_days: 'Working days of the period' };
-const td = 'px-4 py-2.5';
+export const td = 'px-4 py-2.5';
 
-const Stat: React.FC<{ label: string; value: React.ReactNode; hint?: string }> = ({ label, value, hint }) => (
+export const Stat: React.FC<{ label: string; value: React.ReactNode; hint?: string }> = ({ label, value, hint }) => (
   <div className={`${card} p-4`}><p className="text-xs text-slate-500">{label}</p><p className="text-xl font-semibold mt-1 text-slate-900 dark:text-white">{value}</p>{hint && <p className="text-xs text-slate-400 mt-0.5">{hint}</p>}</div>
 );
 
 // Asks for a reason before a consequential action; the server insists on one too.
-const ReasonModal: React.FC<{ title: string; label: string; confirm: string; required?: boolean; danger?: boolean; onClose: () => void; onSubmit: (reason: string) => Promise<void> }> = ({ title, label, confirm, required = true, danger, onClose, onSubmit }) => {
+export const ReasonModal: React.FC<{ title: string; label: string; confirm: string; required?: boolean; danger?: boolean; onClose: () => void; onSubmit: (reason: string) => Promise<void> }> = ({ title, label, confirm, required = true, danger, onClose, onSubmit }) => {
   const [reason, setReason] = useState(''), [err, setErr] = useState(''), [busy, setBusy] = useState(false);
   const go = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -130,6 +131,7 @@ const ConfigModal: React.FC<{ onClose: () => void; onSaved: () => void }> = ({ o
           <Field label="How a partial month is divided" error={errors.prorationMethod} hint="Used for new joiners, leavers and mid-month salary changes, and for the value of a loss-of-pay day."><select className={inputCls} value={v.prorationMethod} onChange={(e) => setF({ ...v, prorationMethod: e.target.value })}>{Object.entries(METHODS).map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></Field>
           {v.prorationMethod === 'fixed_days' && <Field label="Days in a month" error={errors.fixedDays}><input className={inputCls} type="number" min={1} max={31} value={v.fixedDays} onChange={(e) => setF({ ...v, fixedDays: e.target.value })} /></Field>}
           <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={!!v.requireBankInfo} onChange={(e) => setF({ ...v, requireBankInfo: e.target.checked })} />Missing bank information is an error (otherwise a warning)</label>
+          <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={!!v.requireStatutoryInfo} onChange={(e) => setF({ ...v, requireStatutoryInfo: e.target.checked })} />Missing UAN (PF) or ESI number is an error (otherwise ignored)</label>
           <p className="text-xs text-slate-500">Changing these settings marks calculated payrolls for recalculation. Finalized payrolls are not affected.</p>
           <div className="flex justify-end gap-2"><button type="button" className={btnGhost} onClick={onClose}>Cancel</button><button className={btnPrimary} disabled={busy}>Save</button></div>
         </form>)}
@@ -171,7 +173,7 @@ const Inputs: React.FC<{ period: Row; onChanged: () => void }> = ({ period, onCh
   const toast = useToast();
   const emps = useAsync<Row>(() => api(`/payroll/periods/${period.id}/eligibility${qs({ filter: 'eligible', limit: 200 })}`), [period.id]);
   const { data, error, loading, reload } = useAsync<Row>(() => api(`/payroll/periods/${period.id}/inputs`), [period.id]);
-  const blank = { employeeId: '', type: 'bonus', amount: '', reason: '', description: '' };
+  const blank = { employeeId: '', type: 'bonus', amount: '', reason: '', description: '', target: 'pf' };
   const [f, setF] = useState<Row>(blank), [errors, setErrors] = useState<Record<string, string>>({}), [busy, setBusy] = useState(false), [rm, setRm] = useState<Row | null>(null);
   const open = ['draft', 'calculated', 'under_review'].includes(period.status);
   const name = (id: string) => emps.data?.items.find((e: Row) => e.id === id);
@@ -185,6 +187,7 @@ const Inputs: React.FC<{ period: Row; onChanged: () => void }> = ({ period, onCh
         <form onSubmit={add} className={`${card} p-4 grid grid-cols-2 lg:grid-cols-6 gap-3 items-start`} noValidate>
           <Field label="Employee" error={errors.employeeId} className="col-span-2"><select className={inputCls} value={f.employeeId} onChange={(e) => setF({ ...f, employeeId: e.target.value })}><option value="">Choose…</option>{emps.data?.items.map((e: Row) => <option key={e.id} value={e.id}>{e.code} — {e.name}</option>)}</select></Field>
           <Field label="Type" error={errors.type}><select className={inputCls} value={f.type} onChange={(e) => setF({ ...f, type: e.target.value })}>{Object.entries(INPUT_TYPES).map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></Field>
+          {f.type === 'statutory_adjustment' && <Field label="Statutory item" error={errors.target}><select className={inputCls} value={f.target} onChange={(e) => setF({ ...f, target: e.target.value })}>{Object.entries(TARGETS).map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></Field>}
           <Field label="Amount" error={errors.amount}><input className={inputCls} inputMode="decimal" value={f.amount} onChange={(e) => setF({ ...f, amount: e.target.value })} /></Field>
           <Field label={NEEDS_REASON.includes(f.type) ? 'Reason (required)' : 'Reason'} error={errors.reason} className="col-span-2 lg:col-span-1"><input className={inputCls} maxLength={300} value={f.reason} onChange={(e) => setF({ ...f, reason: e.target.value })} /></Field>
           <div className="pt-5"><button className={btnPrimary} disabled={busy}><Plus className="w-4 h-4" />Add</button></div>
@@ -196,7 +199,7 @@ const Inputs: React.FC<{ period: Row; onChanged: () => void }> = ({ period, onCh
           <div className="overflow-x-auto"><table className="w-full text-sm">
             <Th cols={['Employee', 'Type', 'Amount', 'Reason', 'Added by', 'Added', '']} />
             <tbody className="divide-y divide-slate-100 dark:divide-slate-800">{data.items.map((i: Row) => (
-              <tr key={i.id}><td className={td}><span className="font-mono text-xs">{i.employeeCode}</span> {name(i.employeeId)?.name}</td><td className={td}>{INPUT_TYPES[i.type]}</td><td className={`${td} text-right tabular-nums`}>{money(i.amount)}</td><td className={td}>{i.reason || '—'}</td><td className={`${td} text-slate-500`}>{i.createdByName}</td><td className={`${td} text-slate-500 whitespace-nowrap`}>{fmtDateTime(i.createdAt)}</td>
+              <tr key={i.id}><td className={td}><span className="font-mono text-xs">{i.employeeCode}</span> {name(i.employeeId)?.name}</td><td className={td}>{INPUT_TYPES[i.type]}{i.target ? ` — ${TARGETS[i.target]}` : ''}</td><td className={`${td} text-right tabular-nums`}>{money(i.amount)}</td><td className={td}>{i.reason || '—'}</td><td className={`${td} text-slate-500`}>{i.createdByName}</td><td className={`${td} text-slate-500 whitespace-nowrap`}>{fmtDateTime(i.createdAt)}</td>
                 <td className={td}>{open && <button className="text-rose-600 hover:underline text-xs" onClick={() => setRm(i)}>Remove</button>}</td></tr>))}</tbody>
           </table></div>)}
       </div>
@@ -230,9 +233,76 @@ const Exceptions: React.FC<{ period: Row; onChanged: () => void }> = ({ period, 
   );
 };
 
+// ---- statutory summary of one employee's payroll (Phase 2)
+const StatutorySection: React.FC<{ d: Row; r: Row }> = ({ d, r }) => {
+  const pf = d.pf || {}, esi = d.esi || {}, pt = d.pt || {}, lwf = d.lwf || {}, tds = d.tds || {}, mw = d.minimumWage;
+  const note = (x: Row, label: string) => x.inUse && !x.applicable ? <span className="text-xs text-slate-500">{label}: {x.reason || x.missing || x.invalid || 'not applicable'}</span> : null;
+  return (
+    <div className="space-y-4">
+      <div>
+        <h4 className="text-xs font-semibold text-slate-500 mb-1.5">Wages: these are different amounts</h4>
+        <KV rows={[['Gross earnings', money(d.wages.gross)], ['Earned after loss of pay', money(d.wages.earnedGross)], ['Statutory wage', money(r.statutoryWage)], ['PF wage (after ceiling)', pf.applicable ? money(pf.pfWage) : '—'], ['ESI wage', esi.applicable ? money(esi.statutoryWage) : '—'], ['Professional Tax wage', pt.statutoryWage != null ? money(pt.statutoryWage) : '—'], ['Taxable income (this period)', tds.applicable ? money(tds.taxableIncome) : '—'], ['Employer cost', money(r.employerCost)]]} />
+      </div>
+      <div>
+        <h4 className="text-xs font-semibold text-slate-500 mb-1.5">Employee</h4>
+        <KV rows={[['Employee PF', money(d.employee.pf)], ['Employee ESI', money(d.employee.esi)], ['Professional Tax', money(d.employee.pt)], ['TDS', money(d.employee.tds)], ['Other statutory (LWF)', money(d.employee.lwf)], ['Manual adjustments', money(d.employee.adjustments)], ['Total statutory deductions', money(d.employee.total)]]} />
+        <div className="mt-1 space-y-0.5">{note(pf, 'PF')}{' '}{note(esi, 'ESI')}{' '}{note(pt, 'Professional Tax')}{' '}{note(lwf, 'LWF')}</div>
+      </div>
+      <div>
+        <h4 className="text-xs font-semibold text-slate-500 mb-1.5">Employer</h4>
+        <KV rows={[['Employer PF (EPF share)', money(d.employer.employerPf)], ['EPS', money(d.employer.eps)], ['Employer PF total', money(d.employer.pf)], ['Employer ESI', money(d.employer.esi)], ['Other (LWF)', money(d.employer.lwf)], ['Total employer statutory', money(d.employer.total)]]} />
+        {pf.applicable && <p className="text-xs text-slate-500 mt-1">PF: {pf.employeeRate}% employee / {pf.employerRate}% employer on {money(pf.pfWage)}{pf.note ? ` (${pf.note})` : ''}{pf.epsRate ? `; EPS ${pf.epsRate}%` : ''}</p>}
+        {esi.applicable && <p className="text-xs text-slate-500">ESI: {esi.employeeRate}% employee / {esi.employerRate}% employer on {money(esi.wage ?? esi.statutoryWage)}</p>}
+        {pt.applicable && pt.slab && <p className="text-xs text-slate-500">Professional Tax slab: {money(pt.slab.from)} – {pt.slab.to != null ? money(pt.slab.to) : 'and above'} = {money(pt.slab.amount)} ({pt.frequency?.replace('_', '-')}){pt.deducted === false ? '; not a deduction month' : ''}</p>}
+      </div>
+      <div>
+        <h4 className="text-xs font-semibold text-slate-500 mb-1.5">Tax (TDS)</h4>
+        {tds.applicable ? (<>
+          <KV rows={[['Tax regime', tds.regimeName || tds.regime], ['Taxable income (period)', money(tds.taxableIncome)], ['Annual estimated income', money(tds.annualEstimatedIncome)], ['Annual taxable income', money(tds.annualTaxableIncome)], ['Estimated annual tax', money(tds.estimatedAnnualTax)], ['Tax already deducted', money(tds.taxAlreadyDeducted)], ['Remaining tax', money(tds.remainingTax)], ['Remaining periods', tds.remainingPeriods], ['Current TDS', money(tds.current)]]} />
+          <p className="text-xs text-slate-500 mt-1">{tds.calculation}. Earlier periods {money(tds.incomeBreakdown.earnedInEarlierPeriods)} + this period {money(tds.incomeBreakdown.thisPeriod)} + projected {money(tds.incomeBreakdown.projectedRemaining)} + previous employer {money(tds.incomeBreakdown.previousEmployer)} + other income {money(tds.incomeBreakdown.otherIncome)}; standard deduction {money(tds.standardDeduction)}, declarations {money(tds.declarations)}.</p>
+        </>) : tds.inUse ? <p className="text-sm text-amber-700">TDS not calculated: {tds.reason || tds.invalidConfig || tds.invalidRule || tds.error}</p> : <p className="text-sm text-slate-500">No TDS rules are configured.</p>}
+      </div>
+      {mw && (
+        <div>
+          <h4 className="text-xs font-semibold text-slate-500 mb-1.5">Minimum wage</h4>
+          <KV rows={[['Status', <Badge key="m" s={mw.status === 'Compliant' ? 'approved' : mw.status === 'No Rule Found' ? 'draft' : mw.status === 'Warning' ? 'with_exceptions' : 'failed'} label={mw.status} />], ['Applicable minimum', mw.applicableMinimumWage != null ? money(mw.applicableMinimumWage) : '—'], ['Employee wage', mw.calculatedWage != null ? money(mw.calculatedWage) : '—'], ['Enforcement', mw.enforcement?.replace('_', ' ') || '—'], ['Action', mw.action]]} />
+        </div>)}
+      {d.rules?.length > 0 && <p className="text-xs text-slate-500">Rules applied: {d.rules.map((x: Row) => `${x.type.toUpperCase()} v${x.version} (from ${x.effectiveFrom})`).join(' · ')}</p>}
+      <p className="text-xs text-slate-500">Calculation order: {d.order.join(' → ')}</p>
+    </div>
+  );
+};
+
+// ---- statutory comparison with the previous month (Phase 2)
+const Comparison: React.FC<{ period: Row }> = ({ period }) => {
+  const [only, setOnly] = useState(true), [page, setPage] = useState(1);
+  const { data, error, loading, reload } = useAsync<Row>(() => api(`/statutory/periods/${period.id}/comparison${qs({ significant: only ? 'true' : '', page, limit: 25 })}`), [period.id, only, page, period.updatedAt]);
+  const delta = (c: Row) => <span className={`${c.significant && c.change ? 'font-semibold' : ''} ${c.change > 0 ? 'text-emerald-700' : c.change < 0 ? 'text-rose-700' : 'text-slate-400'}`}>{c.change > 0 ? '+' : ''}{money(c.change)}{c.pct != null && c.change ? ` (${c.pct}%)` : ''}</span>;
+  return (
+    <div className="space-y-3">
+      {error ? <ErrorState error={error} onRetry={reload} /> : loading && !data ? <Spinner /> : !data?.previous ? <EmptyState title="No previous payroll month" hint="The comparison appears once an earlier payroll period has been calculated." /> : (
+        <>
+          <p className="text-sm text-slate-500">{period.payrollMonth} compared with {data.previous.payrollMonth}. A change is significant at {data.thresholds.pct}% and {money(data.thresholds.min)} or more.</p>
+          <div className={`${card} overflow-x-auto`}><table className="w-full text-sm"><Th cols={['', ...data.metrics.map((m: Row) => m.label)]} /><tbody>
+            {([['This month', 'current'], ['Previous month', 'previous']] as const).map(([l, k]) => <tr key={k} className="tabular-nums border-t border-slate-100 dark:border-slate-800"><td className={`${td} font-medium`}>{l}</td>{data.metrics.map((m: Row) => <td key={m.key} className={`${td} text-right`}>{money(data.totals[m.key]?.[k])}</td>)}</tr>)}
+            <tr className="tabular-nums border-t border-slate-100 dark:border-slate-800"><td className={`${td} font-medium`}>Change</td>{data.metrics.map((m: Row) => <td key={m.key} className={`${td} text-right`}>{data.totals[m.key] && delta(data.totals[m.key])}</td>)}</tr></tbody></table></div>
+          <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={only} onChange={(e) => { setOnly(e.target.checked); setPage(1); }} />Show only significant changes</label>
+          <div className={`${card} overflow-hidden`}>
+            {!data.items.length ? <EmptyState title="No changes to show" /> : (
+              <div className="overflow-x-auto"><table className="w-full text-sm"><Th cols={['Employee', ...data.metrics.map((m: Row) => m.label), 'Why']} /><tbody className="divide-y divide-slate-100 dark:divide-slate-800">{data.items.map((i: Row) => (
+                <tr key={i.employeeId} className={`align-top tabular-nums ${i.significant ? 'bg-amber-50/60 dark:bg-amber-500/5' : ''}`}><td className={td}><span className="font-mono text-xs">{i.code}</span> {i.name}{i.state !== 'changed' && <span className="ml-1 text-xs text-slate-500">({i.state === 'new' ? 'new' : 'not on this payroll'})</span>}</td>
+                  {data.metrics.map((m: Row) => <td key={m.key} className={`${td} text-right whitespace-nowrap`}>{delta(i.cells[m.key])}</td>)}
+                  <td className={`${td} text-xs min-w-[220px]`}>{i.reasons.length ? i.reasons.map((x: string, n: number) => <p key={n}>{x}</p>) : '—'}</td></tr>))}</tbody></table></div>)}
+            <Pagination page={data.page} pages={data.pages} total={data.total} onPage={setPage} />
+          </div>
+        </>)}
+    </div>
+  );
+};
+
 // ---- employee drill-down
-const Section: React.FC<{ title: string; children: React.ReactNode }> = ({ title, children }) => <section><h3 className="text-sm font-semibold mb-2 text-slate-900 dark:text-white">{title}</h3>{children}</section>;
-const KV: React.FC<{ rows: [string, React.ReactNode][] }> = ({ rows }) => <dl className="grid grid-cols-2 sm:grid-cols-4 gap-x-4 gap-y-2 text-sm">{rows.map(([k, v]) => <div key={k}><dt className="text-xs text-slate-500">{k}</dt><dd className="font-medium">{v}</dd></div>)}</dl>;
+export const Section: React.FC<{ title: string; children: React.ReactNode }> = ({ title, children }) => <section><h3 className="text-sm font-semibold mb-2 text-slate-900 dark:text-white">{title}</h3>{children}</section>;
+export const KV: React.FC<{ rows: [string, React.ReactNode][] }> = ({ rows }) => <dl className="grid grid-cols-2 sm:grid-cols-4 gap-x-4 gap-y-2 text-sm">{rows.map(([k, v]) => <div key={k}><dt className="text-xs text-slate-500">{k}</dt><dd className="font-medium">{v}</dd></div>)}</dl>;
 
 const RecordDetail: React.FC<{ period: Row; employeeId: string; onClose: () => void }> = ({ period, employeeId, onClose }) => {
   const { data: r, error, loading } = useAsync<Row>(() => api(`/payroll/periods/${period.id}/records/${employeeId}`), [period.id, employeeId]);
@@ -246,10 +316,11 @@ const RecordDetail: React.FC<{ period: Row; employeeId: string; onClose: () => v
             <KV rows={[['Gross earnings', money(r.result.grossEarnings)], ['Loss of pay', `− ${money(r.result.lop)}`], ['Reimbursements', money(r.result.reimbursements)], ['Arrears', money(r.result.arrears)], ['Adjustments', money(r.result.adjustments)], ['Deductions', `− ${money(r.result.deductions)}`], ['Net pay', money(r.result.netPay)], ['Employer cost', money(r.result.employerCost)]]} />
             <p className="text-xs text-slate-500 mt-2">{r.result.formula}</p>
           </Section>
+          {r.statutoryDetail && <Section title="Statutory calculation"><StatutorySection d={r.statutoryDetail} r={r} /></Section>}
           <Section title="Salary structure used">
             <p className="text-sm mb-2">{r.structure?.assignments?.map((a: Row) => `Structure from ${fmtDate(a.effectiveFrom)} for ${fmtDate(a.from)} – ${fmtDate(a.to)}`).join('; ') || '—'}</p>
             <div className="overflow-x-auto"><table className="w-full text-sm"><Th cols={['Code', 'Component', 'Type', 'Monthly', 'This payroll', 'Source']} /><tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-              {r.components.map((c: Row) => <tr key={c.code} className="align-top"><td className={`${td} font-mono text-xs`}>{c.code}</td><td className={td}>{c.name}</td><td className={`${td} capitalize`}>{c.type.replace(/_/g, ' ')}</td><td className={`${td} text-right tabular-nums`}>{money(c.fullMonthly)}</td><td className={`${td} text-right tabular-nums font-medium`}>{money(c.payable)}</td><td className={`${td} text-xs text-slate-500`}>{c.source}{c.notes?.length ? ` — ${c.notes.join('; ')}` : ''}</td></tr>)}</tbody></table></div>
+              {r.components.map((c: Row) => <tr key={c.code} className="align-top"><td className={`${td} font-mono text-xs`}>{c.code}</td><td className={td}>{c.name}</td><td className={`${td} capitalize`}>{c.type.replace(/_/g, ' ')}{c.replacedByStatutory ? ' (see Statutory)' : ''}</td><td className={`${td} text-right tabular-nums`}>{money(c.fullMonthly)}</td><td className={`${td} text-right tabular-nums font-medium`}>{money(c.payable)}</td><td className={`${td} text-xs text-slate-500`}>{c.source}{c.notes?.length ? ` — ${c.notes.join('; ')}` : ''}</td></tr>)}</tbody></table></div>
           </Section>
           <Section title="Proration"><KV rows={[['Method', r.proration?.method?.replace('_', ' ')], ['Divisor (days)', r.proration?.divisor], ['Days employed', r.proration?.employedDays], ['Employed', `${fmtDate(r.proration?.window?.from)} – ${fmtDate(r.proration?.window?.to)}`]]} /></Section>
           <Section title="Attendance inputs"><KV rows={[['Working days', r.attendance?.workingDays], ['Present', r.attendance?.present], ['Absent', r.attendance?.absent], ['Half days', r.attendance?.halfDay], ['Weekly offs', r.attendance?.weeklyOff], ['Holidays', r.attendance?.holiday], ['WFH', r.attendance?.wfh], ['On duty', r.attendance?.onDuty], ['Missing punches', r.attendance?.missedPunch], ['Leave', r.attendance?.leave]]} /></Section>
@@ -347,11 +418,13 @@ export const PayrollProcessPage: React.FC = () => {
                 <div className="grid grid-cols-2 lg:grid-cols-6 gap-3">
                   <Stat label="Processed" value={`${s.processed ?? 0} / ${s.eligible ?? 0}`} hint={`${s.employeesWithErrors ?? 0} with errors`} /><Stat label="Gross" value={money(s.grossEarnings)} /><Stat label="Deductions" value={money(s.deductions)} />
                   <Stat label="Employer contributions" value={money(s.employerContributions)} /><Stat label="Net pay" value={money(s.netPay)} /><Stat label="Employer cost" value={money(s.employerCost)} />
+                  {s.statutory && <><Stat label="PF (employee)" value={money(s.statutory.pf)} hint={`Employer ${money(s.statutory.employerPf)}`} /><Stat label="ESI (employee)" value={money(s.statutory.esi)} hint={`Employer ${money(s.statutory.employerEsi)}`} /><Stat label="Professional Tax" value={money(s.statutory.pt)} /><Stat label="TDS" value={money(s.statutory.tds)} /><Stat label="Taxable income" value={money(s.statutory.taxableIncome)} /><Stat label="Statutory exceptions" value={s.statutoryExceptions ?? 0} hint="open" /></>}
                 </div>)}
-              <Tabs tabs={['Eligibility', 'Inputs', 'Results', 'Exceptions']} value={tab} onChange={setTab} />
+              <Tabs tabs={['Eligibility', 'Inputs', 'Results', 'Statutory comparison', 'Exceptions']} value={tab} onChange={setTab} />
               {tab === 'Eligibility' && <Eligibility period={p} onChanged={reload} />}
               {tab === 'Inputs' && <Inputs period={p} onChanged={reload} />}
               {tab === 'Results' && <Results period={p} />}
+              {tab === 'Statutory comparison' && <Comparison period={p} />}
               {tab === 'Exceptions' && <Exceptions period={p} onChanged={reload} />}
               {ask === 'reopen' && <ReasonModal title="Reopen finalized payroll" label="Why is this payroll being reopened?" confirm="Reopen" danger onClose={() => setAsk('')} onSubmit={async (reason) => { await api(`/payroll/periods/${id}/reopen`, 'POST', { reason }); toast('Payroll reopened. Recalculate, review, approve and finalize again.'); setTab('Results'); reload(); }} />}
               {ask === 'cancel' && <ReasonModal title="Cancel payroll period" label="Reason (optional)" confirm="Cancel period" required={false} danger onClose={() => setAsk('')} onSubmit={async (reason) => { await api(`/payroll/periods/${id}/cancel`, 'POST', { reason }); toast('Payroll period cancelled'); reload(); }} />}
