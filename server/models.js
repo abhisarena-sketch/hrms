@@ -1086,4 +1086,113 @@ const BankDisbursement = mongoose.model('BankDisbursement', (() => {
   return s;
 })(), 'bank_disbursements');
 
-module.exports = { PayrollOutput, BankDisbursement, BANK_STATUSES, PayrollArrear, PayrollRecovery, PayrollCalculationHistory, ARREAR_TYPES, ARREAR_STATUS, RECOVERY_TYPES, CLOSED_PERIOD, SYSTEM_INPUT_TYPES, NON_DISMISSIBLE, StatutoryRule, EmployeeTaxDetail, PayrollStatutoryRecord, STATUTORY_TYPES, STAT_FREQ, STATUTORY_TARGETS, PayrollConfig, PayrollPeriod, PayrollRecord, PayrollInput, PayrollException, PAYROLL_STATUSES, ACTIVE_PERIOD, PAYROLL_INPUT_TYPES, PROMETHOD, PAYROLL_EXC, CtcAssignment, CtcComponent, PfConfig, WageRule, CTC_TYPES, CTC_CALC, CTC_FREQ, CTC_CATEGORIES, WAGE_PERIODS, WAGE_ENFORCEMENT, Separation, SEP_TYPES, CLEARANCE, PlatformAdmin, PlatformSession, PlatformAuditLog, ReportSchedule, ReportRun, REPORT_FORMATS, REPORT_FREQUENCIES, AttendanceIntegration, IntegrationSync, EmployeeMapping, ExternalPunch, INTEGRATION_TYPES, INTEGRATION_HEALTH, LeavePolicy, LeaveRequest, LeaveBalance, LeaveTransaction, LEAVE_STATUSES, TXN_TYPES, SHIFT_TYPES, Shift, ShiftRotation, ShiftAssignment, ShiftChange, AttendanceLock, AttendanceChange, SOURCES, ATT_STATUSES, REG_TYPES, Attendance, AttendancePunch, Regularization, Organization, Counter, User, Session, Master, KINDS, HolidayCalendar, AttendanceCode, AttendanceConfig, LeaveType, ApprovalWorkflow, LeaveRecord, AttendanceRecord, Employee, EmployeeDocument, FORMER, PreviousEmployment, AuditLog, Notification };
+
+// ---------- Payroll Phase 5: full and final settlement ----------
+// Nothing here stores a generated statement: the FnF statement PDF is built per request. Every collection carries organizationId.
+const FNF_STATUSES = ['draft', 'under_calculation', 'under_review', 'approved', 'settled', 'cancelled'];
+const FNF_LIVE = ['draft', 'under_calculation', 'under_review', 'approved', 'settled']; // everything except cancelled
+const FNF_PAYMENT = ['pending', 'ready_for_payment', 'payment_initiated', 'paid', 'failed', 'cancelled'];
+const FnfConfig = mongoose.model('FnfConfig', new Schema({
+  organizationId: { ...org, unique: true },
+  noticePeriodDays: { type: Number, default: 30, min: 0, max: 365 }, // used when a case does not set its own notice period
+  noticeRules: { type: Schema.Types.Mixed, default: { resignation: 'recovery', termination: 'payout', retirement: 'none' } }, // exit type -> recovery | payout | none
+  noticeBasisCodes: [String], // CTC component codes the daily notice rate is built from; empty = every monthly earning
+  leaveEncashment: [{ _id: false, leaveTypeId: { type: ObjectId, ref: 'LeaveType' }, enabled: { type: Boolean, default: true }, maxDays: Number, minBalance: { type: Number, default: 0 }, minServiceMonths: { type: Number, default: 0 },
+    exitTypes: [String], basisCodes: [String], divisor: Number, rounding: { mode: { type: String, enum: ['nearest', 'up', 'down', 'none'], default: 'nearest' }, to: { type: Number, default: 1 } }, effectiveFrom: Date, effectiveTo: Date }],
+  employeeAccess: { type: Boolean, default: false }, // employees may see their own settled FnF
+  updatedByName: String,
+}, { timestamps: true }), 'fnf_config');
+
+const FnfCase = mongoose.model('FnfCase', (() => {
+  const s = new Schema({
+    organizationId: org,
+    employeeId: { type: ObjectId, ref: 'Employee', required: true }, employeeCode: String,
+    separationId: { type: ObjectId, ref: 'Separation' },
+    exit: Schema.Types.Mixed, // snapshot: name, department, designation, joining, type, reason, notice period / served / shortfall, exit status
+    resignationDate: Date, lastWorkingDate: Date, calculationDate: Date, settlementDate: Date, // settlementDate is set when the settlement is approved
+    noticePeriodDays: Number,
+    status: { type: String, enum: FNF_STATUSES, default: 'draft' }, remarks: String,
+    calcVersion: { type: Number, default: 0 }, currentCalculationId: ObjectId,
+    gross: { type: Number, default: 0 }, netPayable: { type: Number, default: 0 }, // from the current calculation, for lists and history
+    blockingExceptions: { type: Number, default: 0 }, openWarnings: { type: Number, default: 0 },
+    approvedBy: ObjectId, approvedByName: String, approvedAt: Date, finalizedAt: Date, finalizedByName: String,
+    rejectedReason: String, cancelledReason: String,
+    reopened: [{ _id: false, at: Date, by: ObjectId, byName: String, reason: String, previousStatus: String, previousNet: Number }],
+    ledgerPosted: [{ _id: false, leaveTypeId: ObjectId, year: Number, days: Number }], // leave encashment posted to the leave ledger when the settlement is finalized
+    recoveriesApplied: [{ _id: false, recoveryId: ObjectId, amount: Number }],
+    paymentStatus: { type: String, enum: FNF_PAYMENT, default: 'pending' },
+    statusHistory: [{ _id: false, from: String, to: String, at: Date, byName: String, reason: String }],
+    createdBy: ObjectId, createdByName: String, updatedBy: ObjectId, updatedByName: String,
+  }, { timestamps: true });
+  s.index({ organizationId: 1, employeeId: 1 }, { name: 'fnf_one_live_case', unique: true, partialFilterExpression: { status: { $in: FNF_LIVE } } }); // one live case per employee
+  s.index({ organizationId: 1, employeeId: 1 });
+  s.index({ organizationId: 1, status: 1 });
+  s.index({ organizationId: 1, lastWorkingDate: 1 });
+  s.index({ organizationId: 1, settlementDate: 1 });
+  return s;
+})(), 'fnf_cases');
+
+// One document per calculation, in full. A new calculation (or a reopening) marks the earlier ones outdated; none is ever overwritten or deleted.
+const FnfCalculation = mongoose.model('FnfCalculation', (() => {
+  const s = new Schema({
+    organizationId: org,
+    caseId: { type: ObjectId, ref: 'FnfCase', required: true }, employeeId: { type: ObjectId, ref: 'Employee', required: true },
+    version: { type: Number, required: true }, status: { type: String, enum: ['current', 'outdated'], default: 'current' }, outdatedAt: Date, outdatedReason: String,
+    reason: String, lastWorkingDate: Date,
+    breakdown: Schema.Types.Mixed, reconciliation: Schema.Types.Mixed, totals: Schema.Types.Mixed,
+    createdBy: ObjectId, createdByName: String,
+  }, { timestamps: true });
+  s.index({ organizationId: 1, caseId: 1, version: -1 });
+  s.index({ organizationId: 1, employeeId: 1 });
+  s.index({ organizationId: 1, status: 1 });
+  return s;
+})(), 'fnf_calculations');
+
+// Reviewer decisions and manual adjustments. They survive recalculation; voiding one keeps it with who did it and why.
+const FNF_ADJ_KINDS = ['leave_encashment', 'notice', 'recovery', 'pending_item', 'earning', 'deduction'];
+const FnfAdjustment = mongoose.model('FnfAdjustment', (() => {
+  const s = new Schema({
+    organizationId: org,
+    caseId: { type: ObjectId, ref: 'FnfCase', required: true }, employeeId: { type: ObjectId, ref: 'Employee', required: true },
+    kind: { type: String, enum: FNF_ADJ_KINDS, required: true },
+    key: String, // what it applies to: a leave type id, a recovery id, a pending item key; blank for notice and free-form lines
+    mode: { type: String, enum: ['override', 'waive', 'include', 'exclude', 'add'], required: true },
+    amount: Number, days: Number, label: String, reason: { type: String, required: true },
+    status: { type: String, enum: ['active', 'voided'], default: 'active' }, voidedAt: Date, voidedByName: String, voidReason: String,
+    createdBy: ObjectId, createdByName: String,
+  }, { timestamps: true });
+  s.index({ organizationId: 1, caseId: 1, status: 1 });
+  s.index({ organizationId: 1, employeeId: 1 });
+  return s;
+})(), 'fnf_adjustments');
+
+// Recovery lines of each calculation (the amounts of a finalized settlement are posted to payroll_recoveries when it is finalized).
+const FnfRecovery = mongoose.model('FnfRecovery', new Schema({
+  organizationId: org,
+  caseId: { type: ObjectId, ref: 'FnfCase', required: true }, calculationVersion: Number, employeeId: { type: ObjectId, ref: 'Employee', required: true },
+  recoveryId: { type: ObjectId, ref: 'PayrollRecovery' }, recoveryType: String, source: String,
+  originalAmount: Number, alreadyRecovered: Number, outstanding: Number, recoveredInFnf: Number, remaining: Number, reason: String,
+}, { timestamps: true }).index({ organizationId: 1, caseId: 1, calculationVersion: -1 }).index({ organizationId: 1, employeeId: 1 }), 'fnf_recoveries');
+
+const FnfException = mongoose.model('FnfException', new Schema({
+  organizationId: org,
+  caseId: { type: ObjectId, ref: 'FnfCase', required: true }, employeeId: { type: ObjectId, ref: 'Employee', required: true }, calculationVersion: Number,
+  code: { type: String, required: true }, severity: { type: String, enum: ['error', 'warning'], default: 'error' }, message: String,
+  status: { type: String, enum: ['open', 'cleared'], default: 'open' }, clearedAt: Date,
+}, { timestamps: true }).index({ organizationId: 1, caseId: 1, status: 1 }).index({ organizationId: 1, employeeId: 1 }), 'fnf_exceptions');
+
+const FnfPaymentRecord = mongoose.model('FnfPaymentRecord', new Schema({
+  organizationId: org,
+  caseId: { type: ObjectId, ref: 'FnfCase', required: true }, employeeId: { type: ObjectId, ref: 'Employee', required: true },
+  status: { type: String, enum: FNF_PAYMENT, required: true }, previousStatus: String, amount: Number,
+  paymentDate: Date, paymentReference: String, paymentMethod: String, remarks: String, byName: String,
+}, { timestamps: true }).index({ organizationId: 1, caseId: 1, createdAt: -1 }).index({ organizationId: 1, status: 1 }), 'fnf_payment_records');
+
+// Append-only log of what happened to a settlement and what it amounted to at the time.
+const FnfCalculationHistory = mongoose.model('FnfCalculationHistory', new Schema({
+  organizationId: org,
+  caseId: { type: ObjectId, ref: 'FnfCase', required: true }, employeeId: { type: ObjectId, ref: 'Employee', required: true }, employeeCode: String,
+  action: { type: String, required: true }, version: Number, status: String, reason: String, gross: Number, netPayable: Number, byName: String, at: { type: Date, default: Date.now },
+}).index({ organizationId: 1, caseId: 1, at: -1 }).index({ organizationId: 1, employeeId: 1 }), 'fnf_calculation_history');
+
+module.exports = { FnfConfig, FnfCase, FnfCalculation, FnfAdjustment, FnfRecovery, FnfException, FnfPaymentRecord, FnfCalculationHistory, FNF_STATUSES, FNF_LIVE, FNF_PAYMENT, FNF_ADJ_KINDS, PayrollOutput, BankDisbursement, BANK_STATUSES, PayrollArrear, PayrollRecovery, PayrollCalculationHistory, ARREAR_TYPES, ARREAR_STATUS, RECOVERY_TYPES, CLOSED_PERIOD, SYSTEM_INPUT_TYPES, NON_DISMISSIBLE, StatutoryRule, EmployeeTaxDetail, PayrollStatutoryRecord, STATUTORY_TYPES, STAT_FREQ, STATUTORY_TARGETS, PayrollConfig, PayrollPeriod, PayrollRecord, PayrollInput, PayrollException, PAYROLL_STATUSES, ACTIVE_PERIOD, PAYROLL_INPUT_TYPES, PROMETHOD, PAYROLL_EXC, CtcAssignment, CtcComponent, PfConfig, WageRule, CTC_TYPES, CTC_CALC, CTC_FREQ, CTC_CATEGORIES, WAGE_PERIODS, WAGE_ENFORCEMENT, Separation, SEP_TYPES, CLEARANCE, PlatformAdmin, PlatformSession, PlatformAuditLog, ReportSchedule, ReportRun, REPORT_FORMATS, REPORT_FREQUENCIES, AttendanceIntegration, IntegrationSync, EmployeeMapping, ExternalPunch, INTEGRATION_TYPES, INTEGRATION_HEALTH, LeavePolicy, LeaveRequest, LeaveBalance, LeaveTransaction, LEAVE_STATUSES, TXN_TYPES, SHIFT_TYPES, Shift, ShiftRotation, ShiftAssignment, ShiftChange, AttendanceLock, AttendanceChange, SOURCES, ATT_STATUSES, REG_TYPES, Attendance, AttendancePunch, Regularization, Organization, Counter, User, Session, Master, KINDS, HolidayCalendar, AttendanceCode, AttendanceConfig, LeaveType, ApprovalWorkflow, LeaveRecord, AttendanceRecord, Employee, EmployeeDocument, FORMER, PreviousEmployment, AuditLog, Notification };

@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
   ArrowLeft, Link2, PlugZap, Unlink, Upload, Bell, CalendarCheck, CalendarClock, CalendarPlus, CalendarRange, ClipboardList, Scale, SlidersHorizontal, Lock, Repeat, Briefcase, Building2, CalendarDays, ChevronDown, ChevronRight, Clock, Cog, FileBarChart, Grid3x3, IdCard, LayoutDashboard, LogOut, MapPin, Menu,
-  Moon, Network, BarChart3, GitBranch, ScrollText, Search, Settings, ShieldAlert, Sun, Tags, UserCog, UserRound, Users, Wallet, Layers, X,
+  Moon, Network, BarChart3, GitBranch, Pin, PinOff, ScrollText, Search, Settings, ShieldAlert, Sun, Tags, UserCog, UserRound, Users, Wallet, Layers, X,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { useTheme } from '../context/ThemeContext';
@@ -64,12 +64,14 @@ const NAV: (Item | Group)[] = [
   ] },
   { path: 'separation', label: 'Separation', icon: LogOut },
   { path: 'my-ctc', label: 'My CTC', icon: Wallet },
+  { path: 'my-fnf', label: 'My FnF', icon: LogOut, roles: ['employee'] },
   { label: 'Payroll', icon: Wallet, roles: ['super_admin'], items: [
     { path: 'payroll', label: 'Payroll Dashboard', icon: Grid3x3, perm: 'payrollView' },
     { path: 'payroll-periods', label: 'Payroll Periods', icon: CalendarRange, perm: 'payrollView' },
     { path: 'payroll-process', label: 'Process Payroll', icon: Cog, perm: 'payrollView' },
     { path: 'statutory-config', label: 'Statutory Configuration', icon: Scale, perm: 'statutoryConfig' },
     { path: 'employee-tax', label: 'Employee Tax Information', icon: Users, perm: 'employeeTax' },
+    { path: 'fnf', label: 'Full & Final Settlement', icon: LogOut, perm: 'fnfManage' },
     { path: 'payroll-history', label: 'Payroll History', icon: ScrollText, perm: 'payrollView' },
     { path: 'payroll-reports', label: 'Payroll Reports', icon: FileBarChart, perm: 'payrollView' },
   ] },
@@ -89,31 +91,37 @@ const NAV: (Item | Group)[] = [
 ];
 const isGroup = (x: Item | Group): x is Group => 'items' in x;
 
-export const Sidebar: React.FC<{ route: string; open: boolean; onClose: () => void }> = ({ route, open, onClose }) => {
+// Desktop: a 64px icon rail that expands on hover, or stays open when pinned. Mobile: the drawer, as before.
+export const Sidebar: React.FC<{ route: string; open: boolean; onClose: () => void; pinned: boolean; onTogglePin: () => void }> = ({ route, open, onClose, pinned, onTogglePin }) => {
   const { role, me, can } = useAuth();
   const allowed = (r?: string[], perm?: string) => (!r || r.includes(role)) && (!perm || can(perm));
   const [collapsed, setCollapsed] = useState<Record<string, boolean>>({});
+  const [hover, setHover] = useState(false);
+  const expanded = pinned || hover;
+  // Labels are visible in the mobile drawer always, and on desktop only when expanded.
+  const label = expanded ? '' : 'lg:hidden';
   const link = (it: Item, nested = false) => (
-    <a key={it.path} href={`#/${it.path}`} onClick={onClose} aria-current={route === it.path ? 'page' : undefined}
+    <a key={it.path} href={`#/${it.path}`} onClick={onClose} aria-current={route === it.path ? 'page' : undefined} title={it.label}
       className={`flex items-center gap-2.5 px-3 py-2 rounded-lg text-sm transition-colors ${nested ? 'pl-9' : ''} ${route === it.path ? 'bg-brand-600 text-white font-medium' : 'text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-slate-900 dark:hover:text-white'}`}>
-      {!nested && <it.icon className="w-4 h-4 shrink-0" />}<span>{it.label}</span>
+      {!nested && <it.icon className="w-4 h-4 shrink-0" />}<span className={label}>{it.label}</span>
     </a>
   );
   return (
     <>
       {open && <div onClick={onClose} className="fixed inset-0 bg-slate-900/50 z-40 lg:hidden" />}
-      <aside className={`fixed top-0 bottom-0 left-0 z-40 w-64 bg-slate-50 dark:bg-slate-900 border-r border-slate-200 dark:border-slate-800 flex flex-col transition-transform lg:translate-x-0 ${open ? 'translate-x-0' : '-translate-x-full'}`}>
+      <aside onMouseEnter={() => setHover(true)} onMouseLeave={() => setHover(false)}
+        className={`fixed top-0 bottom-0 left-0 z-40 w-64 bg-slate-50 dark:bg-slate-900 border-r border-slate-200 dark:border-slate-800 flex flex-col transition-[width,transform] duration-200 lg:translate-x-0 ${expanded ? 'lg:w-64' : 'lg:w-16'} ${!pinned && hover ? 'lg:shadow-xl' : ''} ${open ? 'translate-x-0' : '-translate-x-full'}`}>
         <div className="h-16 px-4 flex items-center justify-between border-b border-slate-200 dark:border-slate-800">
           <div className="flex items-center gap-2.5 min-w-0">
-            {me?.org.logo ? <img src={me.org.logo} alt="" className="w-8 h-8 rounded-lg object-contain" /> : <div className="w-8 h-8 rounded-lg bg-brand-600 flex items-center justify-center font-bold text-white text-sm">{me?.org.code?.[0] || 'R'}</div>}
-            <div className="min-w-0">
+            {me?.org.logo ? <img src={me.org.logo} alt="" className="w-8 h-8 rounded-lg object-contain shrink-0" /> : <div className="w-8 h-8 rounded-lg bg-brand-600 flex items-center justify-center font-bold text-white text-sm shrink-0">{me?.org.code?.[0] || 'R'}</div>}
+            <div className={`min-w-0 ${label}`}>
               <div className="font-semibold text-slate-900 dark:text-white text-sm truncate">{me?.org.name}</div>
               <div className="text-[11px] text-slate-500 dark:text-slate-400">HRMS · {me?.org.code}</div>
             </div>
           </div>
           <button onClick={onClose} className="p-1 text-slate-400 lg:hidden" aria-label="Close menu"><X className="w-5 h-5" /></button>
         </div>
-        <nav className="flex-1 overflow-y-auto p-3 space-y-1" aria-label="Main">
+        <nav className="flex-1 overflow-y-auto overflow-x-hidden p-3 space-y-1" aria-label="Main">
           {NAV.map((n) => {
             if (!isGroup(n)) return allowed(n.roles, n.perm) ? link(n) : null;
             const items = n.items.filter((i) => allowed(i.roles, i.perm));
@@ -121,16 +129,22 @@ export const Sidebar: React.FC<{ route: string; open: boolean; onClose: () => vo
             const isOpen = !collapsed[n.label];
             return (
               <div key={n.label}>
-                <button onClick={() => setCollapsed((c) => ({ ...c, [n.label]: isOpen }))} aria-expanded={isOpen}
+                <button onClick={() => setCollapsed((c) => ({ ...c, [n.label]: isOpen }))} aria-expanded={isOpen} title={n.label}
                   className="w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-sm text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer">
-                  {n.icon && <n.icon className="w-4 h-4 shrink-0" />}<span className="flex-1 text-left">{n.label}</span>
-                  {isOpen ? <ChevronDown className="w-3.5 h-3.5" /> : <ChevronRight className="w-3.5 h-3.5" />}
+                  {n.icon && <n.icon className="w-4 h-4 shrink-0" />}<span className={`flex-1 text-left ${label}`}>{n.label}</span>
+                  <span className={label}>{isOpen ? <ChevronDown className="w-3.5 h-3.5" /> : <ChevronRight className="w-3.5 h-3.5" />}</span>
                 </button>
-                {isOpen && <div className="space-y-0.5 mt-0.5">{items.map((i) => link(i, true))}</div>}
+                {isOpen && <div className={`space-y-0.5 mt-0.5 ${label}`}>{items.map((i) => link(i, true))}</div>}
               </div>
             );
           })}
         </nav>
+        <div className="hidden lg:block p-3 border-t border-slate-200 dark:border-slate-800">
+          <button onClick={onTogglePin} aria-pressed={pinned} title={pinned ? 'Unpin sidebar' : 'Pin sidebar open'}
+            className="w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-sm text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer">
+            {pinned ? <PinOff className="w-4 h-4 shrink-0" /> : <Pin className="w-4 h-4 shrink-0" />}<span className={label}>{pinned ? 'Unpin sidebar' : 'Pin sidebar'}</span>
+          </button>
+        </div>
       </aside>
     </>
   );
@@ -149,7 +163,7 @@ export const ModeBanner: React.FC = () => {
   );
 };
 
-export const Navbar: React.FC<{ onMenu: () => void }> = ({ onMenu }) => {
+export const Navbar: React.FC<{ onMenu: () => void; pinned: boolean }> = ({ onMenu, pinned }) => {
   const { me, role, logout, setMode } = useAuth();
   const { theme, toggleTheme } = useTheme();
   const [menu, setMenu] = useState(false);
@@ -169,7 +183,7 @@ export const Navbar: React.FC<{ onMenu: () => void }> = ({ onMenu }) => {
   const item = 'w-full flex items-center gap-2 px-3 py-2 text-sm text-left text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer';
   const nav = (p: string) => { setMenu(false); go(p); };
   return (
-    <header className="h-16 shrink-0 bg-white dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 flex items-center gap-3 px-4 lg:pl-72">
+    <header className={`h-16 shrink-0 bg-white dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 flex items-center gap-3 px-4 transition-[padding] duration-200 ${pinned ? 'lg:pl-72' : 'lg:pl-24'}`}>
       <button onClick={onMenu} className="p-2 -ml-2 text-slate-500 lg:hidden" aria-label="Open menu"><Menu className="w-5 h-5" /></button>
       {canSearch && (
         <form className="relative flex-1 max-w-md" onSubmit={(e) => { e.preventDefault(); go('employees' + (q ? `?q=${encodeURIComponent(q)}` : '')); setQ(''); }} role="search">

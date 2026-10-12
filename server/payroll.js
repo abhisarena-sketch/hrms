@@ -399,9 +399,12 @@ const calcEmployee = (env, row) => {
 // ---------------------------------------------------------------------------------------------
 const group = (arr, f) => arr.reduce((m, x) => (m.get(String(f(x))) || m.set(String(f(x)), []).get(String(f(x)))).push(x) && m, new Map());
 
-const computePeriod = async (orgId, period, { only } = {}) => {
+// Phase 5 (full and final settlement) runs this same calculation for an exit month without saving it. Options: adjustRow(row) may change an
+// eligibility row (the settlement's own last working date), extraInputs are payroll-input-shaped items to add, skipRecoveries leaves scheduled recoveries to the caller.
+const computePeriod = async (orgId, period, { only, adjustRow, extraInputs, skipRecoveries } = {}) => {
   const [cfg, ctx] = await Promise.all([getConfig(orgId), A.loadCtx(orgId)]);
   const list = await eligibility(orgId, period, cfg, only);
+  if (adjustRow) list.forEach(adjustRow);
   const eligible = list.filter((r) => r.eligible);
   const start = ymd(period.startDate), end = ymd(period.endDate), ids = eligible.map((r) => r.e._id);
   const [components, pfConfigs, wageRules, inputs, leaveReqs, otherPeriods, rules, taxDetails, priorStatRows, org, arrears, recoveries, closedPeriods, sysArrears] = await Promise.all([
@@ -433,8 +436,8 @@ const computePeriod = async (orgId, period, { only } = {}) => {
   }
   const priorStat = new Map();
   for (const p of priorStatRows) (priorStat.get(String(p.employeeId)) || priorStat.set(String(p.employeeId), []).get(String(p.employeeId))).push({ month: p.payrollMonth, taxable: p.wages?.taxable || 0, tds: p.employee?.tds || 0 });
-  const env = { period, cfg, ctx, today: ctx.today, components, pfConfigs, wageRules, rules, taxDetails: new Map(taxDetails.map((t) => [String(t.employeeId), t])), priorStat, fyStartMonth: org?.financialYearStartMonth || 4, inputs: group(inputs, (x) => x.employeeId), leaves: group(leaveReqs, (x) => x.employee), days, workingDays: ctx.rules.workingDays || ctx.org.defaultWorkingDays || [1, 2, 3, 4, 5],
-    arrears: group(arrears, (x) => x.employeeId), recoveries: group(recoveries, (x) => x.employeeId), closed, arrearFrom: new Set(sysArrears.map((a) => `${a.employeeId}|${a.sourcePeriodId}`)) };
+  const env = { period, cfg, ctx, today: ctx.today, components, pfConfigs, wageRules, rules, taxDetails: new Map(taxDetails.map((t) => [String(t.employeeId), t])), priorStat, fyStartMonth: org?.financialYearStartMonth || 4, inputs: group(extraInputs ? [...inputs, ...extraInputs] : inputs, (x) => x.employeeId), leaves: group(leaveReqs, (x) => x.employee), days, workingDays: ctx.rules.workingDays || ctx.org.defaultWorkingDays || [1, 2, 3, 4, 5],
+    arrears: group(arrears, (x) => x.employeeId), recoveries: group(skipRecoveries ? [] : recoveries, (x) => x.employeeId), closed, arrearFrom: new Set(sysArrears.map((a) => `${a.employeeId}|${a.sourcePeriodId}`)) };
 
   const results = eligible.map((r) => {
     const out = calcEmployee(env, { ...r });

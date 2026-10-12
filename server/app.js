@@ -53,6 +53,7 @@ app.use('/api', require('./routes/integrations'));
 app.use('/api', require('./routes/reports'));
 app.use('/api/compensation', require('./routes/compensation'));
 app.use('/api/payroll/outputs', require('./routes/payrollOutputs')); // before /api/payroll so its limiter and auth run once per request
+app.use('/api/payroll/fnf', require('./routes/fnf')); // full and final settlement; also before /api/payroll
 app.use('/api/payroll', require('./routes/payroll'));
 app.use('/api/statutory', require('./routes/statutory'));
 app.use('/api', require('./routes/admin'));

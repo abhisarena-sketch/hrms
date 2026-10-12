@@ -31,6 +31,7 @@ import { ScheduledReportsPage } from './pages/ScheduledReports';
 import { CalculationPreviewPage, CtcAssignmentPage, MyCtcPage, CtcComponentsPage, FormulaBuilderPage, MinimumWagePage } from './pages/Compensation';
 import { StatutoryConfigPage, EmployeeTaxPage } from './pages/Statutory';
 import { PayrollDashboardPage, PayrollHistoryPage, PayrollPeriodsPage, PayrollProcessPage, PayrollReportsPage } from './pages/Payroll';
+import { FnfCasePage, FnfPage, MyFnfPage } from './pages/Fnf';
 import { EmployeeMappingPage, ImportAttendancePage, IntegrationLogsPage, IntegrationsPage, UnmappedRecordsPage } from './pages/Integrations';
 
 const useHash = () => {
@@ -48,14 +49,17 @@ const SOON: Record<string, string> = {
 const PERM_ROUTES: Record<string, string> = { hierarchy: 'orgStructure', 'attendance-config': 'attendanceConfig', 'leave-config': 'leaveConfig', 'approval-workflows': 'approvalWorkflows', shifts: 'shiftManagement', 'shift-assignment': 'shiftManagement', 'attendance-lock': 'attendanceLock', 'leave-policies': 'leavePolicy', 'leave-manage': 'leaveManage',
   integrations: 'attendanceIntegration', 'integration-logs': 'attendanceIntegration', 'employee-mapping': 'attendanceIntegration', 'unmapped-records': 'attendanceIntegration', 'import-attendance': 'attendanceIntegration', 'scheduled-reports': 'reportSchedule',
   'ctc-components': 'ctcConfig', 'minimum-wage': 'ctcConfig', 'formula-builder': 'ctcConfig', 'calculation-preview': 'ctcCalculate', 'ctc-assignment': 'ctcAssign',
-  payroll: 'payrollView', 'payroll-periods': 'payrollView', 'payroll-process': 'payrollView', 'payroll-history': 'payrollView', 'payroll-reports': 'payrollView', 'statutory-config': 'statutoryConfig', 'employee-tax': 'employeeTax' };
+  payroll: 'payrollView', 'payroll-periods': 'payrollView', 'payroll-process': 'payrollView', 'payroll-history': 'payrollView', 'payroll-reports': 'payrollView', 'statutory-config': 'statutoryConfig', 'employee-tax': 'employeeTax', fnf: 'fnfManage' };
 const ADMIN_ONLY = ['org-settings', 'audit-logs', 'employees/new', 'employees/import', 'system-settings'];
-const NO_EMPLOYEE = ['employees', 'attendance-dashboard', 'leave-approvals', 'reports-dashboard', 'muster-roll', 'scheduled-reports', 'users', 'org-settings', 'day-records', 'approval-workflows', 'audit-logs', 'system-settings', 'ctc-components', 'minimum-wage', 'formula-builder', 'calculation-preview', 'ctc-assignment', 'payroll', 'payroll-periods', 'payroll-process', 'payroll-history', 'payroll-reports', 'statutory-config', 'employee-tax'];
+const NO_EMPLOYEE = ['employees', 'attendance-dashboard', 'leave-approvals', 'reports-dashboard', 'muster-roll', 'scheduled-reports', 'users', 'org-settings', 'day-records', 'approval-workflows', 'audit-logs', 'system-settings', 'ctc-components', 'minimum-wage', 'formula-builder', 'calculation-preview', 'ctc-assignment', 'payroll', 'payroll-periods', 'payroll-process', 'payroll-history', 'payroll-reports', 'statutory-config', 'employee-tax', 'fnf'];
 
 const Shell: React.FC = () => {
   const { me, role, can } = useAuth();
   const hash = useHash();
   const [menu, setMenu] = useState(false);
+  // Pinned = the desktop sidebar stays open and pushes the content; unpinned = a hover-to-expand icon rail
+  const [pinned, setPinned] = useState(() => { try { return localStorage.getItem('sidebarPinned') === '1'; } catch { return false; } });
+  useEffect(() => { try { localStorage.setItem('sidebarPinned', pinned ? '1' : '0'); } catch { /* storage unavailable: pin lasts this session only */ } }, [pinned]);
   const [path, query = ''] = hash.split('?');
   const seg = path.split('/').filter(Boolean);
   const key = seg[0] || 'dashboard';
@@ -106,6 +110,8 @@ const Shell: React.FC = () => {
   else if (key === 'payroll-process') page = <PayrollProcessPage key={query} />;
   else if (key === 'payroll-history') page = <PayrollHistoryPage />;
   else if (key === 'payroll-reports') page = <PayrollReportsPage />;
+  else if (key === 'fnf') page = seg[1] ? <FnfCasePage key={seg[1]} id={seg[1]} /> : <FnfPage />;
+  else if (key === 'my-fnf') page = <MyFnfPage />;
   else if (key === 'statutory-config') page = <StatutoryConfigPage />;
   else if (key === 'employee-tax') page = <EmployeeTaxPage />;
   else if (key === 'separation') page = <SeparationPage />;
@@ -124,9 +130,9 @@ const Shell: React.FC = () => {
   return (
     <div className="min-h-screen bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 flex flex-col">
       <ModeBanner />
-      <Sidebar route={route} open={menu} onClose={() => setMenu(false)} />
-      <Navbar onMenu={() => setMenu(true)} />
-      <main className="lg:pl-64 flex-1"><div className="p-4 sm:p-6 lg:p-8 max-w-7xl mx-auto" key={`${me!.user.mode}`}>{page}</div></main>
+      <Sidebar route={route} open={menu} onClose={() => setMenu(false)} pinned={pinned} onTogglePin={() => setPinned((p) => !p)} />
+      <Navbar onMenu={() => setMenu(true)} pinned={pinned} />
+      <main className={`flex-1 transition-[padding] duration-200 ${pinned ? 'lg:pl-64' : 'lg:pl-16'}`}><div className="p-4 sm:p-6 lg:p-8 max-w-7xl mx-auto" key={`${me!.user.mode}`}>{page}</div></main>
     </div>
   );
 };
