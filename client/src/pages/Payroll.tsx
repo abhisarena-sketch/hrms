@@ -1,21 +1,23 @@
 // Super Admin → Payroll: Dashboard, Payroll Periods, Process Payroll, Payroll History, Payroll Reports.
 // The server decides everything (rights, status flow, calculation); these screens only show it and send the Super Admin's requests.
 import React, { useState } from 'react';
-import { Ban, CheckCircle2, Download, FileText, Plus, Play, RefreshCw, RotateCcw, Send, ShieldCheck, Lock, Settings2, ArrowDown, ArrowUp } from 'lucide-react';
+import { Ban, CheckCircle2, Download, FileText, Plus, Play, RefreshCw, RotateCcw, Send, ShieldCheck, Lock, Settings2, ArrowDown, ArrowUp, Undo2, ListChecks, Pencil } from 'lucide-react';
 import { api, ApiError, download, fmtDate, fmtDateTime, qs } from '../api';
 import { btnDanger, btnGhost, btnPrimary, card, EmptyState, ErrorState, Field, FilterSelect, inputCls, Modal, PageHeader, Pagination, SearchBox, Spinner, Th, useAsync, useConfirm, useDebounced, useToast } from '../components/ui';
 import { Tabs, failMsg } from './Rules';
 import { Row } from './Shifts';
+import { Arrears, DrilldownExtras, EditInputModal, ExceptionsPanel, InputSummary, LopReview, PayrollComparison, Recoveries, ReopenLog, SystemInputs, useEarningComponents } from './PayrollOps';
 
 export const money = (n?: number) => (n == null ? '—' : n.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 }));
-const STATUS: Record<string, string> = { draft: 'Draft', processing: 'Processing', calculated: 'Calculated', under_review: 'Under Review', approved: 'Approved', finalized: 'Finalized', cancelled: 'Cancelled' };
-const TONE: Record<string, string> = { draft: 'bg-slate-100 text-slate-600', processing: 'bg-sky-50 text-sky-700', calculated: 'bg-indigo-50 text-indigo-700', under_review: 'bg-amber-50 text-amber-700', approved: 'bg-emerald-50 text-emerald-700', finalized: 'bg-emerald-100 text-emerald-800', cancelled: 'bg-rose-50 text-rose-700',
+const STATUS: Record<string, string> = { draft: 'Draft', processing: 'Processing', calculated: 'Calculated', under_review: 'Under Review', approved: 'Approved', finalized: 'Finalized', locked: 'Locked', failed: 'Failed', cancelled: 'Cancelled' };
+const TONE: Record<string, string> = { draft: 'bg-slate-100 text-slate-600', processing: 'bg-sky-50 text-sky-700', calculated: 'bg-indigo-50 text-indigo-700', under_review: 'bg-amber-50 text-amber-700', approved: 'bg-emerald-50 text-emerald-700', finalized: 'bg-emerald-100 text-emerald-800', locked: 'bg-slate-200 text-slate-800', cancelled: 'bg-rose-50 text-rose-700',
   with_exceptions: 'bg-amber-50 text-amber-700', failed: 'bg-rose-50 text-rose-700', skipped: 'bg-slate-100 text-slate-600' };
 const REC_STATUS: Record<string, string> = { calculated: 'Calculated', with_exceptions: 'With exceptions', failed: 'Failed', skipped: 'Skipped (waived)' };
 export const Badge: React.FC<{ s: string; label?: string }> = ({ s, label }) => <span className={`inline-block px-2 py-0.5 rounded-full text-xs font-medium whitespace-nowrap ${TONE[s] || TONE.draft}`}>{label || STATUS[s] || REC_STATUS[s] || s}</span>;
-const INPUT_TYPES: Record<string, string> = { bonus: 'Bonus', incentive: 'Incentive', variable_pay: 'Variable pay', reimbursement: 'Reimbursement', other_earning: 'Other earning', other_deduction: 'Other deduction', arrears: 'Arrears', recovery: 'Recovery', manual_adjustment: 'Manual adjustment (+/−)', lop_adjustment: 'LOP adjustment, days (+/−)', statutory_adjustment: 'Statutory adjustment (+/−)' };
+const INPUT_TYPES: Record<string, string> = { bonus: 'Bonus', incentive: 'Incentive', variable_pay: 'Variable pay', reimbursement: 'Reimbursement', other_earning: 'Other earning', other_deduction: 'Other deduction', arrears: 'Arrears', recovery: 'Recovery', manual_adjustment: 'Manual adjustment (+/−)', lop_adjustment: 'LOP adjustment, days (+/−)', lop_override: 'LOP override, days', statutory_adjustment: 'Statutory adjustment (+/−)' };
 const TARGETS: Record<string, string> = { pf: 'PF', esi: 'ESI', pt: 'Professional Tax', tds: 'TDS', lwf: 'Labour Welfare Fund' };
-const NEEDS_REASON = ['manual_adjustment', 'lop_adjustment', 'statutory_adjustment', 'recovery', 'arrears'];
+const NEEDS_REASON = ['manual_adjustment', 'lop_adjustment', 'lop_override', 'statutory_adjustment', 'recovery', 'arrears'];
+const LINKABLE = ['bonus', 'incentive', 'variable_pay', 'other_earning', 'arrears'];
 const METHODS: Record<string, string> = { calendar_days: 'Calendar days in the period', fixed_days: 'A fixed number of days', working_days: 'Working days of the period' };
 export const td = 'px-4 py-2.5';
 
@@ -132,6 +134,11 @@ const ConfigModal: React.FC<{ onClose: () => void; onSaved: () => void }> = ({ o
           {v.prorationMethod === 'fixed_days' && <Field label="Days in a month" error={errors.fixedDays}><input className={inputCls} type="number" min={1} max={31} value={v.fixedDays} onChange={(e) => setF({ ...v, fixedDays: e.target.value })} /></Field>}
           <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={!!v.requireBankInfo} onChange={(e) => setF({ ...v, requireBankInfo: e.target.checked })} />Missing bank information is an error (otherwise a warning)</label>
           <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={!!v.requireStatutoryInfo} onChange={(e) => setF({ ...v, requireStatutoryInfo: e.target.checked })} />Missing UAN (PF) or ESI number is an error (otherwise ignored)</label>
+          <div className="grid grid-cols-2 gap-3">
+            <Field label="Significant change (%)" error={errors.comparisonThresholdPct} hint="Month-on-month comparison"><input className={inputCls} inputMode="decimal" value={v.comparisonThresholdPct ?? ''} onChange={(e) => setF({ ...v, comparisonThresholdPct: e.target.value })} /></Field>
+            <Field label="…and at least (amount)" error={errors.comparisonMinAmount}><input className={inputCls} inputMode="decimal" value={v.comparisonMinAmount ?? ''} onChange={(e) => setF({ ...v, comparisonMinAmount: e.target.value })} /></Field>
+          </div>
+          <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={v.recoverBalanceOnExit !== false} onChange={(e) => setF({ ...v, recoverBalanceOnExit: e.target.checked })} />A leaver's last payroll recovers the open recovery balance (as far as net pay allows)</label>
           <p className="text-xs text-slate-500">Changing these settings marks calculated payrolls for recalculation. Finalized payrolls are not affected.</p>
           <div className="flex justify-end gap-2"><button type="button" className={btnGhost} onClick={onClose}>Cancel</button><button className={btnPrimary} disabled={busy}>Save</button></div>
         </form>)}
@@ -158,7 +165,7 @@ const Eligibility: React.FC<{ period: Row; onChanged: () => void }> = ({ period,
                 <td className={td}><span className="font-mono text-xs">{r.code}</span> {r.name}</td><td className={td}>{r.department || '—'}</td><td className={`${td} capitalize`}>{r.status.replace('_', ' ')}</td>
                 <td className={td}><Badge s={r.eligible ? 'approved' : 'cancelled'} label={r.eligible ? 'Included' : 'Excluded'} /></td>
                 <td className={`${td} text-slate-600 dark:text-slate-300`}><ul className="list-disc ml-4">{r.reasons.map((x: string) => <li key={x}>{x}</li>)}{r.flags.map((x: string) => <li key={x} className="text-amber-700">{x}</li>)}</ul></td>
-                <td className={td}>{!['draft', 'calculated', 'under_review'].includes(period.status) ? null : <button className="text-indigo-600 hover:underline whitespace-nowrap text-xs" onClick={() => setHold(r)}>{r.payrollEligible ? 'Hold out of payroll' : 'Include in payroll'}</button>}</td>
+                <td className={td}>{!period.editable ? null : <button className="text-indigo-600 hover:underline whitespace-nowrap text-xs" onClick={() => setHold(r)}>{r.payrollEligible ? 'Hold out of payroll' : 'Include in payroll'}</button>}</td>
               </tr>))}</tbody>
           </table></div>)}
         {data && <Pagination page={data.page} pages={data.pages} total={data.total} onPage={setPage} />}
@@ -172,10 +179,11 @@ const Eligibility: React.FC<{ period: Row; onChanged: () => void }> = ({ period,
 const Inputs: React.FC<{ period: Row; onChanged: () => void }> = ({ period, onChanged }) => {
   const toast = useToast();
   const emps = useAsync<Row>(() => api(`/payroll/periods/${period.id}/eligibility${qs({ filter: 'eligible', limit: 200 })}`), [period.id]);
-  const { data, error, loading, reload } = useAsync<Row>(() => api(`/payroll/periods/${period.id}/inputs`), [period.id]);
-  const blank = { employeeId: '', type: 'bonus', amount: '', reason: '', description: '', target: 'pf' };
-  const [f, setF] = useState<Row>(blank), [errors, setErrors] = useState<Record<string, string>>({}), [busy, setBusy] = useState(false), [rm, setRm] = useState<Row | null>(null);
-  const open = ['draft', 'calculated', 'under_review'].includes(period.status);
+  const { data, error, loading, reload } = useAsync<Row>(() => api(`/payroll/periods/${period.id}/inputs?source=manual`), [period.id]);
+  const comps = useEarningComponents();
+  const blank = { employeeId: '', type: 'bonus', amount: '', reason: '', description: '', target: 'pf', componentCode: '', useComponentAmount: false, effectiveDate: '', remarks: '' };
+  const [f, setF] = useState<Row>(blank), [errors, setErrors] = useState<Record<string, string>>({}), [busy, setBusy] = useState(false), [rm, setRm] = useState<Row | null>(null), [edit, setEdit] = useState<Row | null>(null);
+  const open = !!period.editable;
   const name = (id: string) => emps.data?.items.find((e: Row) => e.id === id);
   const add = async (e: React.FormEvent) => {
     e.preventDefault(); setBusy(true); setErrors({});
@@ -188,47 +196,30 @@ const Inputs: React.FC<{ period: Row; onChanged: () => void }> = ({ period, onCh
           <Field label="Employee" error={errors.employeeId} className="col-span-2"><select className={inputCls} value={f.employeeId} onChange={(e) => setF({ ...f, employeeId: e.target.value })}><option value="">Choose…</option>{emps.data?.items.map((e: Row) => <option key={e.id} value={e.id}>{e.code} — {e.name}</option>)}</select></Field>
           <Field label="Type" error={errors.type}><select className={inputCls} value={f.type} onChange={(e) => setF({ ...f, type: e.target.value })}>{Object.entries(INPUT_TYPES).map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></Field>
           {f.type === 'statutory_adjustment' && <Field label="Statutory item" error={errors.target}><select className={inputCls} value={f.target} onChange={(e) => setF({ ...f, target: e.target.value })}>{Object.entries(TARGETS).map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></Field>}
-          <Field label="Amount" error={errors.amount}><input className={inputCls} inputMode="decimal" value={f.amount} onChange={(e) => setF({ ...f, amount: e.target.value })} /></Field>
+          {LINKABLE.includes(f.type) && <Field label="CTC component" error={errors.componentCode} hint="Optional"><select className={inputCls} value={f.componentCode} onChange={(e) => setF({ ...f, componentCode: e.target.value, useComponentAmount: e.target.value ? f.useComponentAmount : false })}><option value="">None</option>{comps.data?.map((c: Row) => <option key={c.code} value={c.code}>{c.code} — {c.name}</option>)}</select></Field>}
+          <Field label={f.type.startsWith('lop_') ? 'Days' : 'Amount'} error={errors.amount}>{f.useComponentAmount ? <p className="text-xs text-slate-500 pt-2">From the component's configuration</p> : <input className={inputCls} inputMode="decimal" value={f.amount} onChange={(e) => setF({ ...f, amount: e.target.value })} />}</Field>
           <Field label={NEEDS_REASON.includes(f.type) ? 'Reason (required)' : 'Reason'} error={errors.reason} className="col-span-2 lg:col-span-1"><input className={inputCls} maxLength={300} value={f.reason} onChange={(e) => setF({ ...f, reason: e.target.value })} /></Field>
+          <Field label="Effective date" error={errors.effectiveDate}><input className={inputCls} type="date" value={f.effectiveDate} onChange={(e) => setF({ ...f, effectiveDate: e.target.value })} /></Field>
+          <Field label="Remarks" className="col-span-2 lg:col-span-3"><input className={inputCls} maxLength={300} value={f.remarks} onChange={(e) => setF({ ...f, remarks: e.target.value })} /></Field>
+          {f.componentCode && f.type !== 'arrears' && <label className="flex items-center gap-2 text-sm pt-6 col-span-2"><input type="checkbox" checked={f.useComponentAmount} onChange={(e) => setF({ ...f, useComponentAmount: e.target.checked })} />Pay one payment of the component as configured</label>}
           <div className="pt-5"><button className={btnPrimary} disabled={busy}><Plus className="w-4 h-4" />Add</button></div>
         </form>
       ) : <p className="text-sm text-slate-500">Inputs cannot be changed while the payroll is {STATUS[period.status].toLowerCase()}.</p>}
-      <p className="text-xs text-slate-500">Inputs take effect when the payroll is processed or recalculated. Every input is audited; adjustments, recoveries and arrears need a reason.</p>
+      <p className="text-xs text-slate-500">Manual inputs take effect when the payroll is processed or recalculated. Every input is audited; adjustments, LOP changes, recoveries and arrears need a reason, and so does every change.</p>
+      <InputSummary period={period} />
       <div className={`${card} overflow-hidden`}>
         {error ? <ErrorState error={error} onRetry={reload} /> : loading && !data ? <Spinner /> : !data?.items.length ? <EmptyState title="No payroll inputs" /> : (
           <div className="overflow-x-auto"><table className="w-full text-sm">
-            <Th cols={['Employee', 'Type', 'Amount', 'Reason', 'Added by', 'Added', '']} />
+            <Th cols={['Employee', 'Type', 'Amount', 'Effective', 'Reason / remarks', 'Added by', 'Updated', '']} />
             <tbody className="divide-y divide-slate-100 dark:divide-slate-800">{data.items.map((i: Row) => (
-              <tr key={i.id}><td className={td}><span className="font-mono text-xs">{i.employeeCode}</span> {name(i.employeeId)?.name}</td><td className={td}>{INPUT_TYPES[i.type]}{i.target ? ` — ${TARGETS[i.target]}` : ''}</td><td className={`${td} text-right tabular-nums`}>{money(i.amount)}</td><td className={td}>{i.reason || '—'}</td><td className={`${td} text-slate-500`}>{i.createdByName}</td><td className={`${td} text-slate-500 whitespace-nowrap`}>{fmtDateTime(i.createdAt)}</td>
-                <td className={td}>{open && <button className="text-rose-600 hover:underline text-xs" onClick={() => setRm(i)}>Remove</button>}</td></tr>))}</tbody>
+              <tr key={i.id} className="align-top"><td className={td}><span className="font-mono text-xs">{i.employeeCode}</span> {name(i.employeeId)?.name}</td><td className={td}>{INPUT_TYPES[i.type]}{i.target ? ` — ${TARGETS[i.target]}` : ''}{i.componentCode ? <span className="block text-xs text-slate-500">against {i.componentCode}</span> : null}</td>
+                <td className={`${td} text-right tabular-nums`}>{i.useComponentAmount ? <span className="text-xs text-slate-500">component amount</span> : i.type.startsWith('lop_') ? `${i.amount} d` : money(i.amount)}</td><td className={`${td} whitespace-nowrap`}>{i.effectiveDate ? fmtDate(i.effectiveDate) : '—'}</td><td className={td}>{i.reason || '—'}{i.remarks && <p className="text-xs text-slate-500">{i.remarks}</p>}</td><td className={`${td} text-slate-500`}>{i.createdByName}<p className="text-xs">{fmtDateTime(i.createdAt)}</p></td><td className={`${td} text-slate-500 text-xs whitespace-nowrap`}>{i.updatedByName ? `${i.updatedByName}, ${fmtDateTime(i.updatedAt)}` : '—'}{i.history?.length ? <p>{i.history.length} change(s)</p> : null}</td>
+                <td className={`${td} whitespace-nowrap text-xs`}>{open && <><button className="text-indigo-600 hover:underline inline-flex items-center gap-1" onClick={() => setEdit(i)}><Pencil className="w-3 h-3" />Edit</button><button className="ml-2 text-rose-600 hover:underline" onClick={() => setRm(i)}>Remove</button></>}</td></tr>))}</tbody>
           </table></div>)}
       </div>
       {rm && <ReasonModal title="Remove payroll input" label="Reason" confirm="Remove" danger required={NEEDS_REASON.includes(rm.type)} onClose={() => setRm(null)} onSubmit={async (reason) => { await api(`/payroll/periods/${period.id}/inputs/${rm.id}`, 'DELETE', { reason }); toast('Payroll input removed'); reload(); onChanged(); }} />}
-    </div>
-  );
-};
-
-const Exceptions: React.FC<{ period: Row; onChanged: () => void }> = ({ period, onChanged }) => {
-  const toast = useToast();
-  const [status, setStatus] = useState('open'), [page, setPage] = useState(1), [waive, setWaive] = useState<Row | null>(null);
-  const { data, error, loading, reload } = useAsync<Row>(() => api(`/payroll/periods/${period.id}/exceptions${qs({ status, page, limit: 20 })}`), [period.id, status, page, period.updatedAt]);
-  const can = ['calculated', 'under_review', 'approved'].includes(period.status);
-  return (
-    <div className="space-y-3">
-      <div className="flex flex-wrap gap-2 items-center"><FilterSelect label="All statuses" value={status} onChange={(v) => { setStatus(v); setPage(1); }} options={[{ value: 'open', label: 'Open' }, { value: 'waived', label: 'Waived' }]} />
-        {data && <span className="text-sm text-slate-500">{data.openErrors} required exception(s) open. All must be fixed (and recalculated) or waived with a note before finalization.</span>}</div>
-      <div className={`${card} overflow-hidden`}>
-        {error ? <ErrorState error={error} onRetry={reload} /> : loading && !data ? <Spinner /> : !data?.items.length ? <EmptyState title="No exceptions" /> : (
-          <div className="overflow-x-auto"><table className="w-full text-sm">
-            <Th cols={['Employee', 'Exception', 'Severity', 'Details', 'Status', '']} />
-            <tbody className="divide-y divide-slate-100 dark:divide-slate-800">{data.items.map((x: Row) => (
-              <tr key={x.id} className="align-top"><td className={td}><span className="font-mono text-xs">{x.employeeCode}</span> {x.employeeName}</td><td className={`${td} capitalize`}>{x.code.replace(/_/g, ' ')}</td>
-                <td className={td}><Badge s={x.severity === 'error' ? 'failed' : 'with_exceptions'} label={x.severity === 'error' ? 'Required' : 'Warning'} /></td><td className={td}>{x.message}{x.note && <p className="text-xs text-slate-500">Waived by {x.handledByName}: {x.note}</p>}</td>
-                <td className={td}>{x.status === 'waived' ? 'Waived' : 'Open'}</td><td className={td}>{can && x.status === 'open' && <button className="text-indigo-600 hover:underline text-xs whitespace-nowrap" onClick={() => setWaive(x)}>Waive…</button>}</td></tr>))}</tbody>
-          </table></div>)}
-        {data && <Pagination page={data.page} pages={data.pages} total={data.total} onPage={setPage} />}
-      </div>
-      {waive && <ReasonModal title="Handle exception" label="Why is this acceptable?" confirm="Waive exception" onClose={() => setWaive(null)} onSubmit={async (reason) => { await api(`/payroll/periods/${period.id}/exceptions/${waive.id}/waive`, 'POST', { reason }); toast('Exception waived'); reload(); onChanged(); }} />}
+      {edit && <EditInputModal period={period} input={edit} onClose={() => setEdit(null)} onSaved={() => { setEdit(null); reload(); onChanged(); }} />}
+      <SystemInputs period={period} />
     </div>
   );
 };
@@ -310,11 +301,11 @@ const RecordDetail: React.FC<{ period: Row; employeeId: string; onClose: () => v
     <Modal title={r ? `${r.name} · ${period.payrollMonth}` : 'Payroll record'} size="lg" onClose={onClose}>
       {error ? <ErrorState error={error} /> : loading || !r ? <Spinner /> : (
         <div className="space-y-5 max-h-[70vh] overflow-y-auto pr-1">
-          <KV rows={[['Employee ID', r.code], ['Department', r.employee.department || '—'], ['Designation', r.employee.designation || '—'], ['Location', r.employee.location || '—'], ['Employment type', r.employee.employmentType || '—'], ['Date of joining', fmtDate(r.employee.dateOfJoining)], ['Date of exit', r.employee.dateOfExit ? fmtDate(r.employee.dateOfExit) : '—'], ['Status', <Badge key="s" s={r.status} />]]} />
-          {r.exceptions.length > 0 && <Section title="Exceptions"><ul className="space-y-1 text-sm">{r.exceptions.map((x: Row) => <li key={x.id} className={x.severity === 'error' ? 'text-rose-700' : 'text-amber-700'}>{x.message}{x.status === 'waived' && ` (waived: ${x.note})`}</li>)}</ul></Section>}
+          <KV rows={[['Employee ID', r.code], ['Department', r.employee.department || '—'], ['Designation', r.employee.designation || '—'], ['Location', r.employee.location || '—'], ['Employment type', r.employee.employmentType || '—'], ['Date of joining', fmtDate(r.employee.dateOfJoining)], ['Date of exit', r.employee.dateOfExit ? fmtDate(r.employee.dateOfExit) : '—'], ['Calculation status', <Badge key="s" s={r.status} />], ['Calculated', `v${r.calcVersion} · ${fmtDateTime(r.calculatedAt)} · ${r.calculatedByName}`]]} />
+          {r.exceptions.length > 0 && <Section title="Exceptions"><ul className="space-y-1 text-sm">{r.exceptions.map((x: Row) => <li key={x.id} className={x.status === 'cleared' ? 'text-slate-400 line-through' : x.severity === 'error' ? 'text-rose-700' : 'text-amber-700'}>{x.message}{x.status === 'waived' && ` (dismissed: ${x.note})`}{x.status === 'resolved' && ' (resolved: recalculate to confirm)'}</li>)}</ul></Section>}
           <Section title="Result">
-            <KV rows={[['Gross earnings', money(r.result.grossEarnings)], ['Loss of pay', `− ${money(r.result.lop)}`], ['Reimbursements', money(r.result.reimbursements)], ['Arrears', money(r.result.arrears)], ['Adjustments', money(r.result.adjustments)], ['Deductions', `− ${money(r.result.deductions)}`], ['Net pay', money(r.result.netPay)], ['Employer cost', money(r.result.employerCost)]]} />
-            <p className="text-xs text-slate-500 mt-2">{r.result.formula}</p>
+            <KV rows={[['Gross earnings', money(r.result.grossEarnings)], ['Loss of pay', `− ${money(r.result.lop)}`], ['Reimbursements', money(r.result.reimbursements)], ['Arrears', money(r.result.arrears)], ['Adjustments', money(r.result.adjustments)], ['Structure deductions', `− ${money(r.result.structureDeductions)}`], ['Statutory deductions', `− ${money(r.result.employeeStatutory)}`], ['Other deductions', `− ${money(r.result.otherDeductions)}`], ['Recoveries', `− ${money(r.result.recoveries)}`], ['Total deductions', `− ${money(r.result.deductions)}`], ['Net pay', money(r.result.netPay)], ['Employer contributions', money(r.result.employerContributions)], ['Employer cost', money(r.result.employerCost)]]} />
+            <p className="text-xs text-slate-500 mt-2">{r.result.formula}</p>{r.result.costFormula && <p className="text-xs text-slate-500">{r.result.costFormula}</p>}
           </Section>
           {r.statutoryDetail && <Section title="Statutory calculation"><StatutorySection d={r.statutoryDetail} r={r} /></Section>}
           <Section title="Salary structure used">
@@ -326,14 +317,16 @@ const RecordDetail: React.FC<{ period: Row; employeeId: string; onClose: () => v
           <Section title="Attendance inputs"><KV rows={[['Working days', r.attendance?.workingDays], ['Present', r.attendance?.present], ['Absent', r.attendance?.absent], ['Half days', r.attendance?.halfDay], ['Weekly offs', r.attendance?.weeklyOff], ['Holidays', r.attendance?.holiday], ['WFH', r.attendance?.wfh], ['On duty', r.attendance?.onDuty], ['Missing punches', r.attendance?.missedPunch], ['Leave', r.attendance?.leave]]} /></Section>
           <Section title="Leave inputs"><KV rows={[['Paid leave (days)', r.leave?.paidLeave], ['Unpaid leave (days)', r.leave?.unpaidLeave], ['Leave adjustments (days)', r.leave?.leaveAdjustments]]} />{r.leave?.requests?.length > 0 && <p className="text-xs text-slate-500 mt-1">{r.leave.requests.map((q: Row) => `${q.requestNo} ${q.code} ${q.paid ? 'paid' : 'unpaid'} ${q.days}d`).join(' · ')}</p>}</Section>
           <Section title="Loss of pay">
-            <KV rows={[['LOP days', r.lop.days], ['LOP amount', money(r.lop.amount)], ['From attendance (absent / half day)', `${r.lop.sources?.attendanceAbsent} / ${r.lop.sources?.attendanceHalfDay}`], ['From unpaid leave', r.lop.sources?.unpaidLeave], ['Payroll adjustment', r.lop.sources?.payrollAdjustment]]} />
+            <KV rows={[['Payable days', r.lop.payableDays ?? '—'], ['Paid leave days', r.lop.paidLeaveDays ?? r.leave?.paidLeave], ['Unpaid leave days', r.lop.unpaidLeaveDays ?? r.leave?.unpaidLeave], ['Attendance deduction', money(r.lop.attendanceDeduction)], ['Source', r.lop.dataSource || '—'], ['LOP days', r.lop.days], ['LOP amount', money(r.lop.amount)], ['From attendance (absent / half day)', `${r.lop.sources?.attendanceAbsent} / ${r.lop.sources?.attendanceHalfDay}`], ['From unpaid leave', r.lop.sources?.unpaidLeave], ['Payroll adjustment', r.lop.sources?.payrollAdjustment]]} />
+            {r.lop.override && <p className="text-xs text-amber-700 mt-2">Overridden to {r.lop.override.days} day(s) by {r.lop.override.by} (calculated {r.lop.derivedDays}): {r.lop.override.reason}</p>}
             <p className="text-xs text-slate-500 mt-2">{r.lop.calculation}</p>
             {r.lop.details?.length > 0 && <p className="text-xs text-slate-500 mt-1">{r.lop.details.map((d: Row) => `${d.date} (${d.days}) ${d.source}`).join(' · ')}</p>}
           </Section>
           <Section title="Bonus, incentive and other inputs">
             <KV rows={[['Bonus', money(r.earnings.bonus)], ['Incentive', money(r.earnings.incentive)], ['Variable pay', money(r.earnings.variable)], ['Other earnings', money(r.earnings.otherEarnings)], ['Other deductions', money(r.deductionsDetail.other)], ['Recoveries', money(r.deductionsDetail.recoveries)]]} />
-            {r.inputs.length > 0 && <ul className="text-xs text-slate-500 mt-2 space-y-0.5">{r.inputs.map((i: Row) => <li key={i.id}>{INPUT_TYPES[i.type]}: {money(i.amount)}{i.reason ? ` — ${i.reason}` : ''} ({i.by})</li>)}</ul>}
+            {r.inputs.length > 0 && <ul className="text-xs text-slate-500 mt-2 space-y-0.5">{r.inputs.map((i: Row) => <li key={i.id}>{INPUT_TYPES[i.type]}{i.componentCode ? ` (${i.componentCode}${i.fromComponent ? ', from its configuration' : ''})` : ''}: {i.type.startsWith('lop_') ? `${i.amount} day(s)` : money(i.amount)}{i.reason ? ` — ${i.reason}` : ''}{i.remarks ? ` · ${i.remarks}` : ''} ({i.by})</li>)}</ul>}
           </Section>
+          <DrilldownExtras period={period} r={r} />
           <Section title="Calculation history">
             <ul className="text-xs text-slate-600 dark:text-slate-300 space-y-0.5">{[...(r.calcHistory || [])].reverse().map((h: Row) => <li key={h.version}>v{h.version} · {fmtDateTime(h.at)} · {h.byName}{h.reason ? ` · ${h.reason}` : ''} · net {money(h.netPay)}</li>)}</ul>
           </Section>
@@ -343,6 +336,7 @@ const RecordDetail: React.FC<{ period: Row; employeeId: string; onClose: () => v
 };
 
 const Results: React.FC<{ period: Row }> = ({ period }) => {
+  const FLAG: Record<string, string> = { joiner: 'Joiner', leaver: 'Leaver', revision: 'Revision', lop_override: 'LOP override' };
   const [q, setQ] = useState(''), [status, setStatus] = useState(''), [department, setDepartment] = useState(''), [sort, setSort] = useState('code'), [dir, setDir] = useState('asc'), [page, setPage] = useState(1), [open, setOpen] = useState('');
   const dq = useDebounced(q);
   const { data, error, loading, reload } = useAsync<Row>(() => api(`/payroll/periods/${period.id}/records${qs({ q: dq, status, department, sort, dir, page, limit: 15 })}`), [period.id, dq, status, department, sort, dir, page, period.updatedAt]);
@@ -359,7 +353,7 @@ const Results: React.FC<{ period: Row }> = ({ period }) => {
             <thead className="bg-slate-50 dark:bg-slate-800/50 text-xs text-slate-500 dark:text-slate-400 text-left"><tr>{head('code', 'Employee ID')}{head('name', 'Name')}{head('department', 'Department')}{head('gross', 'Gross', true)}{head('deductions', 'Deductions', true)}{head('employerContributions', 'Employer contrib.', true)}{head('lop', 'LOP', true)}{head('arrears', 'Arrears', true)}{head('adjustments', 'Other adj.', true)}{head('netPay', 'Net pay', true)}{head('employerCost', 'Employer cost', true)}{head('status', 'Status')}</tr></thead>
             <tbody className="divide-y divide-slate-100 dark:divide-slate-800">{data.items.map((r: Row) => (
               <tr key={r.id} onClick={() => setOpen(r.employeeId)} className="cursor-pointer hover:bg-slate-50 dark:hover:bg-slate-800/40 tabular-nums">
-                <td className={`${td} font-mono text-xs`}>{r.code}</td><td className={`${td} font-medium text-indigo-600`}>{r.name}</td><td className={td}>{r.department || '—'}</td>
+                <td className={`${td} font-mono text-xs`}>{r.code}</td><td className={`${td} font-medium text-indigo-600`}>{r.name}{r.flags?.map((f: string) => <span key={f} className="ml-1 text-[10px] uppercase tracking-wide text-slate-500 bg-slate-100 dark:bg-slate-800 rounded px-1">{FLAG[f]}</span>)}</td><td className={td}>{r.department || '—'}</td>
                 <td className={`${td} text-right`}>{money(r.grossEarnings)}</td><td className={`${td} text-right`}>{money(r.deductions)}</td><td className={`${td} text-right`}>{money(r.employerContributions)}</td><td className={`${td} text-right`} title={`${r.lopDays} day(s)`}>{money(r.lopAmount)}</td>
                 <td className={`${td} text-right`}>{money(r.arrears)}</td><td className={`${td} text-right`}>{money(r.otherAdjustments)}</td><td className={`${td} text-right font-semibold`}>{money(r.netPay)}</td><td className={`${td} text-right`}>{money(r.employerCost)}</td>
                 <td className={td}><Badge s={r.status} />{(r.exceptions.errors > 0 || r.exceptions.warnings > 0) && <span className="ml-1 text-xs text-amber-700">{r.exceptions.errors + r.exceptions.warnings} issue(s)</span>}</td>
@@ -376,7 +370,7 @@ export const PayrollProcessPage: React.FC = () => {
   const toast = useToast(), confirm = useConfirm();
   const { data: list, error: listErr } = usePeriods();
   const [pick, setPick] = useState(() => new URLSearchParams(location.hash.split('?')[1] || '').get('period') || '');
-  const [tab, setTab] = useState('Eligibility'), [busy, setBusy] = useState(false), [ask, setAsk] = useState<'reopen' | 'cancel' | 'recalc' | ''>(''), [settings, setSettings] = useState(false);
+  const [tab, setTab] = useState('Eligibility'), [busy, setBusy] = useState(false), [ask, setAsk] = useState<'reopen' | 'cancel' | 'recalc' | 'return' | ''>(''), [settings, setSettings] = useState(false), [drill, setDrill] = useState('');
   const id = pick || list?.items.find((p: Row) => p.status !== 'cancelled')?.id || '';
   const { data: p, error, loading, reload } = useAsync<Row>(() => (id ? api(`/payroll/periods/${id}`) : Promise.resolve(null as any)), [id]);
   const act = async (path: string, msg: string, body: unknown = {}) => {
@@ -385,6 +379,7 @@ export const PayrollProcessPage: React.FC = () => {
   };
   const go = async (path: string, msg: string, title: string, message: string, danger = false) => { if (await confirm({ title, message, confirmLabel: title, danger })) act(path, msg); };
   const s = p?.summary || {};
+  const has = (a: string) => !!p?.allowedActions?.includes(a);
   const btn = (label: string, icon: React.ReactNode, onClick: () => void, primary = true) => <button key={label} className={primary ? btnPrimary : btnGhost} disabled={busy} onClick={onClick}>{icon}{label}</button>;
   return (
     <div className="space-y-4">
@@ -402,32 +397,48 @@ export const PayrollProcessPage: React.FC = () => {
                   <div><p className="text-xs text-slate-500">Status</p><Badge s={p.status} /></div>
                   <div><p className="text-xs text-slate-500">Last calculated</p><p className="text-sm">{p.lastCalculatedAt ? `${fmtDateTime(p.lastCalculatedAt)} by ${p.lastCalculatedByName} (run ${p.calcCount})` : 'Not yet'}</p></div>
                   {p.reopened?.length > 0 && <div><p className="text-xs text-slate-500">Reopened</p><p className="text-sm">{p.reopened.length}× · last by {p.reopened.at(-1).byName} on {fmtDateTime(p.reopened.at(-1).at)}: {p.reopened.at(-1).reason}</p></div>}
+                  <div><p className="text-xs text-slate-500">Employees</p><p className="text-sm">{s.records ?? 0} on payroll{s.eligible != null ? ` of ${s.eligible} eligible` : ''}</p></div>
+                  <div><p className="text-xs text-slate-500">Open exceptions</p><p className="text-sm">{s.openExceptions ?? (s.employeesWithErrors ?? 0)}{s.employeesWithErrors ? ` · ${s.employeesWithErrors} employee(s) with errors` : ''}</p></div>
                 </div>
+                {p.status === 'failed' && <p className="text-sm text-rose-700 bg-rose-50 dark:bg-rose-500/10 rounded px-3 py-2">{p.lastError || 'The last processing run did not complete.'}</p>}
+                {p.reopenActive && <p className="text-sm text-amber-700 bg-amber-50 dark:bg-amber-500/10 rounded px-3 py-2">Reopened for correction. Every change is recorded under the reopen until the payroll is finalized again.</p>}
                 {p.needsRecalc && <p className="text-sm text-amber-700 bg-amber-50 dark:bg-amber-500/10 rounded px-3 py-2">Inputs, eligibility or settings changed after the last calculation. Recalculate before moving on.</p>}
-                {p.status === 'finalized' && <p className="text-sm text-emerald-700 flex items-center gap-1.5"><Lock className="w-4 h-4" />Finalized and locked. Records are read-only; reopen the payroll (with a reason) to correct it.</p>}
+                {p.readOnly && <p className="text-sm text-emerald-700 flex items-center gap-1.5"><Lock className="w-4 h-4" />{p.status === 'locked' ? 'Locked.' : 'Finalized.'} Records and inputs are read-only and attendance, leave or salary changes do not reach this payroll; reopen it (with a reason) to correct it.</p>}
                 <div className="flex flex-wrap gap-2">
-                  {p.status === 'draft' && <>{btn('Process payroll', <Play className="w-4 h-4" />, () => go('process', 'Payroll processed', 'Process payroll', `Calculate payroll for ${p.payrollMonth} for every eligible employee?`))}{btn('Cancel period', <Ban className="w-4 h-4" />, () => setAsk('cancel'), false)}</>}
-                  {['calculated', 'under_review'].includes(p.status) && btn('Recalculate', <RefreshCw className="w-4 h-4" />, () => setAsk('recalc'), p.needsRecalc)}
-                  {p.status === 'calculated' && btn('Send for review', <Send className="w-4 h-4" />, () => go('review', 'Payroll sent for review', 'Send for review', 'Move this payroll to Under Review?'), !p.needsRecalc)}
-                  {p.status === 'under_review' && btn('Approve', <ShieldCheck className="w-4 h-4" />, () => go('approve', 'Payroll approved', 'Approve', 'Approve this payroll? It can then be finalized.'), !p.needsRecalc)}
-                  {p.status === 'approved' && btn('Finalize and lock', <CheckCircle2 className="w-4 h-4" />, () => go('finalize', 'Payroll finalized and locked', 'Finalize', 'Finalize this payroll? Records become read-only until it is reopened.'))}
-                  {p.status === 'finalized' && btn('Reopen', <RotateCcw className="w-4 h-4" />, () => setAsk('reopen'), false)}
+                  {['draft', 'failed'].includes(p.status) && btn('Load inputs', <ListChecks className="w-4 h-4" />, () => act('load-inputs', 'System inputs loaded: review them under Inputs'), false)}
+                  {has('process') && btn(p.status === 'failed' ? 'Process again' : 'Process payroll', <Play className="w-4 h-4" />, () => go('process', 'Payroll processed', 'Process payroll', `Calculate payroll for ${p.payrollMonth} for every eligible employee?`))}
+                  {has('recalculate') && btn('Recalculate', <RefreshCw className="w-4 h-4" />, () => setAsk('recalc'), p.needsRecalc)}
+                  {has('review') && btn('Send for review', <Send className="w-4 h-4" />, () => go('review', 'Payroll sent for review', 'Send for review', 'Move this payroll to Under Review?'), !p.needsRecalc)}
+                  {has('approve') && btn('Approve', <ShieldCheck className="w-4 h-4" />, () => go('approve', 'Payroll approved', 'Approve', 'Approve this payroll? It can then be finalized.'), !p.needsRecalc)}
+                  {has('return') && btn('Return to review', <Undo2 className="w-4 h-4" />, () => setAsk('return'), false)}
+                  {has('finalize') && btn('Finalize', <CheckCircle2 className="w-4 h-4" />, () => go('finalize', 'Payroll finalized', 'Finalize', 'Finalize this payroll? Records become read-only until it is reopened.'))}
+                  {has('lock') && btn('Lock', <Lock className="w-4 h-4" />, () => go('lock', 'Payroll locked', 'Lock', 'Lock this finalized payroll? It stays read-only; only a reopen (with a reason) can change it.'))}
+                  {has('reopen') && btn('Reopen', <RotateCcw className="w-4 h-4" />, () => setAsk('reopen'), false)}
+                  {has('cancel') && btn('Cancel period', <Ban className="w-4 h-4" />, () => setAsk('cancel'), false)}
                 </div>
               </div>
               {p.status !== 'draft' && p.status !== 'cancelled' && (
                 <div className="grid grid-cols-2 lg:grid-cols-6 gap-3">
                   <Stat label="Processed" value={`${s.processed ?? 0} / ${s.eligible ?? 0}`} hint={`${s.employeesWithErrors ?? 0} with errors`} /><Stat label="Gross" value={money(s.grossEarnings)} /><Stat label="Deductions" value={money(s.deductions)} />
                   <Stat label="Employer contributions" value={money(s.employerContributions)} /><Stat label="Net pay" value={money(s.netPay)} /><Stat label="Employer cost" value={money(s.employerCost)} />
+                  <Stat label="Loss of pay" value={money(s.lopAmount)} /><Stat label="Arrears" value={money(s.arrears)} /><Stat label="Recoveries" value={money(s.recoveries)} /><Stat label="Open exceptions" value={s.openExceptions ?? 0} hint={`${s.openWarnings ?? 0} warning(s)`} />
                   {s.statutory && <><Stat label="PF (employee)" value={money(s.statutory.pf)} hint={`Employer ${money(s.statutory.employerPf)}`} /><Stat label="ESI (employee)" value={money(s.statutory.esi)} hint={`Employer ${money(s.statutory.employerEsi)}`} /><Stat label="Professional Tax" value={money(s.statutory.pt)} /><Stat label="TDS" value={money(s.statutory.tds)} /><Stat label="Taxable income" value={money(s.statutory.taxableIncome)} /><Stat label="Statutory exceptions" value={s.statutoryExceptions ?? 0} hint="open" /></>}
                 </div>)}
-              <Tabs tabs={['Eligibility', 'Inputs', 'Results', 'Statutory comparison', 'Exceptions']} value={tab} onChange={setTab} />
+              <ReopenLog period={p} />
+              <div className="overflow-x-auto"><Tabs tabs={['Eligibility', 'Inputs', 'LOP', 'Arrears', 'Recoveries', 'Results', 'Comparison', 'Statutory comparison', 'Exceptions']} value={tab} onChange={setTab} /></div>
               {tab === 'Eligibility' && <Eligibility period={p} onChanged={reload} />}
               {tab === 'Inputs' && <Inputs period={p} onChanged={reload} />}
+              {tab === 'LOP' && <LopReview period={p} onChanged={reload} />}
+              {tab === 'Arrears' && <Arrears period={p} onChanged={reload} />}
+              {tab === 'Recoveries' && <Recoveries period={p} onChanged={reload} />}
               {tab === 'Results' && <Results period={p} />}
+              {tab === 'Comparison' && <PayrollComparison period={p} onOpen={setDrill} />}
               {tab === 'Statutory comparison' && <Comparison period={p} />}
-              {tab === 'Exceptions' && <Exceptions period={p} onChanged={reload} />}
-              {ask === 'reopen' && <ReasonModal title="Reopen finalized payroll" label="Why is this payroll being reopened?" confirm="Reopen" danger onClose={() => setAsk('')} onSubmit={async (reason) => { await api(`/payroll/periods/${id}/reopen`, 'POST', { reason }); toast('Payroll reopened. Recalculate, review, approve and finalize again.'); setTab('Results'); reload(); }} />}
-              {ask === 'cancel' && <ReasonModal title="Cancel payroll period" label="Reason (optional)" confirm="Cancel period" required={false} danger onClose={() => setAsk('')} onSubmit={async (reason) => { await api(`/payroll/periods/${id}/cancel`, 'POST', { reason }); toast('Payroll period cancelled'); reload(); }} />}
+              {tab === 'Exceptions' && <ExceptionsPanel period={p} onChanged={reload} />}
+              {drill && <RecordDetail period={p} employeeId={drill} onClose={() => setDrill('')} />}
+              {ask === 'return' && <ReasonModal title="Return to review" label="Why does this approved payroll need another look?" confirm="Return to review" onClose={() => setAsk('')} onSubmit={async (reason) => { await api(`/payroll/periods/${id}/return`, 'POST', { reason }); toast('Payroll returned to review'); reload(); }} />}
+              {ask === 'reopen' && <ReasonModal title={`Reopen ${STATUS[p.status].toLowerCase()} payroll`} label="Why is this payroll being reopened?" confirm="Reopen" danger onClose={() => setAsk('')} onSubmit={async (reason) => { await api(`/payroll/periods/${id}/reopen`, 'POST', { reason }); toast('Payroll reopened. Recalculate, review, approve and finalize again.'); setTab('Results'); reload(); }} />}
+              {ask === 'cancel' && <ReasonModal title="Cancel payroll period" label={p.status === 'draft' ? 'Reason (optional)' : 'Reason'} confirm="Cancel period" required={p.status !== 'draft'} danger onClose={() => setAsk('')} onSubmit={async (reason) => { await api(`/payroll/periods/${id}/cancel`, 'POST', { reason }); toast('Payroll period cancelled'); reload(); }} />}
               {ask === 'recalc' && <ReasonModal title="Recalculate payroll" label="Reason (optional)" confirm="Recalculate" required={false} onClose={() => setAsk('')} onSubmit={async (reason) => { await api(`/payroll/periods/${id}/recalculate`, 'POST', { reason }); toast('Payroll recalculated'); reload(); }} />}
             </>)}
         </>)}

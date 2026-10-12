@@ -22,11 +22,13 @@ const frozen = (type, r) => {
   return { type, id: r._id, version: r.version || 1, name: r.name || type.toUpperCase(), state: r.state || '', effectiveFrom: r.effectiveFrom && ymd(r.effectiveFrom), effectiveTo: r.effectiveTo ? ymd(r.effectiveTo) : null, params: JSON.parse(JSON.stringify(o)) };
 };
 
+// Phase 3: payroll inputs and arrears paid against a component (bonus, incentive, variable pay, arrears) follow that component into the statutory wages; loss of pay does not reduce them.
+const extraOf = (c) => (c.extraEarning || 0) + (c.arrear || 0);
 // Wage of the chosen components for this payroll: after loss of pay, plus the chosen payroll input types. `full` is the monthly rate before proration and loss of pay.
 const wageOf = (rec, lopRatio, money, codes, inputTypes) => {
   const earn = rec.components.filter((c) => c.type === 'earning');
   const sel = codes?.length ? rec.components.filter((c) => codes.includes(c.code)) : earn;
-  const payable = sum(sel.map((c) => c.payable * (1 - lopRatio))), full = sum(sel.map((c) => c.fullMonthly));
+  const payable = sum(sel.map((c) => c.payable * (1 - lopRatio) + extraOf(c))), full = sum(sel.map((c) => c.fullMonthly));
   const inputs = sum((inputTypes || []).map((t) => money[t] || 0));
   return { payable: r2(payable + inputs), full: r2(full), components: sel.map((c) => c.code) };
 };
@@ -195,7 +197,7 @@ const calcTds = (x) => {
 
   const taxableComps = rule.applicableComponents?.length ? rec.components.filter((c) => rule.applicableComponents.includes(c.code)) : rec.components.filter((c) => c.type === 'earning');
   const inputs = (rule.applicableInputs?.length ? rule.applicableInputs : TDS_INPUTS);
-  const periodIncome = r2(sum(taxableComps.map((c) => c.payable * (1 - lopRatio))) + sum(inputs.map((t) => x.money[t] || 0)));
+  const periodIncome = r2(sum(taxableComps.map((c) => c.payable * (1 - lopRatio) + extraOf(c))) + sum(inputs.map((t) => x.money[t] || 0)));
   const monthlyRegular = sum(taxableComps.map((c) => c.fullMonthly));
   const periodsLeft = remainingPeriods(period.payrollMonth, env.fyStartMonth, exit);
   const earnedBefore = r2(sum(prior.map((p) => p.taxable || 0))), deductedBefore = r2(sum(prior.map((p) => p.tds || 0)));

@@ -301,7 +301,7 @@ router.get('/periods/:id/comparison', cfg, async (req, res) => {
   const p = isId(req.params.id) && (await PayrollPeriod.findOne({ _id: req.params.id, organizationId: req.org }));
   if (!p) throw new HttpError(404, 'Payroll period not found');
   const pct = Math.max(0, Number(req.query.pct ?? 10)), min = Math.max(0, Number(req.query.min ?? 100));
-  const prev = await PayrollPeriod.findOne({ organizationId: req.org, payrollMonth: { $lt: p.payrollMonth }, status: { $in: ACTIVE_PERIOD.filter((s) => !['draft', 'processing'].includes(s)) } }).sort({ payrollMonth: -1 }).lean();
+  const prev = await PayrollPeriod.findOne({ organizationId: req.org, payrollMonth: { $lt: p.payrollMonth }, status: { $in: ACTIVE_PERIOD.filter((s) => !['draft', 'processing', 'failed'].includes(s)) } }).sort({ payrollMonth: -1 }).lean();
   const period = { id: p._id, payrollMonth: p.payrollMonth, status: p.status };
   if (!prev) return res.json({ period, previous: null, metrics: METRICS.map(([key, label]) => ({ key, label })), totals: {}, items: [], total: 0, thresholds: { pct, min } });
   const sel = '-calcHistory -attendance -leave';

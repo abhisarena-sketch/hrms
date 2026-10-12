@@ -269,7 +269,7 @@ describe('review, approval, finalization, locking, reopening', () => {
     assert.equal((await sa.post(`${PR}/periods/${id}/approve`).send({})).status, 409); // calculated -> approved is not allowed
     assert.equal((await sa.post(`${PR}/periods/${id}/finalize`).send({})).status, 409);
     assert.equal((await sa.post(`${PR}/periods/${id}/reopen`).send({ reason: 'trying it out' })).status, 409); // only finalized
-    assert.equal((await sa.post(`${PR}/periods/${id}/cancel`).send({})).status, 409); // only draft
+    assert.equal((await sa.post(`${PR}/periods/${id}/cancel`).send({})).status, 400); // Phase 3: cancellable until finalization, but a calculated payroll needs a reason
     assert.equal(ok(await sa.post(`${PR}/periods/${id}/review`).send({})).status, 'under_review');
     assert.equal(ok(await sa.post(`${PR}/periods/${id}/recalculate`).send({})).status, 'calculated'); // under review -> processing -> calculated
     ok(await sa.post(`${PR}/periods/${id}/review`).send({}));
