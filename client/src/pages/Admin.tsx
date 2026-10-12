@@ -95,13 +95,13 @@ export const UsersPage: React.FC = () => {
             <div className="overflow-x-auto"><table className="w-full text-sm"><Th cols={['Name', 'Email', 'Role', 'Status', 'Last Login', 'Actions']} />
               <tbody className="divide-y divide-slate-100 dark:divide-slate-800 text-slate-700 dark:text-slate-200">{data.items.map((u: any) => (
                 <tr key={u.id}>
-                  <td className="px-4 py-2.5 font-medium whitespace-nowrap">{u.name}{u.isPrimary && <span className="ml-2 text-[10px] uppercase text-indigo-600 dark:text-indigo-400">Primary</span>}</td>
+                  <td className="px-4 py-2.5 font-medium whitespace-nowrap">{u.name}{u.isPrimary && <span className="ml-2 text-[10px] uppercase text-brand-600 dark:text-brand-400">Primary</span>}</td>
                   <td className="px-4 py-2.5">{u.email}</td><td className="px-4 py-2.5 whitespace-nowrap">{ROLE_LABEL[u.role]}</td>
                   <td className="px-4 py-2.5"><Pill on={u.status === 'active'} yes="Active" no="Inactive" /></td><td className="px-4 py-2.5 whitespace-nowrap">{fmtDateTime(u.lastLoginAt)}</td>
                   <td className="px-4 py-2.5 whitespace-nowrap space-x-3 text-xs">
-                    <button className="text-indigo-600 dark:text-indigo-400 hover:underline cursor-pointer" onClick={() => setModal({ type: 'edit', user: u })}>Edit</button>
-                    {!u.isPrimary && <button className="text-indigo-600 dark:text-indigo-400 hover:underline cursor-pointer" onClick={() => setModal({ type: 'role', user: u })}>Change Role</button>}
-                    {!u.isPrimary && <button className="text-indigo-600 dark:text-indigo-400 hover:underline cursor-pointer" onClick={() => toggle(u)}>{u.status === 'active' ? 'Deactivate' : 'Activate'}</button>}
+                    <button className="text-brand-600 dark:text-brand-400 hover:underline cursor-pointer" onClick={() => setModal({ type: 'edit', user: u })}>Edit</button>
+                    {!u.isPrimary && <button className="text-brand-600 dark:text-brand-400 hover:underline cursor-pointer" onClick={() => setModal({ type: 'role', user: u })}>Change Role</button>}
+                    {!u.isPrimary && <button className="text-brand-600 dark:text-brand-400 hover:underline cursor-pointer" onClick={() => toggle(u)}>{u.status === 'active' ? 'Deactivate' : 'Activate'}</button>}
                   </td>
                 </tr>))}</tbody></table></div>
             <Pagination page={data.page} pages={data.pages} total={data.total} onPage={setPage} />
@@ -179,7 +179,7 @@ export const NotificationsPage: React.FC = () => {
       <div className={`${card} overflow-hidden`}>
         {loading && !data ? <Spinner /> : error ? <ErrorState error={error} onRetry={reload} /> : !data!.length ? <EmptyState title="No notifications" /> : (
           <ul className="divide-y divide-slate-100 dark:divide-slate-800">{data!.map((n) => (
-            <li key={n._id} className="px-4 py-3 flex gap-3"><span className={`mt-1.5 w-2 h-2 rounded-full shrink-0 ${n.read ? 'bg-slate-300 dark:bg-slate-700' : 'bg-indigo-500'}`} />
+            <li key={n._id} className="px-4 py-3 flex gap-3"><span className={`mt-1.5 w-2 h-2 rounded-full shrink-0 ${n.read ? 'bg-slate-300 dark:bg-slate-700' : 'bg-brand-500'}`} />
               <div><div className="text-sm font-medium text-slate-900 dark:text-white">{n.title}</div><div className="text-sm text-slate-600 dark:text-slate-300">{n.message}</div><div className="text-xs text-slate-400 mt-0.5">{fmtDateTime(n.at)}</div></div></li>))}</ul>
         )}
       </div>

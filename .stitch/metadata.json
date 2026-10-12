@@ -1,0 +1,24 @@
+{
+  "projectId": "2570693261007918005",
+  "title": "HRMS Roy Legal Dashboard",
+  "screens": [
+    {
+      "id": "13888498422446279926",
+      "sourceScreen": "projects/2570693261007918005/screens/13888498422446279926",
+      "title": "Design system preview (from DESIGN.md)"
+    }
+  ],
+  "designSystem": {
+    "assetId": "19a3f3b0c45f4aae8e45c2c9ac84ba74",
+    "displayName": "HRMS Roy Legal — Workforce Dashboard",
+    "primaryColor": "#3B5BDB",
+    "secondaryColor": "#0F766E",
+    "tertiaryColor": "#B45309",
+    "errorColor": "#BE123C",
+    "headlineFont": "Inter",
+    "bodyFont": "Inter",
+    "roundness": "ROUND_EIGHT",
+    "colorMode": "LIGHT_AND_DARK"
+  },
+  "generatedBy": "Claude Code"
+}

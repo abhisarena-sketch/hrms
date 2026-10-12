@@ -1,17 +1,10 @@
 import React from 'react';
-import { Bell, Users } from 'lucide-react';
+import { Bell } from 'lucide-react';
 import { api, fmtDate, fmtDateTime } from '../api';
 import { useAuth } from '../context/AuthContext';
 import { Avatar, card, ErrorState, PageHeader, Spinner, useAsync } from '../components/ui';
 import { go } from '../components/Layout';
 import { TodayPunch } from './Attendance';
-
-const Stat: React.FC<{ label: string; value?: React.ReactNode; icon: React.ElementType }> = ({ label, value, icon: Icon }) => (
-  <div className={`${card} p-4`}>
-    <div className="flex items-center justify-between text-slate-500 dark:text-slate-400 text-xs font-medium"><span>{label}</span><Icon className="w-4 h-4" /></div>
-    <div className="mt-2 text-2xl font-semibold text-slate-900 dark:text-white">{value ?? <span className="text-sm font-normal text-slate-400">Coming Soon</span>}</div>
-  </div>
-);
 
 const Panel: React.FC<{ title: string; children: React.ReactNode }> = ({ title, children }) => (
   <section className={`${card} p-4`}><h2 className="text-sm font-semibold text-slate-900 dark:text-white mb-3">{title}</h2>{children}</section>
@@ -21,7 +14,7 @@ const Notifs: React.FC<{ items: any[] }> = ({ items }) => (
   <Panel title="Notifications">
     {items.length === 0 ? <p className="text-sm text-slate-500">You're all caught up.</p> : (
       <ul className="space-y-3">{items.map((n) => (
-        <li key={n._id} className="flex gap-2 text-sm"><Bell className={`w-4 h-4 mt-0.5 shrink-0 ${n.read ? 'text-slate-300' : 'text-indigo-500'}`} /><div><div className="font-medium text-slate-800 dark:text-slate-100">{n.title}</div><div className="text-xs text-slate-500">{n.message} · {fmtDateTime(n.at)}</div></div></li>
+        <li key={n._id} className="flex gap-2 text-sm"><Bell className={`w-4 h-4 mt-0.5 shrink-0 ${n.read ? 'text-slate-300' : 'text-brand-500'}`} /><div><div className="font-medium text-slate-800 dark:text-slate-100">{n.title}</div><div className="text-xs text-slate-500">{n.message} · {fmtDateTime(n.at)}</div></div></li>
       ))}</ul>
     )}
   </Panel>
@@ -35,30 +28,48 @@ export const Dashboard: React.FC = () => {
   return data.kind === 'employee' ? <EmployeeDashboard d={data} /> : <AdminDashboard d={data} />;
 };
 
+const Kpi: React.FC<{ label: string; value: React.ReactNode; hint?: string; tone?: string }> = ({ label, value, hint, tone = 'text-slate-500 dark:text-slate-400' }) => (
+  <div className={`${card} p-5`}>
+    <div className="text-xs font-medium text-slate-500 dark:text-slate-400">{label}</div>
+    <div className="mt-1 text-[28px] leading-9 font-bold tabular-nums text-slate-900 dark:text-white">{value}</div>
+    {hint && <div className={`mt-1 text-xs font-medium ${tone}`}>{hint}</div>}
+  </div>
+);
+
 const AdminDashboard: React.FC<{ d: any }> = ({ d }) => {
+  const pendingReq = useAsync(() => api<any>('/leave/requests?status=pending'), []);
   const max = Math.max(1, ...d.byDepartment.map((x: any) => x.count));
+  const active = d.byStatus.active || 0;
+  const pending = pendingReq.data ? (pendingReq.data.total ?? pendingReq.data.items?.length ?? 0) : '…';
   return (
     <div className="space-y-6">
       <PageHeader title="Dashboard" subtitle="Workforce overview" />
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-        <Stat label="Total Employees" value={d.total} icon={Users} />
-        <Stat label="Active" value={d.byStatus.active || 0} icon={Users} />
-        <Stat label="On Probation / Notice" value={(d.byStatus.probation || 0) + (d.byStatus.notice_period || 0)} icon={Users} />
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+        <Kpi label="Total Employees" value={d.total} />
+        <Kpi label="Active" value={active} hint={d.total ? `${Math.round((active / d.total) * 1000) / 10}% of workforce` : undefined} tone="text-teal-700 dark:text-teal-400" />
+        <Kpi label="On Probation / Notice" value={(d.byStatus.probation || 0) + (d.byStatus.notice_period || 0)} tone="text-amber-700 dark:text-amber-400" />
+        <Kpi label="Pending Approvals" value={pending} hint={pending === 0 ? 'Nothing waiting' : 'Awaiting approval'} tone="text-amber-700 dark:text-amber-400" />
       </div>
-      <div className="grid lg:grid-cols-2 gap-4">
-        <Panel title="Employees by Department">
-          <ul className="space-y-2">{d.byDepartment.map((x: any) => (
-            <li key={x.name} className="text-sm"><div className="flex justify-between text-slate-700 dark:text-slate-200"><span>{x.name}</span><span>{x.count}</span></div>
-              <div className="h-1.5 rounded-full bg-slate-100 dark:bg-slate-800 mt-1"><div className="h-full rounded-full bg-indigo-500" style={{ width: `${(x.count / max) * 100}%` }} /></div></li>
-          ))}</ul>
-        </Panel>
-        <Panel title="Recent Employees">
-          <ul className="space-y-3">{d.recentEmployees.map((e: any) => (
-            <li key={e.id}><a href={`#/employees/${e.employeeId}`} className="flex items-center gap-3 hover:opacity-80">
-              <Avatar name={e.name} src={e.profilePicture} /><div className="text-sm"><div className="font-medium text-slate-800 dark:text-slate-100">{e.name} <span className="text-xs text-slate-400">{e.employeeId}</span></div><div className="text-xs text-slate-500">{e.department || '—'} · Joined {fmtDate(e.dateOfJoining)}</div></div>
-            </a></li>
-          ))}</ul>
-        </Panel>
+      <div className="grid lg:grid-cols-12 gap-4">
+        <div className="lg:col-span-5">
+          <Panel title="Employees by Department">
+            <ul className="space-y-3">{d.byDepartment.map((x: any) => (
+              <li key={x.name} className="text-sm"><div className="flex justify-between text-slate-700 dark:text-slate-200"><span>{x.name}</span><span className="tabular-nums">{x.count}</span></div>
+                <div className="h-1.5 rounded-full bg-slate-100 dark:bg-slate-800 mt-1"><div className="h-full rounded-full bg-brand-600" style={{ width: `${(x.count / max) * 100}%` }} /></div></li>
+            ))}</ul>
+          </Panel>
+        </div>
+        <div className="lg:col-span-7">
+          <Panel title="Recent Employees">
+            <ul className="space-y-3">{d.recentEmployees.map((e: any) => (
+              <li key={e.id}><a href={`#/employees/${e.employeeId}`} className="flex items-center gap-3 hover:opacity-80">
+                <Avatar name={e.name} src={e.profilePicture} /><div className="text-sm"><div className="font-medium text-slate-800 dark:text-slate-100">{e.name} <span className="text-xs text-slate-400 tabular-nums">{e.employeeId}</span></div><div className="text-xs text-slate-500">{e.department || '—'} · Joined {fmtDate(e.dateOfJoining)}</div></div>
+              </a></li>
+            ))}</ul>
+          </Panel>
+        </div>
+      </div>
+      <div className="grid md:grid-cols-2 gap-4">
         {d.recentActivity.length > 0 && (
           <Panel title="Recent Activity">
             <ul className="space-y-2">{d.recentActivity.map((a: any) => (

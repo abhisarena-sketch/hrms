@@ -46,7 +46,7 @@ const FormulaEditor: React.FC<{ value: string; onChange: (v: string) => void; co
     try { setRes(await api('/compensation/formula/validate', 'POST', { code, formula: value, values: Object.fromEntries(Object.entries(values).filter(([, v]) => v !== '')) })); }
     catch (x) { setRes({ valid: false, errors: [failMsg(x)] }); } finally { setBusy(false); }
   };
-  const chip = 'px-2 py-1 rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-mono hover:bg-indigo-50 dark:hover:bg-slate-800 cursor-pointer';
+  const chip = 'px-2 py-1 rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-mono hover:bg-brand-50 dark:hover:bg-slate-800 cursor-pointer';
   return (
     <div className="space-y-2">
       <textarea ref={ta} rows={3} className={`${inputCls} font-mono`} spellCheck={false} placeholder="e.g. MIN(BASIC * 0.4, 20000)" value={value} onChange={(e) => { onChange(e.target.value); setRes(null); }} aria-label="Formula" />

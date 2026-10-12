@@ -19,7 +19,7 @@ const STATUS: Record<string, { label: string; short: string; cls: string }> = {
   holiday: { label: 'Holiday', short: 'H', cls: 'bg-purple-100 dark:bg-purple-950/60 text-purple-800 dark:text-purple-300 border-purple-300 dark:border-purple-800' },
   leave: { label: 'Leave', short: 'L', cls: 'bg-blue-100 dark:bg-blue-950/60 text-blue-800 dark:text-blue-300 border-blue-300 dark:border-blue-800' },
   wfh: { label: 'Work From Home', short: 'WFH', cls: 'bg-cyan-100 dark:bg-cyan-950/60 text-cyan-800 dark:text-cyan-300 border-cyan-300 dark:border-cyan-800' },
-  on_duty: { label: 'On Duty', short: 'OD', cls: 'bg-indigo-100 dark:bg-indigo-950/60 text-indigo-800 dark:text-indigo-300 border-indigo-300 dark:border-indigo-800' },
+  on_duty: { label: 'On Duty', short: 'OD', cls: 'bg-brand-100 dark:bg-brand-950/60 text-brand-800 dark:text-brand-300 border-brand-300 dark:border-brand-800' },
   missed_punch: { label: 'Missed Punch', short: 'MP', cls: 'bg-orange-100 dark:bg-orange-950/60 text-orange-800 dark:text-orange-300 border-orange-400' },
 };
 const STATUS_OPTS = Object.entries(STATUS).map(([value, s]) => ({ value, label: s.label }));
@@ -85,7 +85,7 @@ const DayPanel: React.FC<{ date: string; employeeId?: string; canManage?: boolea
             {d.punches.map((p: Row) => (
               <li key={p.id} className={`px-3 py-2 ${p.active ? '' : 'bg-slate-50 dark:bg-slate-800/40 text-slate-500'}`}>
                 <div className="flex flex-wrap items-center gap-x-3"><span className={`font-medium ${p.active ? 'text-slate-900 dark:text-white' : 'line-through'}`}>{PUNCH[p.type]}</span><span>{fmtT(p.at, tz)}</span>
-                  <span className="text-xs text-slate-400">{SOURCE[p.source]}</span>{!p.active && <span className="text-xs text-orange-600">Superseded</span>}{p.replaces && <span className="text-xs text-indigo-600">Correction</span>}</div>
+                  <span className="text-xs text-slate-400">{SOURCE[p.source]}</span>{!p.active && <span className="text-xs text-orange-600">Superseded</span>}{p.replaces && <span className="text-xs text-brand-600">Correction</span>}</div>
                 {!p.active && <div className="text-xs mt-0.5">Changed by {p.supersededBy || 'system'} on {fmtDateTime(p.supersededAt)} — {p.supersedeReason}</div>}
                 {p.replaces && <div className="text-xs mt-0.5 text-slate-500">Added by {p.by || 'system'} — {p.reason}</div>}
               </li>
@@ -128,7 +128,7 @@ const ManualModal: React.FC<{ d: Row; employeeId: string; preset?: string; onClo
 
 // ---------- HR/Admin: everything that happened to an employee's attendance ----------
 const LOG_KIND: Record<string, string> = { punch: 'Punch', manual: 'Manual change', regularization: 'Regularization', shift: 'Shift' };
-const LOG_CLS: Record<string, string> = { punch: 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300', manual: 'bg-orange-100 text-orange-800 dark:bg-orange-950/60 dark:text-orange-300', regularization: 'bg-indigo-100 text-indigo-800 dark:bg-indigo-950/60 dark:text-indigo-300', shift: 'bg-teal-100 text-teal-800 dark:bg-teal-950/60 dark:text-teal-300' };
+const LOG_CLS: Record<string, string> = { punch: 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300', manual: 'bg-orange-100 text-orange-800 dark:bg-orange-950/60 dark:text-orange-300', regularization: 'bg-brand-100 text-brand-800 dark:bg-brand-950/60 dark:text-brand-300', shift: 'bg-teal-100 text-teal-800 dark:bg-teal-950/60 dark:text-teal-300' };
 const FIELD_LABEL: Record<string, string> = { status: 'Status', checkIn: 'Check-in', checkOut: 'Check-out', remarks: 'Remarks' };
 const ChangeLog: React.FC<{ employeeId: string; reloadKey: number }> = ({ employeeId, reloadKey }) => {
   const [f, setF] = useState({ from: '', to: '' });
@@ -209,7 +209,7 @@ const Calendar: React.FC<{ employeeId?: string; selected: string; onSelect: (d: 
               const ymd = `${month}-${pad(i + 1)}`, r = byDate.get(ymd), s = r && STATUS[r.status];
               return (
                 <button key={ymd} type="button" onClick={() => onSelect(ymd)} title={s ? `${fmtDay(ymd)} — ${s.label}` : fmtDay(ymd)} aria-label={`${fmtDay(ymd)}${s ? `, ${s.label}` : ''}`} aria-pressed={selected === ymd}
-                  className={`h-14 rounded-lg border text-xs flex flex-col items-center justify-center cursor-pointer transition ${s ? s.cls : 'border-slate-200 dark:border-slate-800 text-slate-400'} ${selected === ymd ? 'ring-2 ring-indigo-500' : ''}`}>
+                  className={`h-14 rounded-lg border text-xs flex flex-col items-center justify-center cursor-pointer transition ${s ? s.cls : 'border-slate-200 dark:border-slate-800 text-slate-400'} ${selected === ymd ? 'ring-2 ring-brand-500' : ''}`}>
                   <span className="font-semibold">{i + 1}</span><span className="text-[10px]">{s?.short}</span>
                 </button>
               );
@@ -347,7 +347,7 @@ export const AttendanceDashboardPage: React.FC = () => {
       {sum.error ? <ErrorState error={sum.error} onRetry={sum.reload} /> : (
         <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-3">{TILES.map(([k, label, filter]) => (
           <button key={k} type="button" onClick={() => { setStatus(filter); setPage(1); }} aria-pressed={!!filter && status === filter}
-            className={`${card} p-4 text-left cursor-pointer hover:border-indigo-400 ${filter && status === filter ? 'ring-2 ring-indigo-500' : ''}`}>
+            className={`${card} p-4 text-left cursor-pointer hover:border-brand-400 ${filter && status === filter ? 'ring-2 ring-brand-500' : ''}`}>
             <div className="text-xs font-medium text-slate-500 dark:text-slate-400">{label}</div>
             <div className="mt-2 text-2xl font-semibold text-slate-900 dark:text-white">{sum.data ? sum.data[k] : '…'}</div>
           </button>))}</div>
@@ -448,7 +448,7 @@ const RequestDetail: React.FC<{ id: string; onClose: () => void; onChanged: () =
             {r.requestedStatus && <Item label="Requested status" value={STATUS[r.requestedStatus]?.label} />}
             <Item label="Reason" value={r.reason} />
             {r.remarks && <Item label="Remarks" value={r.remarks} />}
-            {r.attachment && <Item label="Attachment" value={<a className="inline-flex items-center gap-1 text-indigo-600 hover:underline" href={`/api/regularizations/${r.id}/attachment`}><Paperclip className="w-3.5 h-3.5" />{r.attachment.name}</a>} />}
+            {r.attachment && <Item label="Attachment" value={<a className="inline-flex items-center gap-1 text-brand-600 hover:underline" href={`/api/regularizations/${r.id}/attachment`}><Paperclip className="w-3.5 h-3.5" />{r.attachment.name}</a>} />}
           </div>
           <div>
             <h4 className="text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">Approval</h4>
@@ -484,7 +484,7 @@ export const RegularizationPage: React.FC<{ initialDate?: string }> = ({ initial
         <div className="p-4 flex flex-wrap items-center gap-2">
           {staff && <div className="flex rounded-lg border border-slate-300 dark:border-slate-700 overflow-hidden text-sm">
             {[['', role === 'manager' ? 'Team requests' : 'All requests'], ['mine', 'My requests']].map(([v, l]) => (
-              <button key={v} onClick={() => { setScope(v); setPage(1); }} aria-pressed={scope === v} className={`px-3 py-1.5 cursor-pointer ${scope === v ? 'bg-indigo-600 text-white' : 'bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300'}`}>{l}</button>))}</div>}
+              <button key={v} onClick={() => { setScope(v); setPage(1); }} aria-pressed={scope === v} className={`px-3 py-1.5 cursor-pointer ${scope === v ? 'bg-brand-600 text-white' : 'bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300'}`}>{l}</button>))}</div>}
           <div className="ml-auto"><FilterSelect label="All statuses" value={status} onChange={(v) => { setStatus(v); setPage(1); }} options={[{ value: 'pending', label: 'Pending' }, { value: 'approved', label: 'Approved' }, { value: 'rejected', label: 'Rejected' }]} /></div>
         </div>
         {list.error ? <ErrorState error={list.error} onRetry={list.reload} /> : list.loading && !list.data ? <Spinner /> : !list.data.items.length ? <EmptyState title="No requests" hint="Corrections you raise will appear here." /> : (
@@ -497,7 +497,7 @@ export const RegularizationPage: React.FC<{ initialDate?: string }> = ({ initial
                   <td className="px-4 py-2.5 whitespace-nowrap">{fmtDay(r.date)}</td><td className="px-4 py-2.5">{r.typeLabel}</td>
                   <td className="px-4 py-2.5 max-w-xs truncate" title={r.reason}>{r.reason}</td>
                   <td className="px-4 py-2.5"><RegBadge s={r.status} /></td>
-                  <td className="px-4 py-2.5 text-slate-500">{r.awaiting || '—'}{r.canDecide && <span className="ml-2 text-xs text-indigo-600">Your action</span>}</td>
+                  <td className="px-4 py-2.5 text-slate-500">{r.awaiting || '—'}{r.canDecide && <span className="ml-2 text-xs text-brand-600">Your action</span>}</td>
                 </tr>))}</tbody>
             </table></div>
             <Pagination page={list.data.page} pages={list.data.pages} total={list.data.total} onPage={setPage} />

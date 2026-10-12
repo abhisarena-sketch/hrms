@@ -28,7 +28,7 @@ const DocNumber: React.FC<{ code: string; doc: any }> = ({ code, doc }) => {
       <span className="font-mono">{value || doc.number}</span>
       {value
         ? <button aria-label="Hide number" className="text-slate-500 cursor-pointer" onClick={() => setValue(null)}><EyeOff className="w-4 h-4" /></button>
-        : <button className="text-indigo-600 dark:text-indigo-400 hover:underline text-xs flex items-center gap-1 cursor-pointer" onClick={async () => { try { setValue((await api<{ value: string }>(`/employees/${code}/documents/${doc.id}/reveal`, 'POST', {})).value); } catch (e) { toast(e instanceof ApiError ? e.message : 'Could not reveal', 'error'); } }}><Eye className="w-4 h-4" />Reveal</button>}
+        : <button className="text-brand-600 dark:text-brand-400 hover:underline text-xs flex items-center gap-1 cursor-pointer" onClick={async () => { try { setValue((await api<{ value: string }>(`/employees/${code}/documents/${doc.id}/reveal`, 'POST', {})).value); } catch (e) { toast(e instanceof ApiError ? e.message : 'Could not reveal', 'error'); } }}><Eye className="w-4 h-4" />Reveal</button>}
     </span>
   );
 };
@@ -88,7 +88,7 @@ export const Documents: React.FC<{ code: string; canManage: boolean }> = ({ code
     try { await api(`/employees/${code}/documents/${d.id}`, 'DELETE'); toast('Document deleted'); reload(); } catch (e) { toast(e instanceof ApiError ? e.message : 'Delete failed', 'error'); }
   };
   const url = (d: any, download?: boolean) => `/api/employees/${code}/documents/${d.id}/file${download ? '?download=1' : ''}`;
-  const icon = 'p-1.5 text-slate-500 hover:text-indigo-600 cursor-pointer inline-flex';
+  const icon = 'p-1.5 text-slate-500 hover:text-brand-600 cursor-pointer inline-flex';
   return (
     <Section title="Documents" actions={canManage && <button className={btnGhost} onClick={() => setModal({ doc: null })}><Plus className="w-4 h-4" />Add</button>}>
       {loading && !data ? <Spinner /> : error ? <ErrorState error={error} onRetry={reload} /> : !data!.length ? <EmptyState title="No documents on file" /> : (
@@ -135,7 +135,7 @@ export const Timeline: React.FC<{ code: string }> = ({ code }) => {
           <ol className={`relative border-l border-slate-200 dark:border-slate-700 ml-2 space-y-4 ${loading ? 'opacity-60' : ''}`}>
             {data.items.map((a: any) => (
               <li key={a.id} className="ml-4">
-                <span className="absolute -left-1.5 mt-1.5 w-3 h-3 rounded-full bg-indigo-500 border-2 border-white dark:border-slate-900" aria-hidden />
+                <span className="absolute -left-1.5 mt-1.5 w-3 h-3 rounded-full bg-brand-500 border-2 border-white dark:border-slate-900" aria-hidden />
                 <div className="text-sm font-medium text-slate-900 dark:text-white">{a.action}</div>
                 {a.detail && <div className="text-xs text-slate-500 dark:text-slate-400">{a.detail}</div>}
                 <div className="text-xs text-slate-500 dark:text-slate-400">{fmtDateTime(a.at)} · {a.user || 'System'}</div>

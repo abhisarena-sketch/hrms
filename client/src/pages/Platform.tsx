@@ -17,7 +17,7 @@ const Frame: React.FC<{ title: string; subtitle: string; children: React.ReactNo
       <button onClick={toggleTheme} className="absolute top-4 right-4 p-2 rounded-lg text-slate-500 hover:bg-slate-200 dark:hover:bg-slate-800 cursor-pointer" aria-label="Toggle theme">{theme === 'light' ? <Moon className="w-4 h-4" /> : <Sun className="w-4 h-4" />}</button>
       <div className="w-full max-w-sm">
         <div className="text-center mb-6">
-          <div className="inline-flex w-12 h-12 rounded-xl bg-indigo-600 text-white font-bold text-lg items-center justify-center mb-3">W</div>
+          <div className="inline-flex w-12 h-12 rounded-xl bg-brand-600 text-white font-bold text-lg items-center justify-center mb-3">W</div>
           <h1 className="text-xl font-semibold text-slate-900 dark:text-white">Platform Administration</h1>
           <p className="text-sm text-slate-500 dark:text-slate-400">HRMS client organizations</p>
         </div>
@@ -247,13 +247,13 @@ export const PlatformApp: React.FC = () => {
   const [path, query = ''] = h.split('?');
   if (!admin) return path === 'reset' ? <PlatformReset token={new URLSearchParams(query).get('token') || ''} /> : <PlatformLogin onDone={setAdmin} />;
   const nav = (to: string, label: string, icon: React.ReactNode) => (
-    <a href={`#/${to}`} className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-sm font-medium ${path === to || (to === 'organizations' && !path) ? 'bg-indigo-50 dark:bg-indigo-500/10 text-indigo-700 dark:text-indigo-300' : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'}`}>{icon}{label}</a>
+    <a href={`#/${to}`} className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-sm font-medium ${path === to || (to === 'organizations' && !path) ? 'bg-brand-50 dark:bg-brand-500/10 text-brand-700 dark:text-brand-300' : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'}`}>{icon}{label}</a>
   );
   return (
     <div className="min-h-screen bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100">
       <header className="bg-white dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-14 flex items-center gap-4">
-          <div className="flex items-center gap-2 font-semibold"><div className="w-8 h-8 rounded-lg bg-indigo-600 text-white flex items-center justify-center text-sm font-bold">W</div><span className="hidden sm:inline">Platform Admin</span></div>
+          <div className="flex items-center gap-2 font-semibold"><div className="w-8 h-8 rounded-lg bg-brand-600 text-white flex items-center justify-center text-sm font-bold">W</div><span className="hidden sm:inline">Platform Admin</span></div>
           <nav className="flex gap-1">{nav('organizations', 'Organizations', <Building2 className="w-4 h-4" />)}{nav('audit', 'Audit log', <ScrollText className="w-4 h-4" />)}</nav>
           <div className="ml-auto flex items-center gap-2"><span className="hidden sm:inline text-xs text-slate-500">{admin.email}</span>
             <button onClick={toggleTheme} className="p-2 rounded-lg text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer" aria-label="Toggle theme">{theme === 'light' ? <Moon className="w-4 h-4" /> : <Sun className="w-4 h-4" />}</button>

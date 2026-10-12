@@ -1,3 +1,19 @@
 @import "tailwindcss";
 
+/* Brand palette from the Stitch design system (primary #3B5BDB at brand-600). Replaces the old indigo accent. */
+@theme {
+  --font-sans: "Inter", ui-sans-serif, system-ui, sans-serif;
+  --color-brand-50: #edf2ff;
+  --color-brand-100: #dbe4ff;
+  --color-brand-200: #bac8ff;
+  --color-brand-300: #91a7ff;
+  --color-brand-400: #748ffc;
+  --color-brand-500: #5c7cfa;
+  --color-brand-600: #3b5bdb;
+  --color-brand-700: #364fc7;
+  --color-brand-800: #2f44a8;
+  --color-brand-900: #283a86;
+  --color-brand-950: #1b2862;
+}
+
 @custom-variant dark (&:where([data-theme=dark], [data-theme=dark] *, .dark, .dark *));

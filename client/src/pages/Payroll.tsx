@@ -10,7 +10,7 @@ import { Arrears, DrilldownExtras, EditInputModal, ExceptionsPanel, InputSummary
 
 export const money = (n?: number) => (n == null ? '—' : n.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 }));
 const STATUS: Record<string, string> = { draft: 'Draft', processing: 'Processing', calculated: 'Calculated', under_review: 'Under Review', approved: 'Approved', finalized: 'Finalized', locked: 'Locked', failed: 'Failed', cancelled: 'Cancelled' };
-const TONE: Record<string, string> = { draft: 'bg-slate-100 text-slate-600', processing: 'bg-sky-50 text-sky-700', calculated: 'bg-indigo-50 text-indigo-700', under_review: 'bg-amber-50 text-amber-700', approved: 'bg-emerald-50 text-emerald-700', finalized: 'bg-emerald-100 text-emerald-800', locked: 'bg-slate-200 text-slate-800', cancelled: 'bg-rose-50 text-rose-700',
+const TONE: Record<string, string> = { draft: 'bg-slate-100 text-slate-600', processing: 'bg-sky-50 text-sky-700', calculated: 'bg-brand-50 text-brand-700', under_review: 'bg-amber-50 text-amber-700', approved: 'bg-emerald-50 text-emerald-700', finalized: 'bg-emerald-100 text-emerald-800', locked: 'bg-slate-200 text-slate-800', cancelled: 'bg-rose-50 text-rose-700',
   with_exceptions: 'bg-amber-50 text-amber-700', failed: 'bg-rose-50 text-rose-700', skipped: 'bg-slate-100 text-slate-600' };
 const REC_STATUS: Record<string, string> = { calculated: 'Calculated', with_exceptions: 'With exceptions', failed: 'Failed', skipped: 'Skipped (waived)' };
 export const Badge: React.FC<{ s: string; label?: string }> = ({ s, label }) => <span className={`inline-block px-2 py-0.5 rounded-full text-xs font-medium whitespace-nowrap ${TONE[s] || TONE.draft}`}>{label || STATUS[s] || REC_STATUS[s] || s}</span>;
@@ -107,7 +107,7 @@ export const PayrollPeriodsPage: React.FC = () => {
               <tr key={p.id} className="hover:bg-slate-50 dark:hover:bg-slate-800/40">
                 <td className={`${td} font-medium`}>{p.payrollMonth}</td><td className={td}>{p.financialYear}</td><td className={td}>{fmtDate(p.startDate)}</td><td className={td}>{fmtDate(p.endDate)}</td><td className={td}>{fmtDate(p.cutoffDate)}</td><td className={td}>{fmtDate(p.paymentDate)}</td>
                 <td className={td}><Badge s={p.status} /></td><td className={`${td} text-slate-500`}>{p.createdByName}</td><td className={`${td} text-slate-500 whitespace-nowrap`}>{fmtDate(p.createdAt)}</td><td className={`${td} text-slate-500 whitespace-nowrap`}>{fmtDate(p.updatedAt)}</td>
-                <td className={td}><a className="text-indigo-600 hover:underline whitespace-nowrap" href={`#/payroll-process?period=${p.id}`}>Open</a></td>
+                <td className={td}><a className="text-brand-600 hover:underline whitespace-nowrap" href={`#/payroll-process?period=${p.id}`}>Open</a></td>
               </tr>))}</tbody>
           </table></div>)}
       </div>
@@ -165,7 +165,7 @@ const Eligibility: React.FC<{ period: Row; onChanged: () => void }> = ({ period,
                 <td className={td}><span className="font-mono text-xs">{r.code}</span> {r.name}</td><td className={td}>{r.department || '—'}</td><td className={`${td} capitalize`}>{r.status.replace('_', ' ')}</td>
                 <td className={td}><Badge s={r.eligible ? 'approved' : 'cancelled'} label={r.eligible ? 'Included' : 'Excluded'} /></td>
                 <td className={`${td} text-slate-600 dark:text-slate-300`}><ul className="list-disc ml-4">{r.reasons.map((x: string) => <li key={x}>{x}</li>)}{r.flags.map((x: string) => <li key={x} className="text-amber-700">{x}</li>)}</ul></td>
-                <td className={td}>{!period.editable ? null : <button className="text-indigo-600 hover:underline whitespace-nowrap text-xs" onClick={() => setHold(r)}>{r.payrollEligible ? 'Hold out of payroll' : 'Include in payroll'}</button>}</td>
+                <td className={td}>{!period.editable ? null : <button className="text-brand-600 hover:underline whitespace-nowrap text-xs" onClick={() => setHold(r)}>{r.payrollEligible ? 'Hold out of payroll' : 'Include in payroll'}</button>}</td>
               </tr>))}</tbody>
           </table></div>)}
         {data && <Pagination page={data.page} pages={data.pages} total={data.total} onPage={setPage} />}
@@ -214,7 +214,7 @@ const Inputs: React.FC<{ period: Row; onChanged: () => void }> = ({ period, onCh
             <tbody className="divide-y divide-slate-100 dark:divide-slate-800">{data.items.map((i: Row) => (
               <tr key={i.id} className="align-top"><td className={td}><span className="font-mono text-xs">{i.employeeCode}</span> {name(i.employeeId)?.name}</td><td className={td}>{INPUT_TYPES[i.type]}{i.target ? ` — ${TARGETS[i.target]}` : ''}{i.componentCode ? <span className="block text-xs text-slate-500">against {i.componentCode}</span> : null}</td>
                 <td className={`${td} text-right tabular-nums`}>{i.useComponentAmount ? <span className="text-xs text-slate-500">component amount</span> : i.type.startsWith('lop_') ? `${i.amount} d` : money(i.amount)}</td><td className={`${td} whitespace-nowrap`}>{i.effectiveDate ? fmtDate(i.effectiveDate) : '—'}</td><td className={td}>{i.reason || '—'}{i.remarks && <p className="text-xs text-slate-500">{i.remarks}</p>}</td><td className={`${td} text-slate-500`}>{i.createdByName}<p className="text-xs">{fmtDateTime(i.createdAt)}</p></td><td className={`${td} text-slate-500 text-xs whitespace-nowrap`}>{i.updatedByName ? `${i.updatedByName}, ${fmtDateTime(i.updatedAt)}` : '—'}{i.history?.length ? <p>{i.history.length} change(s)</p> : null}</td>
-                <td className={`${td} whitespace-nowrap text-xs`}>{open && <><button className="text-indigo-600 hover:underline inline-flex items-center gap-1" onClick={() => setEdit(i)}><Pencil className="w-3 h-3" />Edit</button><button className="ml-2 text-rose-600 hover:underline" onClick={() => setRm(i)}>Remove</button></>}</td></tr>))}</tbody>
+                <td className={`${td} whitespace-nowrap text-xs`}>{open && <><button className="text-brand-600 hover:underline inline-flex items-center gap-1" onClick={() => setEdit(i)}><Pencil className="w-3 h-3" />Edit</button><button className="ml-2 text-rose-600 hover:underline" onClick={() => setRm(i)}>Remove</button></>}</td></tr>))}</tbody>
           </table></div>)}
       </div>
       {rm && <ReasonModal title="Remove payroll input" label="Reason" confirm="Remove" danger required={NEEDS_REASON.includes(rm.type)} onClose={() => setRm(null)} onSubmit={async (reason) => { await api(`/payroll/periods/${period.id}/inputs/${rm.id}`, 'DELETE', { reason }); toast('Payroll input removed'); reload(); onChanged(); }} />}
@@ -353,7 +353,7 @@ const Results: React.FC<{ period: Row }> = ({ period }) => {
             <thead className="bg-slate-50 dark:bg-slate-800/50 text-xs text-slate-500 dark:text-slate-400 text-left"><tr>{head('code', 'Employee ID')}{head('name', 'Name')}{head('department', 'Department')}{head('gross', 'Gross', true)}{head('deductions', 'Deductions', true)}{head('employerContributions', 'Employer contrib.', true)}{head('lop', 'LOP', true)}{head('arrears', 'Arrears', true)}{head('adjustments', 'Other adj.', true)}{head('netPay', 'Net pay', true)}{head('employerCost', 'Employer cost', true)}{head('status', 'Status')}</tr></thead>
             <tbody className="divide-y divide-slate-100 dark:divide-slate-800">{data.items.map((r: Row) => (
               <tr key={r.id} onClick={() => setOpen(r.employeeId)} className="cursor-pointer hover:bg-slate-50 dark:hover:bg-slate-800/40 tabular-nums">
-                <td className={`${td} font-mono text-xs`}>{r.code}</td><td className={`${td} font-medium text-indigo-600`}>{r.name}{r.flags?.map((f: string) => <span key={f} className="ml-1 text-[10px] uppercase tracking-wide text-slate-500 bg-slate-100 dark:bg-slate-800 rounded px-1">{FLAG[f]}</span>)}</td><td className={td}>{r.department || '—'}</td>
+                <td className={`${td} font-mono text-xs`}>{r.code}</td><td className={`${td} font-medium text-brand-600`}>{r.name}{r.flags?.map((f: string) => <span key={f} className="ml-1 text-[10px] uppercase tracking-wide text-slate-500 bg-slate-100 dark:bg-slate-800 rounded px-1">{FLAG[f]}</span>)}</td><td className={td}>{r.department || '—'}</td>
                 <td className={`${td} text-right`}>{money(r.grossEarnings)}</td><td className={`${td} text-right`}>{money(r.deductions)}</td><td className={`${td} text-right`}>{money(r.employerContributions)}</td><td className={`${td} text-right`} title={`${r.lopDays} day(s)`}>{money(r.lopAmount)}</td>
                 <td className={`${td} text-right`}>{money(r.arrears)}</td><td className={`${td} text-right`}>{money(r.otherAdjustments)}</td><td className={`${td} text-right font-semibold`}>{money(r.netPay)}</td><td className={`${td} text-right`}>{money(r.employerCost)}</td>
                 <td className={td}><Badge s={r.status} />{(r.exceptions.errors > 0 || r.exceptions.warnings > 0) && <span className="ml-1 text-xs text-amber-700">{r.exceptions.errors + r.exceptions.warnings} issue(s)</span>}</td>
@@ -461,7 +461,7 @@ export const PayrollHistoryPage: React.FC = () => {
           <div className="overflow-x-auto"><table className="w-full text-sm">
             <Th cols={['Month', 'Employee ID', 'Name', 'Department', 'Gross', 'Deductions', 'Net pay', 'Employer cost', 'Run', 'Status']} />
             <tbody className="divide-y divide-slate-100 dark:divide-slate-800">{data.items.map((r: Row) => (
-              <tr key={r.id} className="tabular-nums"><td className={td}><a className="text-indigo-600 hover:underline" href={`#/payroll-process?period=${r.periodId}`}>{r.payrollMonth}</a></td><td className={`${td} font-mono text-xs`}>{r.code}</td><td className={td}>{r.name}</td><td className={td}>{r.department || '—'}</td>
+              <tr key={r.id} className="tabular-nums"><td className={td}><a className="text-brand-600 hover:underline" href={`#/payroll-process?period=${r.periodId}`}>{r.payrollMonth}</a></td><td className={`${td} font-mono text-xs`}>{r.code}</td><td className={td}>{r.name}</td><td className={td}>{r.department || '—'}</td>
                 <td className={`${td} text-right`}>{money(r.grossEarnings)}</td><td className={`${td} text-right`}>{money(r.deductions)}</td><td className={`${td} text-right font-medium`}>{money(r.netPay)}</td><td className={`${td} text-right`}>{money(r.employerCost)}</td><td className={td}>v{r.calcVersion}</td>
                 <td className={td}>{r.finalized ? <Badge s="finalized" /> : <Badge s={r.status} />}</td></tr>))}</tbody>
           </table></div>)}

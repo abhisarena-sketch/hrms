@@ -60,7 +60,7 @@ const CalendarList: React.FC<{ onOpen: (id: string) => void }> = ({ onOpen }) =>
           <div className="overflow-x-auto"><table className="w-full text-sm"><Th cols={['Calendar', 'Year', 'Location', 'Holidays', 'Status', '']} />
             <tbody className="divide-y divide-slate-100 dark:divide-slate-800 text-slate-700 dark:text-slate-200">{data!.map((c) => (
               <tr key={c.id}>
-                <td className="px-4 py-2.5 font-medium"><button className="text-left text-indigo-600 dark:text-indigo-400 hover:underline cursor-pointer" onClick={() => onOpen(c.id)}>{c.name}</button>{c.isDefault && <span className="ml-2 text-[10px] uppercase text-indigo-600 dark:text-indigo-400">Default</span>}</td>
+                <td className="px-4 py-2.5 font-medium"><button className="text-left text-brand-600 dark:text-brand-400 hover:underline cursor-pointer" onClick={() => onOpen(c.id)}>{c.name}</button>{c.isDefault && <span className="ml-2 text-[10px] uppercase text-brand-600 dark:text-brand-400">Default</span>}</td>
                 <td className="px-4 py-2.5">{c.year || '—'}</td><td className="px-4 py-2.5">{c.location || 'All locations'}</td><td className="px-4 py-2.5">{c.holidayCount}</td>
                 <td className="px-4 py-2.5"><Pill on={c.active} yes="Active" no="Inactive" /></td>
                 <td className="px-4 py-2.5">{editable && <RowActions>

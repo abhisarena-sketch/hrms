@@ -54,7 +54,7 @@ const RequestDetail: React.FC<{ id: string; onClose: () => void; onChanged: () =
             <Item label="Submitted" value={r.submittedAt ? fmtDateTime(r.submittedAt) : 'Not submitted'} />
             {r.holidays.length > 0 && <Item label="Holidays in period (not counted)" value={r.holidays.map((h: Row) => `${fmtDow(h.date)} ${h.name}`).join(', ')} />}
             {r.weeklyOffs.length > 0 && <Item label="Weekly offs in period (not counted)" value={r.weeklyOffs.map(fmtDow).join(', ')} />}
-            {r.attachment && <Item label="Attachment" value={<a className="inline-flex items-center gap-1 text-indigo-600 hover:underline" href={`/api/leave/requests/${r.id}/attachment`}><Paperclip className="w-3.5 h-3.5" />{r.attachment.name}</a>} />}
+            {r.attachment && <Item label="Attachment" value={<a className="inline-flex items-center gap-1 text-brand-600 hover:underline" href={`/api/leave/requests/${r.id}/attachment`}><Paperclip className="w-3.5 h-3.5" />{r.attachment.name}</a>} />}
             {r.rejectionReason && <Item label="Rejection reason" value={r.rejectionReason} />}
             {r.status === 'cancelled' && <Item label="Cancelled" value={`${r.cancelledBy || ''}${r.cancelReason ? ` — ${r.cancelReason}` : ''}`} />}
           </div>
@@ -216,7 +216,7 @@ export const LeaveApprovalsPage: React.FC = () => {
                   <td className="px-4 py-2.5">{r.leaveType.name}</td><td className="px-4 py-2.5 whitespace-nowrap">{range(r)}</td><td className="px-4 py-2.5">{r.days}{r.halfDay ? ' (half)' : ''}</td>
                   <td className="px-4 py-2.5 max-w-xs truncate" title={r.reason}>{r.reason}</td><td className="px-4 py-2.5 text-slate-500">{r.currentApprover || '—'}</td>
                   <td className="px-4 py-2.5"><LeaveBadge s={r.status} /></td>
-                  <td className="px-4 py-2.5 text-right">{r.canDecide && <span className="text-xs text-indigo-600">Review</span>}</td>
+                  <td className="px-4 py-2.5 text-right">{r.canDecide && <span className="text-xs text-brand-600">Review</span>}</td>
                 </tr>))}</tbody></table></div>
             <Pagination page={list.data!.page} pages={list.data!.pages} total={list.data!.total} onPage={setPage} />
           </>
@@ -313,7 +313,7 @@ export const LeaveBalancePage: React.FC = () => {
         {bal.error ? <ErrorState error={bal.error} onRetry={bal.reload} /> : bal.loading && !bal.data ? <Spinner /> : !bal.data!.items.length ? <EmptyState title="No leave balances" hint="Balances appear once leave is accrued or granted." /> : (
           <div className="overflow-x-auto"><table className="w-full text-sm"><Th cols={['Leave Type', 'Entitlement', 'Opening', 'Accrued', 'Adjusted', 'Carried Fwd', 'Used', 'Pending', 'Available']} />
             <tbody className="divide-y divide-slate-100 dark:divide-slate-800">{bal.data!.items.map((b: Row) => (
-              <tr key={b.leaveType.id} onClick={() => { setTypeId(typeId === b.leaveType.id ? '' : b.leaveType.id); setPage(1); }} className={`cursor-pointer hover:bg-slate-50 dark:hover:bg-slate-800/40 ${typeId === b.leaveType.id ? 'bg-indigo-50/60 dark:bg-indigo-500/10' : ''}`}>
+              <tr key={b.leaveType.id} onClick={() => { setTypeId(typeId === b.leaveType.id ? '' : b.leaveType.id); setPage(1); }} className={`cursor-pointer hover:bg-slate-50 dark:hover:bg-slate-800/40 ${typeId === b.leaveType.id ? 'bg-brand-50/60 dark:bg-brand-500/10' : ''}`}>
                 <td className="px-4 py-2.5 font-medium text-slate-900 dark:text-white whitespace-nowrap">{b.leaveType.name} <span className="text-xs text-slate-400 font-mono">{b.leaveType.code}</span></td>
                 <td className="px-4 py-2.5">{num(b.entitlement)}</td><td className="px-4 py-2.5">{num(b.opening)}</td><td className="px-4 py-2.5">{num(b.accrued)}</td><td className="px-4 py-2.5">{num(b.adjusted)}</td>
                 <td className="px-4 py-2.5">{num(b.carriedForward)}</td><td className="px-4 py-2.5">{num(b.used)}</td><td className="px-4 py-2.5">{num(b.pending)}</td>

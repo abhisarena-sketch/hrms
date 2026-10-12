@@ -98,7 +98,7 @@ export const ImportEmployees: React.FC = () => {
           <section className={`${card} overflow-hidden`}>
             <h2 className="px-4 py-3 text-sm font-semibold text-slate-900 dark:text-white border-b border-slate-200 dark:border-slate-800">Created</h2>
             <ul className="divide-y divide-slate-100 dark:divide-slate-800 text-sm max-h-72 overflow-y-auto">
-              {result.created.map((c) => <li key={c.employeeId} className="px-4 py-2 flex gap-3"><span className="font-mono text-xs w-24">{c.employeeId}</span><a className="text-indigo-600 dark:text-indigo-400 hover:underline" href={`#/employees/${c.employeeId}`}>{c.name}</a><span className="text-slate-500">{c.officialEmail}</span></li>)}
+              {result.created.map((c) => <li key={c.employeeId} className="px-4 py-2 flex gap-3"><span className="font-mono text-xs w-24">{c.employeeId}</span><a className="text-brand-600 dark:text-brand-400 hover:underline" href={`#/employees/${c.employeeId}`}>{c.name}</a><span className="text-slate-500">{c.officialEmail}</span></li>)}
             </ul>
           </section>
         ) : <EmptyState title="No employees were created" />}

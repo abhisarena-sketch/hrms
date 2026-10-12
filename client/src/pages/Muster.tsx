@@ -10,7 +10,7 @@ import { Row } from './Shifts';
 const CODE_CLS: Record<string, string> = {
   P: 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300', A: 'bg-rose-100 text-rose-800 dark:bg-rose-950/60 dark:text-rose-300', L: 'bg-blue-100 text-blue-800 dark:bg-blue-950/60 dark:text-blue-300',
   WO: 'bg-slate-100 text-slate-500 dark:bg-slate-800/80 dark:text-slate-400', H: 'bg-purple-100 text-purple-800 dark:bg-purple-950/60 dark:text-purple-300', HD: 'bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300',
-  WFH: 'bg-cyan-100 text-cyan-800 dark:bg-cyan-950/60 dark:text-cyan-300', OD: 'bg-indigo-100 text-indigo-800 dark:bg-indigo-950/60 dark:text-indigo-300', MP: 'bg-orange-100 text-orange-800 dark:bg-orange-950/60 dark:text-orange-300',
+  WFH: 'bg-cyan-100 text-cyan-800 dark:bg-cyan-950/60 dark:text-cyan-300', OD: 'bg-brand-100 text-brand-800 dark:bg-brand-950/60 dark:text-brand-300', MP: 'bg-orange-100 text-orange-800 dark:bg-orange-950/60 dark:text-orange-300',
 };
 const META = { range: 'month', filters: ['month', 'employeeId', 'employeeCode', 'departmentId', 'locationId', 'businessUnitId', 'employeeTypeId', 'shiftId', 'q'] };
 const SUMMARY: [string, string, string][] = [['workingDays', 'WD', 'Total working days'], ['present', 'P', 'Present'], ['absent', 'A', 'Absent'], ['halfDay', 'HD', 'Half day'], ['leave', 'L', 'Leave'], ['weeklyOff', 'WO', 'Weekly off'], ['holiday', 'H', 'Holidays'],
@@ -96,7 +96,7 @@ export const MusterRollPage: React.FC = () => {
                     {data.days.map((d: Row, i: number) => {
                       const c = r.cells[i];
                       return <td key={d.d} className="p-0 border-b border-slate-100 dark:border-slate-800 text-center">{c
-                        ? <button type="button" title={`${r.name} · ${d.date}`} onClick={() => setCell({ emp: r._emp, date: d.date })} className={`w-8 h-7 text-[11px] font-semibold cursor-pointer hover:ring-2 hover:ring-indigo-400 hover:ring-inset ${CODE_CLS[c]}`}>{c}</button>
+                        ? <button type="button" title={`${r.name} · ${d.date}`} onClick={() => setCell({ emp: r._emp, date: d.date })} className={`w-8 h-7 text-[11px] font-semibold cursor-pointer hover:ring-2 hover:ring-brand-400 hover:ring-inset ${CODE_CLS[c]}`}>{c}</button>
                         : <span className="block w-8 h-7 leading-7 text-slate-300">·</span>}</td>;
                     })}
                     {SUMMARY.map(([k]) => <td key={k} className="px-2 py-1.5 text-center tabular-nums border-b border-l border-slate-100 dark:border-slate-800 whitespace-nowrap">{r.summary[k]}</td>)}

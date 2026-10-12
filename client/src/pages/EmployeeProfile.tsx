@@ -22,7 +22,7 @@ const SensitiveRow: React.FC<{ code: string; field: 'aadhaar' | 'pan'; label: st
         <span className="font-mono">{value || masked || 'Not on file'}</span>
         {masked && (value
           ? <button onClick={() => setValue(null)} className="text-slate-500 hover:text-slate-800 dark:hover:text-white cursor-pointer" aria-label={`Hide ${label}`}><EyeOff className="w-4 h-4" /></button>
-          : <button disabled={busy} onClick={reveal} className="text-indigo-600 dark:text-indigo-400 hover:underline text-xs flex items-center gap-1 cursor-pointer"><Eye className="w-4 h-4" />Reveal</button>)}
+          : <button disabled={busy} onClick={reveal} className="text-brand-600 dark:text-brand-400 hover:underline text-xs flex items-center gap-1 cursor-pointer"><Eye className="w-4 h-4" />Reveal</button>)}
       </dd>
     </div>
   );
@@ -88,7 +88,7 @@ const PreviousEmployment: React.FC<{ code: string }> = ({ code }) => {
                 <div className="text-xs text-slate-500">{fmtDate(r.dateOfJoining)} – {fmtDate(r.dateOfLeaving)}{r.location && ` · ${r.location}`}</div>
               </button>
               <div className="flex gap-1">
-                <button className="p-1.5 text-slate-500 hover:text-indigo-600 cursor-pointer" aria-label={`Edit ${r.employer}`} onClick={() => setModal({ rec: r })}><Pencil className="w-4 h-4" /></button>
+                <button className="p-1.5 text-slate-500 hover:text-brand-600 cursor-pointer" aria-label={`Edit ${r.employer}`} onClick={() => setModal({ rec: r })}><Pencil className="w-4 h-4" /></button>
                 <button className="p-1.5 text-slate-500 hover:text-rose-600 cursor-pointer" aria-label={`Delete ${r.employer}`} onClick={() => remove(r)}><Trash2 className="w-4 h-4" /></button>
               </div>
             </li>

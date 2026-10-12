@@ -1,0 +1,776 @@
+<!DOCTYPE html>
+
+<html class="h-full bg-surface-subtle" lang="en"><head>
+<meta charset="utf-8"/>
+<meta content="width=device-width, initial-scale=1.0" name="viewport"/>
+<title>WorkforceHR - Dashboard</title>
+<!-- Google Fonts: Inter -->
+<link href="https://fonts.googleapis.com" rel="preconnect"/>
+<link crossorigin="" href="https://fonts.gstatic.com" rel="preconnect"/>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;display=swap" rel="stylesheet"/>
+<!-- Material Symbols Outlined -->
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@20..48,100..700,0..1,-50..200&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<!-- Tailwind CSS with custom theme config -->
+<script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+<script id="tailwind-config">
+    tailwind.config = {
+      darkMode: "class",
+      theme: {
+        extend: {
+          colors: {
+            "border-dark": "#1F2937",
+            "inverse-surface": "#2f3038",
+            "tertiary": "#B45309",
+            "on-secondary-container": "#006f67",
+            "inverse-on-surface": "#f1effb",
+            "tertiary-fixed": "#ffdbcb",
+            "primary-fixed-dim": "#b8c3ff",
+            "surface-light": "#FFFFFF",
+            "surface-bright": "#fbf8ff",
+            "surface-tint": "#3052d2",
+            "primary-fixed": "#dde1ff",
+            "on-secondary-fixed-variant": "#00504a",
+            "primary-container": "#3b5bdb",
+            "surface-variant": "#e2e1ec",
+            "outline": "#747686",
+            "surface-dark": "#111827",
+            "tertiary-fixed-dim": "#ffb691",
+            "secondary-container": "#99efe5",
+            "on-tertiary": "#ffffff",
+            "on-secondary": "#ffffff",
+            "surface-container": "#eeedf8",
+            "surface-subtle": "#F8FAFC",
+            "neutral-muted": "#64748B",
+            "error": "#BE123C",
+            "error-container": "#ffdad6",
+            "surface-dim": "#dad9e4",
+            "on-tertiary-fixed": "#341100",
+            "on-primary-fixed": "#001355",
+            "neutral-strong": "#0F172A",
+            "secondary-fixed-dim": "#80d5cb",
+            "secondary-fixed": "#9cf2e8",
+            "secondary": "#006a63",
+            "on-secondary-fixed": "#00201d",
+            "primary": "#1a40c2",
+            "on-error-container": "#93000a",
+            "on-tertiary-fixed-variant": "#793100",
+            "outline-variant": "#c4c5d6",
+            "surface-container-low": "#f4f2fe",
+            "on-primary-fixed-variant": "#0736ba",
+            "on-primary": "#ffffff",
+            "surface-container-highest": "#e2e1ec",
+            "on-error": "#ffffff",
+            "on-background": "#1a1b23",
+            "surface-container-lowest": "#ffffff",
+            "surface-container-high": "#e8e7f2",
+            "background": "#fbf8ff",
+            "page-dark": "#0B1120",
+            "on-surface": "#1a1b23",
+            "surface": "#fbf8ff",
+            "on-primary-container": "#e2e5ff",
+            "tertiary-container": "#ac4900",
+            "on-surface-variant": "#444654",
+            "inverse-primary": "#b8c3ff",
+            "on-tertiary-container": "#ffe0d2"
+          },
+          borderRadius: {
+            DEFAULT: "0.125rem",
+            lg: "0.25rem",
+            xl: "0.5rem",
+            full: "0.75rem"
+          },
+          spacing: {
+            "space-sm": "0.5rem",
+            "space-xl": "2.5rem",
+            "space-md": "1rem",
+            "space-lg": "1.5rem",
+            "margin": "1.5rem",
+            "gutter": "1rem",
+            "space-2xl": "4rem",
+            "space-xs": "0.25rem"
+          },
+          fontFamily: {
+            "body-md": ["Inter", "sans-serif"],
+            "display-lg": ["Inter", "sans-serif"],
+            "label-sm": ["Inter", "sans-serif"],
+            "headline-md": ["Inter", "sans-serif"]
+          },
+          fontSize: {
+            "body-md": ["14px", { lineHeight: "20px", fontWeight: "400" }],
+            "display-lg": ["28px", { lineHeight: "36px", fontWeight: "700" }],
+            "label-sm": ["12px", { lineHeight: "16px", fontWeight: "500" }],
+            "headline-md": ["20px", { lineHeight: "28px", fontWeight: "600" }]
+          }
+        }
+      }
+    };
+  </script>
+<style>
+    .material-symbols-outlined {
+      font-variation-settings: 'FILL' 0, 'wght' 400, 'GRAD' 0, 'opsz' 20;
+      font-size: 20px;
+      line-height: 1;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      vertical-align: middle;
+    }
+  </style>
+</head>
+<body class="h-full bg-surface-subtle text-neutral-strong font-body-md antialiased overflow-hidden flex">
+<!-- SHARED COMPONENT: SideNavBar -->
+<aside class="flex flex-col justify-between h-screen w-64 p-space-md border-r border-outline-variant bg-surface-subtle shrink-0 select-none">
+<div class="flex flex-col gap-space-md">
+<!-- Header / Company Identity -->
+<div class="flex items-center gap-space-sm px-space-xs py-space-xs">
+<div class="w-9 h-9 rounded-xl bg-primary flex items-center justify-center text-on-primary font-headline-md font-bold shadow-sm">
+          A
+        </div>
+<div class="flex flex-col">
+<span class="font-headline-md text-body-md font-bold text-neutral-strong leading-tight">Acme Global</span>
+<span class="font-label-sm text-label-sm text-neutral-muted">Enterprise Tier</span>
+</div>
+</div>
+<!-- Quick Action CTA -->
+<button class="w-full mt-1 bg-surface-light border border-outline-variant hover:bg-surface-container text-neutral-strong font-label-sm text-label-sm py-2 px-space-md rounded-xl transition-all duration-150 active:scale-[0.99] flex items-center justify-between shadow-xs">
+<span class="flex items-center gap-2">
+<span class="material-symbols-outlined text-primary text-[18px]">bolt</span>
+<span>Quick Action</span>
+</span>
+<span class="text-xs text-neutral-muted bg-surface-subtle px-1.5 py-0.5 rounded border border-outline-variant">⌘K</span>
+</button>
+<!-- Main Navigation Tabs -->
+<nav class="flex flex-col gap-1 mt-space-xs">
+<!-- Active Tab: Dashboard -->
+<a class="bg-primary-fixed text-primary font-medium rounded-xl px-space-md py-space-sm flex items-center gap-space-sm transition-all duration-150 active:scale-[0.99]" href="#">
+<span class="material-symbols-outlined text-primary" style="font-variation-settings: 'FILL' 1;">dashboard</span>
+<span class="font-label-sm text-body-md">Dashboard</span>
+</a>
+<!-- Inactive Tab: Directory -->
+<a class="text-neutral-muted hover:text-neutral-strong hover:bg-surface-container rounded-xl px-space-md py-space-sm flex items-center gap-space-sm transition-colors duration-150" href="#">
+<span class="material-symbols-outlined">badge</span>
+<span class="font-label-sm text-body-md">Directory</span>
+</a>
+<!-- Inactive Tab: Approvals -->
+<a class="text-neutral-muted hover:text-neutral-strong hover:bg-surface-container rounded-xl px-space-md py-space-sm flex items-center justify-between transition-colors duration-150" href="#">
+<div class="flex items-center gap-space-sm">
+<span class="material-symbols-outlined">check_circle</span>
+<span class="font-label-sm text-body-md">Approvals</span>
+</div>
+<span class="px-1.5 py-0.5 rounded-full text-[11px] font-semibold bg-tertiary-fixed text-tertiary">24</span>
+</a>
+<!-- Inactive Tab: Attendance -->
+<a class="text-neutral-muted hover:text-neutral-strong hover:bg-surface-container rounded-xl px-space-md py-space-sm flex items-center gap-space-sm transition-colors duration-150" href="#">
+<span class="material-symbols-outlined">schedule</span>
+<span class="font-label-sm text-body-md">Attendance</span>
+</a>
+<!-- Inactive Tab: Analytics -->
+<a class="text-neutral-muted hover:text-neutral-strong hover:bg-surface-container rounded-xl px-space-md py-space-sm flex items-center gap-space-sm transition-colors duration-150" href="#">
+<span class="material-symbols-outlined">analytics</span>
+<span class="font-label-sm text-body-md">Analytics</span>
+</a>
+<!-- Inactive Tab: Settings -->
+<a class="text-neutral-muted hover:text-neutral-strong hover:bg-surface-container rounded-xl px-space-md py-space-sm flex items-center gap-space-sm transition-colors duration-150" href="#">
+<span class="material-symbols-outlined">settings</span>
+<span class="font-label-sm text-body-md">Settings</span>
+</a>
+</nav>
+</div>
+<!-- Footer Navigation Section -->
+<div class="pt-space-md border-t border-outline-variant flex flex-col gap-1">
+<a class="text-neutral-muted hover:text-neutral-strong hover:bg-surface-container rounded-xl px-space-md py-space-sm flex items-center gap-space-sm transition-colors duration-150" href="#">
+<span class="material-symbols-outlined">contact_support</span>
+<span class="font-label-sm text-body-md">Support</span>
+</a>
+<a class="text-neutral-muted hover:text-neutral-strong hover:bg-surface-container rounded-xl px-space-md py-space-sm flex items-center gap-space-sm transition-colors duration-150" href="#">
+<span class="material-symbols-outlined">logout</span>
+<span class="font-label-sm text-body-md">Sign Out</span>
+</a>
+</div>
+</aside>
+<!-- Main Content Layout Area -->
+<div class="flex-1 flex flex-col h-screen overflow-hidden bg-surface-subtle">
+<!-- SHARED COMPONENT: TopNavBar -->
+<header class="w-full px-space-lg flex justify-between items-center h-16 border-b border-outline-variant bg-surface-light shrink-0 z-10">
+<!-- Search & Brand Context -->
+<div class="flex items-center gap-space-lg flex-1 max-w-xl">
+<span class="font-headline-md font-bold text-neutral-strong tracking-tight shrink-0 hidden sm:inline">WorkforceHR</span>
+<div class="relative w-full max-w-md">
+<span class="material-symbols-outlined absolute left-3 top-1/2 -translate-y-1/2 text-neutral-muted pointer-events-none text-[18px]">search</span>
+<input class="w-full pl-9 pr-4 py-1.5 text-body-md font-body-md bg-surface-subtle border border-outline-variant rounded-xl focus:outline-none focus:border-primary focus:ring-1 focus:ring-primary text-neutral-strong placeholder-neutral-muted transition-colors" placeholder="Search employees, documents, or requests (Press '/' to focus)..." type="text"/>
+</div>
+</div>
+<!-- Trailing Action Icons and Primary Action -->
+<div class="flex items-center gap-space-md">
+<!-- Notification Icon with indicator -->
+<button aria-label="Notifications" class="relative p-2 text-neutral-muted hover:text-neutral-strong hover:bg-surface-subtle rounded-xl transition-colors duration-150">
+<span class="material-symbols-outlined text-[22px]">notifications</span>
+<span class="absolute top-1.5 right-1.5 w-2 h-2 rounded-full bg-error ring-2 ring-surface-light"></span>
+</button>
+<!-- Help Icon -->
+<button aria-label="Help" class="p-2 text-neutral-muted hover:text-neutral-strong hover:bg-surface-subtle rounded-xl transition-colors duration-150">
+<span class="material-symbols-outlined text-[22px]">help_outline</span>
+</button>
+<div class="h-6 w-px bg-outline-variant mx-1"></div>
+<!-- Add Employee CTA from TopNavBar spec -->
+<button class="bg-primary-container text-on-primary font-label-sm text-label-sm font-semibold px-3.5 py-2 rounded-xl flex items-center gap-1.5 hover:opacity-90 active:scale-[0.98] transition-all duration-150 shadow-xs">
+<span class="material-symbols-outlined text-[18px]">add</span>
+<span>Add Employee</span>
+</button>
+<!-- User Profile Avatar -->
+<div class="flex items-center gap-2 pl-2">
+<img class="w-9 h-9 rounded-full object-cover border border-outline-variant ring-1 ring-surface-container" data-alt="A clean corporate profile portrait of an HR administrator wearing professional neutral attire in a bright, modern corporate office environment with natural diffuse daylight and subtle architecture." src="https://lh3.googleusercontent.com/aida-public/AB6AXuCP4B5UkzVBHVW2ynEvho3jznW3vlh3erkGhXzdOG1l15FL87S0-Y1c8KASB1Of_B4WiXY0OrtCpxjNaI6DAMojESIiE9P1eNi--3m8YGwobRTHstQy94F9Pm0hA0sOvmItOrS-ar-PZMsIPPJ9ugTAwHED5ih3u5J3JxTmLTgNhBOJ3PMswEaHQGR843X9TP8wfCV7xifa11dQxBrTngntADd-U9jZYy1q2EEx-j1J1E4lkH_08PrpsToh_rJDWbfICzxs8tSv_JI"/>
+</div>
+</div>
+</header>
+<!-- Scrollable Canvas Dashboard Area -->
+<main class="flex-1 overflow-y-auto px-space-lg py-space-lg flex flex-col gap-space-lg">
+<!-- Page Header Banner with Trailing Actions -->
+<div class="flex flex-col sm:flex-row sm:items-center justify-between gap-space-md pb-2">
+<div>
+<h1 class="font-headline-md text-headline-md font-bold text-neutral-strong tracking-tight">Dashboard</h1>
+<p class="font-body-md text-body-md text-neutral-muted mt-0.5">Workforce overview</p>
+</div>
+<div class="flex items-center gap-space-sm">
+<!-- Export Report button (Secondary outline) -->
+<button class="bg-surface-light border border-outline-variant hover:bg-surface-container text-neutral-strong font-label-sm text-label-sm px-3.5 py-2 rounded-xl flex items-center gap-1.5 transition-all duration-150 shadow-xs active:scale-[0.98]">
+<span class="material-symbols-outlined text-neutral-muted text-[18px]">file_download</span>
+<span>Export Report</span>
+</button>
+<!-- Add Employee CTA (Primary #3B5BDB with plus icon) -->
+<button class="bg-primary-container text-on-primary font-label-sm text-label-sm font-semibold px-4 py-2 rounded-xl flex items-center gap-1.5 hover:opacity-90 active:scale-[0.98] transition-all duration-150 shadow-xs">
+<span class="material-symbols-outlined text-[18px]">add</span>
+<span>Add Employee</span>
+</button>
+</div>
+</div>
+<!-- Top Row: 4 KPI Tiles -->
+<section aria-label="Key Performance Indicators" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-space-md">
+<!-- Tile 1: Total Employees -->
+<div class="bg-surface-light border border-outline-variant rounded-xl p-5 flex flex-col justify-between shadow-xs">
+<div class="flex items-center justify-between text-neutral-muted">
+<span class="font-label-sm text-label-sm font-medium tracking-wide">Total Employees</span>
+<div class="w-8 h-8 rounded-xl bg-primary-fixed flex items-center justify-center text-primary">
+<span class="material-symbols-outlined text-[18px]">group</span>
+</div>
+</div>
+<div class="mt-3">
+<span class="font-display-lg text-display-lg font-bold text-neutral-strong tabular-nums">1,284</span>
+</div>
+<div class="mt-3 flex items-center gap-1.5">
+<span class="inline-flex items-center gap-0.5 text-secondary font-label-sm text-label-sm font-semibold bg-secondary-container/40 px-2 py-0.5 rounded-full">
+<span class="material-symbols-outlined text-[14px]">trending_up</span>
+              +12 this month
+            </span>
+</div>
+</div>
+<!-- Tile 2: Active Workforce -->
+<div class="bg-surface-light border border-outline-variant rounded-xl p-5 flex flex-col justify-between shadow-xs">
+<div class="flex items-center justify-between text-neutral-muted">
+<span class="font-label-sm text-label-sm font-medium tracking-wide">Active</span>
+<div class="w-8 h-8 rounded-xl bg-secondary-container/50 flex items-center justify-center text-secondary">
+<span class="material-symbols-outlined text-[18px]">verified_user</span>
+</div>
+</div>
+<div class="mt-3">
+<span class="font-display-lg text-display-lg font-bold text-neutral-strong tabular-nums">1,218</span>
+</div>
+<div class="mt-3 flex items-center gap-1.5">
+<span class="text-secondary font-label-sm text-label-sm font-medium flex items-center gap-1">
+<span class="w-2 h-2 rounded-full bg-secondary inline-block"></span>
+              94.8% workforce active · on-track
+            </span>
+</div>
+</div>
+<!-- Tile 3: On Probation / Notice -->
+<div class="bg-surface-light border border-outline-variant rounded-xl p-5 flex flex-col justify-between shadow-xs">
+<div class="flex items-center justify-between text-neutral-muted">
+<span class="font-label-sm text-label-sm font-medium tracking-wide">On Probation / Notice</span>
+<div class="w-8 h-8 rounded-xl bg-tertiary-fixed/60 flex items-center justify-center text-tertiary">
+<span class="material-symbols-outlined text-[18px]">pending_actions</span>
+</div>
+</div>
+<div class="mt-3 flex items-baseline gap-1.5">
+<span class="font-display-lg text-display-lg font-bold text-neutral-strong tabular-nums">48</span>
+<span class="text-neutral-muted font-body-md text-body-md font-semibold">/</span>
+<span class="font-display-lg text-display-lg font-bold text-neutral-strong tabular-nums">18</span>
+</div>
+<div class="mt-3 flex items-center gap-1.5">
+<span class="text-tertiary font-label-sm text-label-sm font-semibold flex items-center gap-1">
+<span class="material-symbols-outlined text-[14px]">event_repeat</span>
+              12 reviews due this week
+            </span>
+</div>
+</div>
+<!-- Tile 4: Pending Approvals -->
+<div class="bg-surface-light border border-outline-variant rounded-xl p-5 flex flex-col justify-between shadow-xs">
+<div class="flex items-center justify-between text-neutral-muted">
+<span class="font-label-sm text-label-sm font-medium tracking-wide">Pending Approvals</span>
+<div class="w-8 h-8 rounded-xl bg-error-container/60 flex items-center justify-center text-error">
+<span class="material-symbols-outlined text-[18px]">assignment_late</span>
+</div>
+</div>
+<div class="mt-3">
+<span class="font-display-lg text-display-lg font-bold text-neutral-strong tabular-nums">24</span>
+</div>
+<div class="mt-3 flex items-center gap-1.5">
+<span class="inline-flex items-center gap-1 text-tertiary font-label-sm text-label-sm font-semibold bg-tertiary-fixed/50 px-2 py-0.5 rounded-full">
+<span class="material-symbols-outlined text-[14px]">priority_high</span>
+              8 urgent leave &amp; claims
+            </span>
+</div>
+</div>
+</section>
+<!-- Second Row: Two Panels Side by Side (5 / 7 split on desktop) -->
+<section class="grid grid-cols-1 lg:grid-cols-12 gap-space-md">
+<!-- Left Panel: Employees by Department (5 Cols) -->
+<div class="lg:col-span-5 bg-surface-light border border-outline-variant rounded-xl p-5 flex flex-col justify-between shadow-xs">
+<div>
+<div class="flex items-center justify-between pb-3 border-b border-outline-variant/60">
+<h2 class="font-headline-md text-headline-md font-semibold text-neutral-strong">Employees by Department</h2>
+<span class="text-neutral-muted font-label-sm text-label-sm">6 Total</span>
+</div>
+<div class="mt-4 flex flex-col gap-3.5">
+<!-- Dept 1: Engineering -->
+<div>
+<div class="flex justify-between items-center text-body-md font-body-md mb-1.5">
+<span class="text-neutral-strong font-medium">Engineering</span>
+<div class="flex items-center gap-2">
+<span class="font-semibold tabular-nums text-neutral-strong">420</span>
+<span class="text-neutral-muted text-label-sm font-label-sm tabular-nums">(32.7%)</span>
+</div>
+</div>
+<div class="w-full h-1.5 bg-surface-container rounded-full overflow-hidden">
+<div class="h-full bg-primary-container rounded-full" style="width: 32.7%"></div>
+</div>
+</div>
+<!-- Dept 2: Sales & Marketing -->
+<div>
+<div class="flex justify-between items-center text-body-md font-body-md mb-1.5">
+<span class="text-neutral-strong font-medium">Sales &amp; Marketing</span>
+<div class="flex items-center gap-2">
+<span class="font-semibold tabular-nums text-neutral-strong">310</span>
+<span class="text-neutral-muted text-label-sm font-label-sm tabular-nums">(24.1%)</span>
+</div>
+</div>
+<div class="w-full h-1.5 bg-surface-container rounded-full overflow-hidden">
+<div class="h-full bg-primary-container rounded-full" style="width: 24.1%"></div>
+</div>
+</div>
+<!-- Dept 3: Customer Success -->
+<div>
+<div class="flex justify-between items-center text-body-md font-body-md mb-1.5">
+<span class="text-neutral-strong font-medium">Customer Success</span>
+<div class="flex items-center gap-2">
+<span class="font-semibold tabular-nums text-neutral-strong">195</span>
+<span class="text-neutral-muted text-label-sm font-label-sm tabular-nums">(15.2%)</span>
+</div>
+</div>
+<div class="w-full h-1.5 bg-surface-container rounded-full overflow-hidden">
+<div class="h-full bg-primary-container rounded-full" style="width: 15.2%"></div>
+</div>
+</div>
+<!-- Dept 4: Product & Design -->
+<div>
+<div class="flex justify-between items-center text-body-md font-body-md mb-1.5">
+<span class="text-neutral-strong font-medium">Product &amp; Design</span>
+<div class="flex items-center gap-2">
+<span class="font-semibold tabular-nums text-neutral-strong">165</span>
+<span class="text-neutral-muted text-label-sm font-label-sm tabular-nums">(12.8%)</span>
+</div>
+</div>
+<div class="w-full h-1.5 bg-surface-container rounded-full overflow-hidden">
+<div class="h-full bg-primary-container rounded-full" style="width: 12.8%"></div>
+</div>
+</div>
+<!-- Dept 5: Finance & Operations -->
+<div>
+<div class="flex justify-between items-center text-body-md font-body-md mb-1.5">
+<span class="text-neutral-strong font-medium">Finance &amp; Operations</span>
+<div class="flex items-center gap-2">
+<span class="font-semibold tabular-nums text-neutral-strong">110</span>
+<span class="text-neutral-muted text-label-sm font-label-sm tabular-nums">(8.6%)</span>
+</div>
+</div>
+<div class="w-full h-1.5 bg-surface-container rounded-full overflow-hidden">
+<div class="h-full bg-primary-container rounded-full" style="width: 8.6%"></div>
+</div>
+</div>
+<!-- Dept 6: Legal & HR -->
+<div>
+<div class="flex justify-between items-center text-body-md font-body-md mb-1.5">
+<span class="text-neutral-strong font-medium">Legal &amp; HR</span>
+<div class="flex items-center gap-2">
+<span class="font-semibold tabular-nums text-neutral-strong">84</span>
+<span class="text-neutral-muted text-label-sm font-label-sm tabular-nums">(6.5%)</span>
+</div>
+</div>
+<div class="w-full h-1.5 bg-surface-container rounded-full overflow-hidden">
+<div class="h-full bg-primary-container rounded-full" style="width: 6.5%"></div>
+</div>
+</div>
+</div>
+</div>
+<div class="pt-3 mt-4 border-t border-outline-variant/60 flex items-center justify-between text-label-sm font-label-sm text-neutral-muted">
+<span>Workforce headcount cap: 1,500</span>
+<a class="text-primary hover:underline font-semibold flex items-center gap-0.5" href="#">
+              View breakdown <span class="material-symbols-outlined text-[14px]">arrow_forward</span>
+</a>
+</div>
+</div>
+<!-- Right Panel: Recent Employees (7 Cols) -->
+<div class="lg:col-span-7 bg-surface-light border border-outline-variant rounded-xl p-5 flex flex-col justify-between shadow-xs">
+<div>
+<div class="flex items-center justify-between pb-3 border-b border-outline-variant/60">
+<h2 class="font-headline-md text-headline-md font-semibold text-neutral-strong">Recent Employees</h2>
+<a class="text-primary font-label-sm text-label-sm font-semibold hover:underline" href="#">View All</a>
+</div>
+<!-- Table-like scannable employee roster -->
+<div class="overflow-x-auto mt-2">
+<table class="w-full text-left border-collapse">
+<thead>
+<tr class="border-b border-outline-variant/50 text-neutral-muted font-label-sm text-label-sm">
+<th class="py-2.5 font-medium">Employee</th>
+<th class="py-2.5 font-medium">ID</th>
+<th class="py-2.5 font-medium">Department</th>
+<th class="py-2.5 font-medium text-right">Joining Date</th>
+</tr>
+</thead>
+<tbody class="divide-y divide-outline-variant/40 font-body-md text-body-md">
+<!-- Row 1 -->
+<tr class="hover:bg-surface-subtle/80 transition-colors">
+<td class="py-3 flex items-center gap-3">
+<div class="w-8 h-8 rounded-full bg-primary-fixed text-primary font-semibold text-xs flex items-center justify-center shrink-0">
+                        AK
+                      </div>
+<div class="flex flex-col">
+<span class="font-medium text-neutral-strong">Ananya Kulkarni</span>
+<span class="text-xs text-neutral-muted">Senior Frontend Engineer</span>
+</div>
+</td>
+<td class="py-3 font-mono text-xs text-neutral-muted">EMP-1042</td>
+<td class="py-3">
+<span class="inline-flex px-2 py-0.5 rounded-full text-xs font-medium bg-primary-fixed text-primary">
+                        Engineering
+                      </span>
+</td>
+<td class="py-3 text-right text-neutral-strong tabular-nums text-xs font-medium">Oct 14, 2024</td>
+</tr>
+<!-- Row 2 -->
+<tr class="hover:bg-surface-subtle/80 transition-colors">
+<td class="py-3 flex items-center gap-3">
+<div class="w-8 h-8 rounded-full bg-secondary-container text-secondary font-semibold text-xs flex items-center justify-center shrink-0">
+                        TC
+                      </div>
+<div class="flex flex-col">
+<span class="font-medium text-neutral-strong">Thomas Chen</span>
+<span class="text-xs text-neutral-muted">Staff Product Designer</span>
+</div>
+</td>
+<td class="py-3 font-mono text-xs text-neutral-muted">EMP-1041</td>
+<td class="py-3">
+<span class="inline-flex px-2 py-0.5 rounded-full text-xs font-medium bg-secondary-container/60 text-secondary">
+                        Product &amp; Design
+                      </span>
+</td>
+<td class="py-3 text-right text-neutral-strong tabular-nums text-xs font-medium">Oct 14, 2024</td>
+</tr>
+<!-- Row 3 -->
+<tr class="hover:bg-surface-subtle/80 transition-colors">
+<td class="py-3 flex items-center gap-3">
+<div class="w-8 h-8 rounded-full bg-tertiary-fixed text-tertiary font-semibold text-xs flex items-center justify-center shrink-0">
+                        SB
+                      </div>
+<div class="flex flex-col">
+<span class="font-medium text-neutral-strong">Sofia Bergström</span>
+<span class="text-xs text-neutral-muted">Account Executive</span>
+</div>
+</td>
+<td class="py-3 font-mono text-xs text-neutral-muted">EMP-1040</td>
+<td class="py-3">
+<span class="inline-flex px-2 py-0.5 rounded-full text-xs font-medium bg-tertiary-fixed/60 text-tertiary">
+                        Sales &amp; Marketing
+                      </span>
+</td>
+<td class="py-3 text-right text-neutral-strong tabular-nums text-xs font-medium">Oct 12, 2024</td>
+</tr>
+<!-- Row 4 -->
+<tr class="hover:bg-surface-subtle/80 transition-colors">
+<td class="py-3 flex items-center gap-3">
+<div class="w-8 h-8 rounded-full bg-surface-container text-neutral-strong font-semibold text-xs flex items-center justify-center shrink-0">
+                        DO
+                      </div>
+<div class="flex flex-col">
+<span class="font-medium text-neutral-strong">Daniel Okafor</span>
+<span class="text-xs text-neutral-muted">Customer Success Lead</span>
+</div>
+</td>
+<td class="py-3 font-mono text-xs text-neutral-muted">EMP-1039</td>
+<td class="py-3">
+<span class="inline-flex px-2 py-0.5 rounded-full text-xs font-medium bg-surface-container text-neutral-strong">
+                        Customer Success
+                      </span>
+</td>
+<td class="py-3 text-right text-neutral-strong tabular-nums text-xs font-medium">Oct 12, 2024</td>
+</tr>
+<!-- Row 5 -->
+<tr class="hover:bg-surface-subtle/80 transition-colors">
+<td class="py-3 flex items-center gap-3">
+<div class="w-8 h-8 rounded-full bg-primary-fixed text-primary font-semibold text-xs flex items-center justify-center shrink-0">
+                        LR
+                      </div>
+<div class="flex flex-col">
+<span class="font-medium text-neutral-strong">Laura Rodriguez</span>
+<span class="text-xs text-neutral-muted">People Operations Specialist</span>
+</div>
+</td>
+<td class="py-3 font-mono text-xs text-neutral-muted">EMP-1038</td>
+<td class="py-3">
+<span class="inline-flex px-2 py-0.5 rounded-full text-xs font-medium bg-outline-variant/30 text-neutral-strong">
+                        Legal &amp; HR
+                      </span>
+</td>
+<td class="py-3 text-right text-neutral-strong tabular-nums text-xs font-medium">Oct 09, 2024</td>
+</tr>
+</tbody>
+</table>
+</div>
+</div>
+<div class="pt-3 border-t border-outline-variant/60 flex items-center justify-between text-xs text-neutral-muted">
+<span>Showing 5 of 32 onboarding this quarter</span>
+<span class="flex items-center gap-1 font-medium text-secondary">
+<span class="material-symbols-outlined text-[14px]">check_circle</span> 100% contracts signed
+            </span>
+</div>
+</div>
+</section>
+<!-- Third Row: Three Columns / Panels -->
+<section class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-space-md mb-4">
+<!-- Column 1: Pending Approvals Queue -->
+<div class="bg-surface-light border border-outline-variant rounded-xl p-5 flex flex-col justify-between shadow-xs">
+<div>
+<div class="flex items-center justify-between pb-3 border-b border-outline-variant/60">
+<div class="flex items-center gap-2">
+<h2 class="font-headline-md text-headline-md font-semibold text-neutral-strong">Pending Approvals</h2>
+<span class="bg-tertiary-fixed text-tertiary text-xs font-bold px-2 py-0.5 rounded-full">3 Queue</span>
+</div>
+<a class="text-primary font-label-sm text-label-sm font-semibold hover:underline" href="#">Batch Action</a>
+</div>
+<!-- Approval Items -->
+<div class="mt-3 flex flex-col gap-3">
+<!-- Item 1: Leave Request -->
+<div class="p-3 bg-surface-subtle border border-outline-variant/70 rounded-xl flex flex-col gap-2">
+<div class="flex items-start justify-between gap-2">
+<div>
+<div class="flex items-center gap-1.5">
+<span class="font-semibold text-neutral-strong text-body-md">Priya Sharma</span>
+<span class="text-[11px] font-medium px-1.5 py-0.2 rounded bg-tertiary-fixed/60 text-tertiary">Annual Leave</span>
+</div>
+<p class="text-xs text-neutral-muted mt-0.5">3 days · Oct 22 to Oct 24</p>
+</div>
+<span class="text-[11px] text-tertiary font-medium">Urgent</span>
+</div>
+<div class="flex items-center gap-2 pt-1">
+<button class="flex-1 bg-primary-container text-on-primary hover:opacity-90 py-1.5 px-3 rounded-lg text-xs font-semibold transition-all">
+                    Approve
+                  </button>
+<button class="flex-1 bg-surface-light border border-outline-variant hover:bg-surface-container text-neutral-strong py-1.5 px-3 rounded-lg text-xs font-medium transition-all">
+                    Review / Reject
+                  </button>
+</div>
+</div>
+<!-- Item 2: Expense Claim -->
+<div class="p-3 bg-surface-subtle border border-outline-variant/70 rounded-xl flex flex-col gap-2">
+<div class="flex items-start justify-between gap-2">
+<div>
+<div class="flex items-center gap-1.5">
+<span class="font-semibold text-neutral-strong text-body-md">David Kim</span>
+<span class="text-[11px] font-medium px-1.5 py-0.2 rounded bg-secondary-container/60 text-secondary">Expense Claim</span>
+</div>
+<p class="text-xs text-neutral-muted mt-0.5">Travel Reimbursement · <span class="font-semibold text-neutral-strong">$420.00</span></p>
+</div>
+<span class="text-[11px] text-neutral-muted font-medium">Normal</span>
+</div>
+<div class="flex items-center gap-2 pt-1">
+<button class="flex-1 bg-primary-container text-on-primary hover:opacity-90 py-1.5 px-3 rounded-lg text-xs font-semibold transition-all">
+                    Approve
+                  </button>
+<button class="flex-1 bg-surface-light border border-outline-variant hover:bg-surface-container text-neutral-strong py-1.5 px-3 rounded-lg text-xs font-medium transition-all">
+                    Review / Reject
+                  </button>
+</div>
+</div>
+<!-- Item 3: Equipment Request -->
+<div class="p-3 bg-surface-subtle border border-outline-variant/70 rounded-xl flex flex-col gap-2">
+<div class="flex items-start justify-between gap-2">
+<div>
+<div class="flex items-center gap-1.5">
+<span class="font-semibold text-neutral-strong text-body-md">Elena Rostova</span>
+<span class="text-[11px] font-medium px-1.5 py-0.2 rounded bg-primary-fixed text-primary">Hardware</span>
+</div>
+<p class="text-xs text-neutral-muted mt-0.5">MacBook Pro 16" (M3 Max 36GB)</p>
+</div>
+<span class="text-[11px] text-tertiary font-medium">Priority</span>
+</div>
+<div class="flex items-center gap-2 pt-1">
+<button class="flex-1 bg-primary-container text-on-primary hover:opacity-90 py-1.5 px-3 rounded-lg text-xs font-semibold transition-all">
+                    Approve
+                  </button>
+<button class="flex-1 bg-surface-light border border-outline-variant hover:bg-surface-container text-neutral-strong py-1.5 px-3 rounded-lg text-xs font-medium transition-all">
+                    Review / Reject
+                  </button>
+</div>
+</div>
+</div>
+</div>
+<div class="pt-3 mt-3 border-t border-outline-variant/60 text-center">
+<a class="font-label-sm text-label-sm text-primary font-semibold hover:underline inline-flex items-center gap-1" href="#">
+              View all 24 pending items <span class="material-symbols-outlined text-[14px]">arrow_forward</span>
+</a>
+</div>
+</div>
+<!-- Column 2: Recent Activity Feed -->
+<div class="bg-surface-light border border-outline-variant rounded-xl p-5 flex flex-col justify-between shadow-xs">
+<div>
+<div class="flex items-center justify-between pb-3 border-b border-outline-variant/60">
+<h2 class="font-headline-md text-headline-md font-semibold text-neutral-strong">Recent Activity</h2>
+<span class="text-neutral-muted font-label-sm text-label-sm">Real-time</span>
+</div>
+<div class="mt-3 flex flex-col gap-3.5">
+<!-- Feed Item 1 -->
+<div class="flex items-start gap-3">
+<div class="w-7 h-7 rounded-full bg-secondary-container/60 text-secondary flex items-center justify-center shrink-0 mt-0.5">
+<span class="material-symbols-outlined text-[16px]">how_to_reg</span>
+</div>
+<div class="flex flex-col">
+<p class="font-body-md text-body-md text-neutral-strong">
+                    Onboarding completed for <span class="font-semibold">Marcus Vance</span> by <span class="text-neutral-muted font-medium">Sarah Lin</span>
+</p>
+<span class="font-label-sm text-label-sm text-neutral-muted mt-0.5">24m ago</span>
+</div>
+</div>
+<!-- Feed Item 2 -->
+<div class="flex items-start gap-3">
+<div class="w-7 h-7 rounded-full bg-primary-fixed text-primary flex items-center justify-center shrink-0 mt-0.5">
+<span class="material-symbols-outlined text-[16px]">upgrade</span>
+</div>
+<div class="flex flex-col">
+<p class="font-body-md text-body-md text-neutral-strong">
+                    Promotion approved for <span class="font-semibold">Chen Wei</span> (Senior Staff) by <span class="text-neutral-muted font-medium">HR Director</span>
+</p>
+<span class="font-label-sm text-label-sm text-neutral-muted mt-0.5">2h ago</span>
+</div>
+</div>
+<!-- Feed Item 3 -->
+<div class="flex items-start gap-3">
+<div class="w-7 h-7 rounded-full bg-tertiary-fixed text-tertiary flex items-center justify-center shrink-0 mt-0.5">
+<span class="material-symbols-outlined text-[16px]">notifications_paused</span>
+</div>
+<div class="flex flex-col">
+<p class="font-body-md text-body-md text-neutral-strong">
+                    Notice period logged for <span class="font-semibold">James Carter</span>
+</p>
+<span class="font-label-sm text-label-sm text-neutral-muted mt-0.5">4h ago</span>
+</div>
+</div>
+<!-- Feed Item 4 -->
+<div class="flex items-start gap-3">
+<div class="w-7 h-7 rounded-full bg-surface-container text-neutral-strong flex items-center justify-center shrink-0 mt-0.5">
+<span class="material-symbols-outlined text-[16px]">receipt_long</span>
+</div>
+<div class="flex flex-col">
+<p class="font-body-md text-body-md text-neutral-strong">
+                    Updated tax declarations for <span class="font-semibold">14 employees</span>
+</p>
+<span class="font-label-sm text-label-sm text-neutral-muted mt-0.5">5h ago</span>
+</div>
+</div>
+</div>
+</div>
+<div class="pt-3 mt-3 border-t border-outline-variant/60 text-center">
+<a class="font-label-sm text-label-sm text-primary font-semibold hover:underline inline-flex items-center gap-1" href="#">
+              Audit log history <span class="material-symbols-outlined text-[14px]">arrow_forward</span>
+</a>
+</div>
+</div>
+<!-- Column 3: Notifications / Alerts List -->
+<div class="bg-surface-light border border-outline-variant rounded-xl p-5 flex flex-col justify-between shadow-xs">
+<div>
+<div class="flex items-center justify-between pb-3 border-b border-outline-variant/60">
+<h2 class="font-headline-md text-headline-md font-semibold text-neutral-strong">Notifications</h2>
+<button class="text-xs text-neutral-muted hover:text-neutral-strong font-medium">Mark read</button>
+</div>
+<div class="mt-3 flex flex-col gap-2.5">
+<!-- Alert 1 -->
+<div class="p-3 rounded-xl border border-outline-variant/60 hover:border-primary/50 transition-colors bg-surface-subtle/50 flex items-start gap-3">
+<span class="w-2 h-2 rounded-full bg-primary mt-1.5 shrink-0"></span>
+<div class="flex flex-col">
+<p class="font-body-md text-body-md font-medium text-neutral-strong">
+                    Bi-annual appraisal cycle launches in 3 days
+                  </p>
+<span class="text-xs text-neutral-muted mt-0.5 flex items-center gap-1">
+<span class="material-symbols-outlined text-[13px]">calendar_today</span> Oct 18 · Global rollout
+                  </span>
+</div>
+</div>
+<!-- Alert 2 -->
+<div class="p-3 rounded-xl border border-outline-variant/60 hover:border-error/50 transition-colors bg-error-container/20 flex items-start gap-3">
+<span class="w-2 h-2 rounded-full bg-error mt-1.5 shrink-0"></span>
+<div class="flex flex-col">
+<p class="font-body-md text-body-md font-medium text-neutral-strong">
+                    Pending compliance documentation: 4 new hires
+                  </p>
+<span class="text-xs text-error font-medium mt-0.5 flex items-center gap-1">
+<span class="material-symbols-outlined text-[13px]">warning</span> Action required by Friday
+                  </span>
+</div>
+</div>
+<!-- Alert 3 -->
+<div class="p-3 rounded-xl border border-outline-variant/60 hover:border-tertiary/50 transition-colors bg-surface-subtle/50 flex items-start gap-3">
+<span class="w-2 h-2 rounded-full bg-tertiary mt-1.5 shrink-0"></span>
+<div class="flex flex-col">
+<p class="font-body-md text-body-md font-medium text-neutral-strong">
+                    Public holiday upcoming: Diwali / Deepavali next Monday
+                  </p>
+<span class="text-xs text-neutral-muted mt-0.5 flex items-center gap-1">
+<span class="material-symbols-outlined text-[13px]">celebration</span> APAC Offices Closed
+                  </span>
+</div>
+</div>
+<!-- Alert 4 -->
+<div class="p-3 rounded-xl border border-outline-variant/60 hover:border-outline/50 transition-colors bg-surface-subtle/50 flex items-start gap-3">
+<span class="w-2 h-2 rounded-full bg-outline mt-1.5 shrink-0"></span>
+<div class="flex flex-col">
+<p class="font-body-md text-body-md font-medium text-neutral-strong">
+                    System maintenance scheduled for Saturday 02:00 UTC
+                  </p>
+<span class="text-xs text-neutral-muted mt-0.5 flex items-center gap-1">
+<span class="material-symbols-outlined text-[13px]">build</span> Estimated 45 min downtime
+                  </span>
+</div>
+</div>
+</div>
+</div>
+<div class="pt-3 mt-3 border-t border-outline-variant/60 text-center">
+<a class="font-label-sm text-label-sm text-primary font-semibold hover:underline inline-flex items-center gap-1" href="#">
+              Configure notification rules <span class="material-symbols-outlined text-[14px]">tune</span>
+</a>
+</div>
+</div>
+</section>
+</main>
+</div>
+<!-- Micro-interaction script for responsive keyboard shortcut -->
+<script>
+    document.addEventListener('keydown', (e) => {
+      if ((e.metaKey || e.ctrlKey) && e.key === 'k') {
+        e.preventDefault();
+        const searchInput = document.querySelector('input[type="text"]');
+        if (searchInput) {
+          searchInput.focus();
+        }
+      }
+    });
+  </script>
+</body></html>

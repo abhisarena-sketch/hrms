@@ -200,7 +200,7 @@ export const HierarchyPage: React.FC = () => {
     const kids = tree.kids.get(n.id) || [], isClosed = closed.has(n.id);
     return (
       <li key={n.id}>
-        <div className={`flex items-center gap-1 rounded-lg ${sel === n.id ? 'bg-indigo-50 dark:bg-indigo-500/10' : ''}`}>
+        <div className={`flex items-center gap-1 rounded-lg ${sel === n.id ? 'bg-brand-50 dark:bg-brand-500/10' : ''}`}>
           {kids.length ? <button aria-label={isClosed ? 'Expand' : 'Collapse'} className="p-1 text-slate-400 cursor-pointer" onClick={() => setClosed((c) => { const x = new Set(c); isClosed ? x.delete(n.id) : x.add(n.id); return x; })}>{isClosed ? <ChevronRight className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}</button> : <span className="w-6" />}
           <button className="flex-1 text-left py-1.5 pr-2 cursor-pointer" onClick={() => setSel(n.id)}>
             <span className="text-sm font-medium text-slate-900 dark:text-white">{n.name}</span>

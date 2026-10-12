@@ -73,7 +73,7 @@ export const EmployeeList: React.FC<{ initialQ?: string }> = ({ initialQ = '' })
                       <td className="px-4 py-2.5 whitespace-nowrap">{e.manager || '—'}</td>
                       <td className="px-4 py-2.5 whitespace-nowrap">{fmtDate(e.dateOfJoining)}</td>
                       <td className="px-4 py-2.5"><StatusBadge status={e.employmentStatus} /></td>
-                      <td className="px-4 py-2.5"><a href={`#/employees/${e.employeeId}`} onClick={(ev) => ev.stopPropagation()} className="text-indigo-600 dark:text-indigo-400 hover:underline text-xs">View</a></td>
+                      <td className="px-4 py-2.5"><a href={`#/employees/${e.employeeId}`} onClick={(ev) => ev.stopPropagation()} className="text-brand-600 dark:text-brand-400 hover:underline text-xs">View</a></td>
                     </tr>
                   ))}
                 </tbody>

@@ -16,7 +16,7 @@ const Shell: React.FC<{ title: string; subtitle: string; children: React.ReactNo
       </button>
       <div className="w-full max-w-sm">
         <div className="text-center mb-6">
-          <div className="inline-flex w-12 h-12 rounded-xl bg-indigo-600 text-white font-bold text-lg items-center justify-center mb-3">{tenant?.code?.[0] || 'R'}</div>
+          <div className="inline-flex w-12 h-12 rounded-xl bg-brand-600 text-white font-bold text-lg items-center justify-center mb-3">{tenant?.code?.[0] || 'R'}</div>
           <h1 className="text-xl font-semibold text-slate-900 dark:text-white">{tenant?.name || 'Roy Legal Consultants'}</h1>
           <p className="text-sm text-slate-500 dark:text-slate-400">Human Resource Management System</p>
         </div>
@@ -53,7 +53,7 @@ export const LoginPage: React.FC = () => {
         <Field label="Password"><div className="relative"><Lock className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" /><input type="password" autoComplete="current-password" className={`${inputCls} pl-9`} value={password} onChange={(e) => setPassword(e.target.value)} required /></div></Field>
         <button className={`${btnPrimary} w-full`} disabled={busy || !email || !password}>{busy ? 'Signing in…' : 'Sign in'}</button>
       </form>
-      <a href="#/forgot" className="block text-center text-xs text-indigo-600 dark:text-indigo-400 hover:underline mt-4">Forgot password?</a>
+      <a href="#/forgot" className="block text-center text-xs text-brand-600 dark:text-brand-400 hover:underline mt-4">Forgot password?</a>
     </Shell>
   );
 };
@@ -80,7 +80,7 @@ export const ForgotPage: React.FC = () => {
           <button className={`${btnPrimary} w-full`} disabled={!email}>Send reset link</button>
         </form>
       )}
-      <a href="#/login" className="block text-center text-xs text-indigo-600 dark:text-indigo-400 hover:underline mt-4">Back to sign in</a>
+      <a href="#/login" className="block text-center text-xs text-brand-600 dark:text-brand-400 hover:underline mt-4">Back to sign in</a>
     </Shell>
   );
 };
@@ -105,7 +105,7 @@ export const ResetPage: React.FC<{ token: string }> = ({ token }) => {
           <button className={`${btnPrimary} w-full`} disabled={!password || !confirm}>Update password</button>
         </form>
       )}
-      <a href="#/login" className="block text-center text-xs text-indigo-600 dark:text-indigo-400 hover:underline mt-4">Back to sign in</a>
+      <a href="#/login" className="block text-center text-xs text-brand-600 dark:text-brand-400 hover:underline mt-4">Back to sign in</a>
     </Shell>
   );
 };

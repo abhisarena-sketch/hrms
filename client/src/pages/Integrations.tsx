@@ -16,7 +16,7 @@ const HEALTH: Record<string, [string, string]> = {
   never_synced: ['Not synced yet', 'bg-slate-100 text-slate-600 dark:bg-slate-700/50 dark:text-slate-300'],
 };
 const SYNC_STATUS: Record<string, [string, string]> = {
-  success: ['Success', HEALTH.connected[1]], partial: ['Partial', HEALTH.auth_failed[1]], failed: ['Failed', HEALTH.disconnected[1]], running: ['Running', 'bg-indigo-50 text-indigo-700 dark:bg-indigo-500/10 dark:text-indigo-300'],
+  success: ['Success', HEALTH.connected[1]], partial: ['Partial', HEALTH.auth_failed[1]], failed: ['Failed', HEALTH.disconnected[1]], running: ['Running', 'bg-brand-50 text-brand-700 dark:bg-brand-500/10 dark:text-brand-300'],
 };
 const Badge: React.FC<{ map: Record<string, [string, string]>; value: string }> = ({ map, value }) => {
   const [label, cls] = map[value] || [value, HEALTH.never_synced[1]];
@@ -237,7 +237,7 @@ export const IntegrationsPage: React.FC = () => {
                   <td className="px-4 py-2.5 whitespace-nowrap">{TYPE_LABEL[i.type]}</td>
                   <td className="px-4 py-2.5"><div className="flex flex-wrap gap-1 items-center">
                     <span className={`px-2 py-0.5 rounded-full text-xs font-medium ${i.enabled ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-500/10 dark:text-emerald-300' : 'bg-slate-100 text-slate-600 dark:bg-slate-700/50 dark:text-slate-300'}`}>{i.enabled ? 'Enabled' : 'Disabled'}</span>
-                    <span title={i.lastError || undefined}><Badge map={HEALTH} value={i.health} /></span>{i.syncing && <span className="text-xs text-indigo-600">syncing…</span>}
+                    <span title={i.lastError || undefined}><Badge map={HEALTH} value={i.health} /></span>{i.syncing && <span className="text-xs text-brand-600">syncing…</span>}
                   </div>{i.lastSuccessAt && <div className="text-xs text-slate-400 mt-0.5">Last success {when(i.lastSuccessAt)}</div>}</td>
                   <td className="px-4 py-2.5 whitespace-nowrap">{when(i.lastSyncAt)}</td><td className="px-4 py-2.5 whitespace-nowrap">{i.enabled && i.scheduleMinutes ? when(i.nextSyncAt) : '—'}</td>
                   <td className="px-4 py-2.5">{i.recordsProcessed}</td><td className="px-4 py-2.5">{i.recordsImported}</td><td className="px-4 py-2.5">{i.errors ? <span className="text-rose-600">{i.errors}</span> : 0}</td>
@@ -246,7 +246,7 @@ export const IntegrationsPage: React.FC = () => {
                     <IconBtn label="Test Connection" onClick={() => !busyId && act(i, 'test', (r) => r.message)}><PlugZap className={`w-4 h-4 ${busyId === i.id ? 'animate-pulse' : ''}`} /></IconBtn>
                     <IconBtn label="Sync Now" onClick={() => (i.enabled ? setSync(i) : toast('Enable this integration before syncing', 'error'))}><RefreshCw className="w-4 h-4" /></IconBtn>
                     <IconBtn label={i.enabled ? 'Disable' : 'Enable'} onClick={() => act(i, i.enabled ? 'disable' : 'enable', () => (i.enabled ? 'Integration disabled' : 'Integration enabled'))}><Power className={`w-4 h-4 ${i.enabled ? 'text-emerald-600' : ''}`} /></IconBtn>
-                    <a title="View Logs" aria-label="View Logs" className="p-1.5 text-slate-500 hover:text-indigo-600" href={`#/integration-logs?integration=${i.id}`}><ScrollText className="w-4 h-4" /></a>
+                    <a title="View Logs" aria-label="View Logs" className="p-1.5 text-slate-500 hover:text-brand-600" href={`#/integration-logs?integration=${i.id}`}><ScrollText className="w-4 h-4" /></a>
                   </RowActions></td>
                 </tr>))}</tbody>
             </table></div>
@@ -580,7 +580,7 @@ export const ImportAttendancePage: React.FC = () => {
           {preview.invalid > 0 && (<div><h3 className="text-xs font-semibold uppercase tracking-wide text-slate-500 mb-1">Invalid records (not imported){preview.invalid > preview.invalidRows.length ? ` · first ${preview.invalidRows.length}` : ''}</h3>
             <div className="max-h-56 overflow-auto border border-slate-200 dark:border-slate-800 rounded-lg"><table className="w-full text-sm"><Th cols={['Row', 'Problem']} /><tbody className="divide-y divide-slate-100 dark:divide-slate-800">{preview.invalidRows.map((r: Row, i: number) => <tr key={i}><td className="px-4 py-1.5 whitespace-nowrap">{r.ref}</td><td className="px-4 py-1.5">{r.message}</td></tr>)}</tbody></table></div></div>)}
           {unmappedList.length > 0 && (<div><h3 className="text-xs font-semibold uppercase tracking-wide text-slate-500 mb-1">Unmapped employees</h3>
-            <p className="text-sm text-slate-600 dark:text-slate-300">{unmappedList.map((u) => `${u.externalId} (${u.count})`).join(', ')}. These are kept under <a className="text-indigo-600 underline" href="#/unmapped-records">Unmapped Records</a> until you map them.</p></div>)}
+            <p className="text-sm text-slate-600 dark:text-slate-300">{unmappedList.map((u) => `${u.externalId} (${u.count})`).join(', ')}. These are kept under <a className="text-brand-600 underline" href="#/unmapped-records">Unmapped Records</a> until you map them.</p></div>)}
           {preview.duplicates > 0 && <Note>{preview.duplicates} punch{preview.duplicates === 1 ? ' was' : 'es were'} already imported or repeated in the file and will be skipped.</Note>}
           <div className="flex justify-end"><button className={btnPrimary} disabled={busy || !ready} onClick={doImport}><Upload className="w-4 h-4" />{busy ? 'Importing…' : `Import ${preview.valid} valid record${preview.valid === 1 ? '' : 's'}`}</button></div>
         </>)}

@@ -14,7 +14,7 @@ export const Check: React.FC<{ label: string; checked: boolean; onChange: (b: bo
 );
 export const Tabs: React.FC<{ tabs: string[]; value: string; onChange: (t: string) => void }> = ({ tabs, value, onChange }) => (
   <div className="flex gap-1 border-b border-slate-200 dark:border-slate-800" role="tablist">
-    {tabs.map((t) => <button key={t} role="tab" aria-selected={value === t} onClick={() => onChange(t)} className={`px-3 py-2 text-sm -mb-px border-b-2 cursor-pointer ${value === t ? 'border-indigo-600 text-indigo-600 dark:text-indigo-400 font-medium' : 'border-transparent text-slate-500 dark:text-slate-400'}`}>{t}</button>)}
+    {tabs.map((t) => <button key={t} role="tab" aria-selected={value === t} onClick={() => onChange(t)} className={`px-3 py-2 text-sm -mb-px border-b-2 cursor-pointer ${value === t ? 'border-brand-600 text-brand-600 dark:text-brand-400 font-medium' : 'border-transparent text-slate-500 dark:text-slate-400'}`}>{t}</button>)}
   </div>
 );
 export const DayPicker: React.FC<{ value: number[]; onChange: (v: number[]) => void; disabled?: boolean }> = ({ value, onChange, disabled }) => (

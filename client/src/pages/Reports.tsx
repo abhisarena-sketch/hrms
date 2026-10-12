@@ -10,7 +10,7 @@ import { Row } from './Shifts';
 export const STATUS_CLS: Record<string, string> = {
   present: 'bg-emerald-50 text-emerald-700 dark:bg-emerald-500/10 dark:text-emerald-300', absent: 'bg-rose-50 text-rose-700 dark:bg-rose-500/10 dark:text-rose-300', half_day: 'bg-amber-50 text-amber-700 dark:bg-amber-500/10 dark:text-amber-300',
   weekly_off: 'bg-slate-100 text-slate-600 dark:bg-slate-700/50 dark:text-slate-300', holiday: 'bg-purple-50 text-purple-700 dark:bg-purple-500/10 dark:text-purple-300', leave: 'bg-blue-50 text-blue-700 dark:bg-blue-500/10 dark:text-blue-300',
-  wfh: 'bg-cyan-50 text-cyan-700 dark:bg-cyan-500/10 dark:text-cyan-300', on_duty: 'bg-indigo-50 text-indigo-700 dark:bg-indigo-500/10 dark:text-indigo-300', missed_punch: 'bg-orange-50 text-orange-700 dark:bg-orange-500/10 dark:text-orange-300',
+  wfh: 'bg-cyan-50 text-cyan-700 dark:bg-cyan-500/10 dark:text-cyan-300', on_duty: 'bg-brand-50 text-brand-700 dark:bg-brand-500/10 dark:text-brand-300', missed_punch: 'bg-orange-50 text-orange-700 dark:bg-orange-500/10 dark:text-orange-300',
   approved: 'bg-emerald-50 text-emerald-700 dark:bg-emerald-500/10 dark:text-emerald-300', pending: 'bg-amber-50 text-amber-700 dark:bg-amber-500/10 dark:text-amber-300', rejected: 'bg-rose-50 text-rose-700 dark:bg-rose-500/10 dark:text-rose-300',
   cancelled: 'bg-slate-100 text-slate-600 dark:bg-slate-700/50 dark:text-slate-300', active: 'bg-emerald-50 text-emerald-700 dark:bg-emerald-500/10 dark:text-emerald-300', probation: 'bg-amber-50 text-amber-700 dark:bg-amber-500/10 dark:text-amber-300',
   notice_period: 'bg-orange-50 text-orange-700 dark:bg-orange-500/10 dark:text-orange-300', on_hold: 'bg-sky-50 text-sky-700 dark:bg-sky-500/10 dark:text-sky-300', resigned: 'bg-slate-100 text-slate-600 dark:bg-slate-700/50 dark:text-slate-300',
@@ -228,7 +228,7 @@ const Viewer: React.FC<{ meta: ReportMeta; initial?: string }> = ({ meta, initia
                   <label key={c.key} className="flex items-center gap-2 px-2 py-1 rounded hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer">
                     <input type="checkbox" checked={colKeys.includes(c.key)} onChange={() => { const next = colKeys.includes(c.key) ? colKeys.filter((k) => k !== c.key) : meta.columns.map((x) => x.key).filter((k) => k === c.key || colKeys.includes(k)); if (next.length) setCols(next); }} />{c.label}
                   </label>))}
-                <button className="mt-1 w-full text-xs text-indigo-600 hover:underline cursor-pointer" onClick={() => setCols(null)}>Reset to default</button>
+                <button className="mt-1 w-full text-xs text-brand-600 hover:underline cursor-pointer" onClick={() => setCols(null)}>Reset to default</button>
               </div>)}
           </div>
           <ExportMenu path={`/reports/export/${meta.id}`} params={exportParams} baseName={meta.id} />
@@ -253,7 +253,7 @@ const Viewer: React.FC<{ meta: ReportMeta; initial?: string }> = ({ meta, initia
                 <tr key={r.id} className="hover:bg-slate-50 dark:hover:bg-slate-800/40">
                   {shownCols.map((c) => <td key={c.key} className={`px-4 py-2.5 whitespace-nowrap ${c.num ? 'text-right tabular-nums' : ''} ${c.key === 'reason' ? 'max-w-xs truncate' : ''}`} title={c.key === 'reason' ? r[c.key] : undefined}>
                     {c.key === 'status' || c.key === 'employmentStatus' ? <StatusPill k={r.statusKey} label={r[c.key]} /> : r[c.key] === '' || r[c.key] == null ? <span className="text-slate-300">—</span> : String(r[c.key])}</td>)}
-                  <td className="px-4 py-2.5 text-right"><button className="text-xs text-indigo-600 hover:underline cursor-pointer" onClick={() => setDetail(r)}>View details</button></td>
+                  <td className="px-4 py-2.5 text-right"><button className="text-xs text-brand-600 hover:underline cursor-pointer" onClick={() => setDetail(r)}>View details</button></td>
                 </tr>))}</tbody>
             </table></div>
             <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-3 border-t border-slate-200 dark:border-slate-800 text-sm text-slate-500 dark:text-slate-400">
@@ -295,8 +295,8 @@ export const ReportsDashboardPage: React.FC = () => {
             <h2 className="text-sm font-semibold text-slate-900 dark:text-white mb-2">{g}</h2>
             <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3">
               {items.map((r) => (
-                <a key={r.id} href={`#/${r.link || `report/${r.id}`}`} className={`${card} p-4 flex gap-3 hover:border-indigo-400 transition-colors`}>
-                  <div className="w-9 h-9 rounded-lg bg-indigo-50 dark:bg-indigo-500/10 text-indigo-600 dark:text-indigo-300 flex items-center justify-center shrink-0">{r.kind === 'muster' ? <Grid3x3 className="w-4 h-4" /> : r.kind === 'query' ? <Table2 className="w-4 h-4" /> : <FileBarChart className="w-4 h-4" />}</div>
+                <a key={r.id} href={`#/${r.link || `report/${r.id}`}`} className={`${card} p-4 flex gap-3 hover:border-brand-400 transition-colors`}>
+                  <div className="w-9 h-9 rounded-lg bg-brand-50 dark:bg-brand-500/10 text-brand-600 dark:text-brand-300 flex items-center justify-center shrink-0">{r.kind === 'muster' ? <Grid3x3 className="w-4 h-4" /> : r.kind === 'query' ? <Table2 className="w-4 h-4" /> : <FileBarChart className="w-4 h-4" />}</div>
                   <div className="min-w-0"><div className="text-sm font-medium text-slate-900 dark:text-white">{r.title}</div><p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">{r.description}</p></div>
                 </a>))}
             </div>

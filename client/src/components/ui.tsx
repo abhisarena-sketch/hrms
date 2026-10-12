@@ -3,8 +3,8 @@ import { AlertTriangle, CheckCircle2, ChevronLeft, ChevronRight, Clock, Inbox, L
 import { ApiError, STATUS_LABEL } from '../api';
 
 // ---------- styles ----------
-export const inputCls = 'w-full px-3 py-2 bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-lg text-sm text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-hidden focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 disabled:opacity-60 disabled:cursor-not-allowed';
-export const btnPrimary = 'inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-sm font-medium transition-colors disabled:opacity-60 disabled:cursor-not-allowed cursor-pointer';
+export const inputCls = 'w-full px-3 py-2 bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-lg text-sm text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-hidden focus:ring-2 focus:ring-brand-500 focus:border-brand-500 disabled:opacity-60 disabled:cursor-not-allowed';
+export const btnPrimary = 'inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-lg bg-brand-600 hover:bg-brand-500 text-white text-sm font-medium transition-colors disabled:opacity-60 disabled:cursor-not-allowed cursor-pointer';
 export const btnGhost = 'inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 text-sm font-medium transition-colors disabled:opacity-60 cursor-pointer';
 export const btnDanger = 'inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-lg bg-rose-600 hover:bg-rose-500 text-white text-sm font-medium transition-colors disabled:opacity-60 cursor-pointer';
 export const card = 'bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl';
@@ -156,7 +156,7 @@ export const Avatar: React.FC<{ name: string; src?: string; size?: number }> = (
   const initials = name.split(' ').filter(Boolean).slice(0, 2).map((s) => s[0]).join('').toUpperCase();
   return src
     ? <img src={src} alt={name} style={{ width: size, height: size }} className="rounded-full object-cover shrink-0" />
-    : <span style={{ width: size, height: size, fontSize: size * 0.38 }} className="rounded-full bg-indigo-100 dark:bg-indigo-500/20 text-indigo-700 dark:text-indigo-300 font-semibold flex items-center justify-center shrink-0">{initials}</span>;
+    : <span style={{ width: size, height: size, fontSize: size * 0.38 }} className="rounded-full bg-brand-100 dark:bg-brand-500/20 text-brand-700 dark:text-brand-300 font-semibold flex items-center justify-center shrink-0">{initials}</span>;
 };
 
 // ---------- data loading ----------
@@ -194,5 +194,5 @@ export const FilterSelect: React.FC<{ label: string; value: string; onChange: (v
 export const STATUS_OPTS = [{ value: 'active', label: 'Active' }, { value: 'inactive', label: 'Inactive' }];
 export const RowActions: React.FC<{ children: React.ReactNode }> = ({ children }) => <div className="flex items-center justify-end gap-1">{children}</div>;
 export const IconBtn: React.FC<{ label: string; onClick: () => void; danger?: boolean; children: React.ReactNode }> = ({ label, onClick, danger, children }) => (
-  <button type="button" title={label} aria-label={label} onClick={onClick} className={`p-1.5 text-slate-500 cursor-pointer ${danger ? 'hover:text-rose-600' : 'hover:text-indigo-600'}`}>{children}</button>
+  <button type="button" title={label} aria-label={label} onClick={onClick} className={`p-1.5 text-slate-500 cursor-pointer ${danger ? 'hover:text-rose-600' : 'hover:text-brand-600'}`}>{children}</button>
 );

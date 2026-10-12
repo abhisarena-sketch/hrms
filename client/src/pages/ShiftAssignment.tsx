@@ -180,9 +180,9 @@ const Assignments: React.FC = () => {
           {filter('status', 'Any status', [{ value: 'assigned', label: 'Assigned' }, { value: 'unassigned', label: 'Not assigned' }])}
         </div>
         {sel.size > 0 && (
-          <div className="px-4 py-2 flex flex-wrap items-center gap-2 bg-indigo-50 dark:bg-indigo-500/10 border-y border-indigo-100 dark:border-indigo-900 text-sm">
-            <span className="font-medium text-indigo-800 dark:text-indigo-200">{sel.size} selected</span>
-            {data && sel.size < data.total && <button className="text-indigo-600 hover:underline cursor-pointer" onClick={selectAll}>Select all {data.total} matching</button>}
+          <div className="px-4 py-2 flex flex-wrap items-center gap-2 bg-brand-50 dark:bg-brand-500/10 border-y border-brand-100 dark:border-brand-900 text-sm">
+            <span className="font-medium text-brand-800 dark:text-brand-200">{sel.size} selected</span>
+            {data && sel.size < data.total && <button className="text-brand-600 hover:underline cursor-pointer" onClick={selectAll}>Select all {data.total} matching</button>}
             <button className="text-slate-500 hover:underline cursor-pointer" onClick={() => setSel(new Set())}>Clear</button>
             <div className="ml-auto flex gap-2">
               <button className={btnPrimary} onClick={() => setAssign([...sel])}><Users className="w-4 h-4" />Assign shift</button>
@@ -202,9 +202,9 @@ const Assignments: React.FC = () => {
                   <td className="px-4 py-2.5"><input type="checkbox" aria-label={`Select ${r.name}`} checked={sel.has(r.id)} onChange={(e) => toggle(r.id, e.target.checked)} /></td>
                   <td className="px-4 py-2.5 font-medium text-slate-900 dark:text-white">{r.name}</td><td className="px-4 py-2.5">{r.code}</td><td className="px-4 py-2.5 text-slate-500">{r.department || '—'}</td>
                   <td className="px-4 py-2.5"><span className={`inline-block px-2 py-0.5 rounded text-xs font-semibold mr-1.5 ${shiftColor(r.shift.code)}`}>{r.shift.code || 'DEF'}</span>{r.shift.name}<div className="text-xs text-slate-500">{timing(r.shift.start, r.shift.end, r.shift.flexible)}{r.shift.via === 'rotation' ? ` · today ${r.shift.today}` : ''}</div>
-                    {r.upcoming && <div className="text-xs text-indigo-600">Next: {r.upcoming.shift} from {fmtDate(r.upcoming.from)}</div>}</td>
+                    {r.upcoming && <div className="text-xs text-brand-600">Next: {r.upcoming.shift} from {fmtDate(r.upcoming.from)}</div>}</td>
                   <td className="px-4 py-2.5 whitespace-nowrap">{r.effectiveFrom ? fmtDate(r.effectiveFrom) : '—'}</td><td className="px-4 py-2.5 whitespace-nowrap">{r.effectiveTo ? fmtDate(r.effectiveTo) : r.effectiveFrom ? 'Open' : '—'}</td>
-                  <td className="px-4 py-2.5 whitespace-nowrap text-slate-500">{dayNames(r.weeklyOff)}{r.weeklyOffCustom && <span className="ml-1 text-[11px] text-indigo-600">custom</span>}</td>
+                  <td className="px-4 py-2.5 whitespace-nowrap text-slate-500">{dayNames(r.weeklyOff)}{r.weeklyOffCustom && <span className="ml-1 text-[11px] text-brand-600">custom</span>}</td>
                   <td className="px-4 py-2.5"><span className={`px-2 py-0.5 rounded-full text-xs font-medium ${r.status === 'assigned' ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-500/10 dark:text-emerald-300' : 'bg-slate-100 text-slate-600 dark:bg-slate-700/50 dark:text-slate-300'}`}>{r.status === 'assigned' ? 'Assigned' : 'Default'}</span></td>
                   <td className="px-4 py-2.5"><RowActions>
                     <IconBtn label={`Change shift for ${r.name}`} onClick={() => setAssign([r.id])}><Repeat className="w-4 h-4" /></IconBtn>

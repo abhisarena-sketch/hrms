@@ -62,7 +62,7 @@ export const ShiftCalendarPage: React.FC = () => {
       <PageHeader title="Shift Calendar" subtitle={data ? `${heading(data)} · ${data.timezone}` : undefined}
         actions={<>
           <div className="flex rounded-lg border border-slate-300 dark:border-slate-700 overflow-hidden text-sm">{VIEWS.map(([v, l]) => (
-            <button key={v} onClick={() => { setView(v); setPage(1); }} aria-pressed={view === v} className={`px-3 py-1.5 cursor-pointer ${view === v ? 'bg-indigo-600 text-white' : 'bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300'}`}>{l}</button>))}</div>
+            <button key={v} onClick={() => { setView(v); setPage(1); }} aria-pressed={view === v} className={`px-3 py-1.5 cursor-pointer ${view === v ? 'bg-brand-600 text-white' : 'bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300'}`}>{l}</button>))}</div>
           <button className={btnGhost} onClick={() => setDate(step(date, view, -1))} aria-label="Previous"><ChevronLeft className="w-4 h-4" /></button>
           <button className={btnGhost} onClick={() => setDate(todayYmd)}>Today</button>
           <button className={btnGhost} onClick={() => setDate(step(date, view, 1))} aria-label="Next"><ChevronRight className="w-4 h-4" /></button>
@@ -83,7 +83,7 @@ export const ShiftCalendarPage: React.FC = () => {
               <thead><tr>
                 <th className="sticky left-0 z-10 bg-slate-50 dark:bg-slate-900 px-4 py-2 text-left text-xs font-medium text-slate-500 min-w-48">Employee</th>
                 {data.days.map((d: string) => { const x = new Date(`${d}T00:00:00Z`); return (
-                  <th key={d} className={`px-1 py-2 text-center text-[11px] font-medium ${d === todayYmd ? 'text-indigo-600' : 'text-slate-500'} ${view === 'day' ? 'min-w-56' : view === 'week' ? 'min-w-24' : 'min-w-11'}`}>
+                  <th key={d} className={`px-1 py-2 text-center text-[11px] font-medium ${d === todayYmd ? 'text-brand-600' : 'text-slate-500'} ${view === 'day' ? 'min-w-56' : view === 'week' ? 'min-w-24' : 'min-w-11'}`}>
                     <div>{DAYS[x.getUTCDay()]}</div><div className="text-sm">{x.getUTCDate()}</div></th>); })}
               </tr></thead>
               <tbody>{data.items.map((r: Row) => (

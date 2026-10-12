@@ -11,7 +11,7 @@ type Row = Record<string, any>;
 const BADGE: Record<string, string> = {
   pending: 'bg-amber-50 text-amber-700 dark:bg-amber-500/10 dark:text-amber-300', approved: 'bg-emerald-50 text-emerald-700 dark:bg-emerald-500/10 dark:text-emerald-300',
   rejected: 'bg-rose-50 text-rose-700 dark:bg-rose-500/10 dark:text-rose-300', withdrawn: 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300',
-  completed: 'bg-indigo-50 text-indigo-700 dark:bg-indigo-500/10 dark:text-indigo-300',
+  completed: 'bg-brand-50 text-brand-700 dark:bg-brand-500/10 dark:text-brand-300',
 };
 const Badge: React.FC<{ s: string }> = ({ s }) => <span className={`inline-block px-2 py-0.5 rounded-full text-xs font-medium capitalize ${BADGE[s]}`}>{s === 'approved' ? 'In notice' : s}</span>;
 const Item: React.FC<{ label: string; value: React.ReactNode }> = ({ label, value }) => (
@@ -134,7 +134,7 @@ export const SeparationPage: React.FC = () => {
         <div className="p-4 flex flex-wrap items-center gap-2">
           {staff && <div className="flex rounded-lg border border-slate-300 dark:border-slate-700 overflow-hidden text-sm">
             {[['', role === 'manager' ? 'Team' : 'All'], ['mine', 'Mine']].map(([v, l]) => (
-              <button key={v} onClick={() => { setScope(v); setPage(1); }} aria-pressed={scope === v} className={`px-3 py-1.5 cursor-pointer ${scope === v ? 'bg-indigo-600 text-white' : 'bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300'}`}>{l}</button>))}</div>}
+              <button key={v} onClick={() => { setScope(v); setPage(1); }} aria-pressed={scope === v} className={`px-3 py-1.5 cursor-pointer ${scope === v ? 'bg-brand-600 text-white' : 'bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300'}`}>{l}</button>))}</div>}
           <div className="ml-auto"><FilterSelect label="All statuses" value={status} onChange={(v) => { setStatus(v); setPage(1); }} options={['pending', 'approved', 'rejected', 'withdrawn', 'completed'].map((v) => ({ value: v, label: v === 'approved' ? 'In notice' : v[0].toUpperCase() + v.slice(1) }))} /></div>
         </div>
         {list.error ? <ErrorState error={list.error} onRetry={list.reload} /> : list.loading && !list.data ? <Spinner /> : !list.data.items.length ? <EmptyState title="No separations" hint="Resignations and exits will appear here." /> : (
@@ -147,7 +147,7 @@ export const SeparationPage: React.FC = () => {
                   <td className="px-4 py-2.5">{r.typeLabel}</td>
                   <td className="px-4 py-2.5 whitespace-nowrap">{fmtDate(r.lastWorkingDay)}</td>
                   <td className="px-4 py-2.5"><Badge s={r.status} /></td>
-                  <td className="px-4 py-2.5 text-slate-500">{r.awaiting || '—'}{r.canDecide && <span className="ml-2 text-xs text-indigo-600">Your action</span>}</td>
+                  <td className="px-4 py-2.5 text-slate-500">{r.awaiting || '—'}{r.canDecide && <span className="ml-2 text-xs text-brand-600">Your action</span>}</td>
                 </tr>))}</tbody>
             </table></div>
             <Pagination page={list.data.page} pages={list.data.pages} total={list.data.total} onPage={setPage} />
