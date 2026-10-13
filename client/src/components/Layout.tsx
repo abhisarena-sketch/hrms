@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
   ArrowLeft, Link2, PlugZap, Unlink, Upload, Bell, CalendarCheck, CalendarClock, CalendarPlus, CalendarRange, ClipboardList, Scale, SlidersHorizontal, Lock, Repeat, Briefcase, Building2, CalendarDays, ChevronDown, ChevronRight, Clock, Cog, FileBarChart, Grid3x3, IdCard, LayoutDashboard, LogOut, MapPin, Menu,
-  Moon, Network, BarChart3, GitBranch, Pin, PinOff, ScrollText, Search, Settings, ShieldAlert, Sun, Tags, UserCog, UserRound, Users, Wallet, Layers, X,
+  Moon, Network, BarChart3, GitBranch, Pin, PinOff, ScrollText, Search, Settings, ShieldAlert, ShieldCheck, Sun, Tags, UserCog, UserRound, Users, Wallet, Layers, X,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { useTheme } from '../context/ThemeContext';
@@ -70,6 +70,7 @@ const NAV: (Item | Group)[] = [
     { path: 'payroll-periods', label: 'Payroll Periods', icon: CalendarRange, perm: 'payrollView' },
     { path: 'payroll-process', label: 'Process Payroll', icon: Cog, perm: 'payrollView' },
     { path: 'payroll-inputs', label: 'Payroll Inputs', icon: Upload, perm: 'payrollView' },
+    { path: 'payroll-control', label: 'Payroll Control', icon: ShieldCheck, perm: 'payrollControl' },
     { path: 'payroll-config', label: 'Payroll Configuration', icon: Cog, perm: 'payrollConfig' },
     { path: 'statutory-config', label: 'Statutory Configuration', icon: Scale, perm: 'statutoryConfig' },
     { path: 'employee-tax', label: 'Employee Tax Information', icon: Users, perm: 'employeeTax' },

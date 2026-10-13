@@ -11,6 +11,7 @@ const { HttpError, bad, auth, can, audit, isId, esc, paging } = require('../lib'
 const P = require('../payroll');
 const O = require('../payrollOutputs');
 const PC = require('../payrollConfig');
+const RC = require('../payrollControl'); // Phase 8: a started reconciliation cannot be skipped by approving or finalizing
 
 router.use(auth);
 router.use((req, res, next) => (req.method === 'GET' ? next() : limiters.write(req, res, next)));
@@ -208,6 +209,7 @@ const runCalc = async (req, p, action) => {
   await audited(req, p, recalculation ? 'Payroll Recalculated' : 'Payroll Processed', { detail: `Employees: ${out.eligible}; Errors: ${out.summary.employeesWithErrors}`, reason });
   if (recalculation) await audited(req, p, 'Payroll Statutory Recalculated', { detail: `Employees: ${out.eligible}; Statutory exceptions open: ${out.summary.statutoryExceptions ?? 0}`, reason });
   await O.outdate(req.org, p._id, recalculation ? 'Payroll recalculated after the output was made' : 'Payroll processed after the output was made'); // reports and exports made before are outdated
+  await RC.invalidate(req.org, p._id, 'the payroll was calculated again'); // a reconciliation that had started must be run again
   return done;
 };
 router.post('/periods/:id/process', manage, async (req, res) => res.json(periodView(await runCalc(req, await loadPeriod(req), 'process'))));
@@ -237,6 +239,7 @@ router.post('/periods/:id/return', manage, async (req, res) => {
 });
 router.post('/periods/:id/approve', manage, async (req, res) => {
   const p = await loadPeriod(req); fresh(p);
+  await RC.gate(req.org, p, 'approve');
   const u = await move(req, p, 'approve');
   await audited(req, p, 'Payroll Approved');
   res.json(periodView(u));
@@ -244,6 +247,7 @@ router.post('/periods/:id/approve', manage, async (req, res) => {
 router.post('/periods/:id/finalize', manage, async (req, res) => {
   const p = await loadPeriod(req); fresh(p);
   if (p.status !== 'approved') throw new HttpError(409, 'Only an approved payroll can be finalized');
+  await RC.gate(req.org, p, 'finalize');
   const open = await PayrollException.countDocuments({ organizationId: req.org, payrollPeriodId: p._id, severity: 'error', status: { $in: ['open', 'resolved'] } });
   if (open) throw new HttpError(409, `${open} payroll exception(s) must be resolved or waived before finalization (a resolved one needs a recalculation)`, { exceptions: String(open) });
   if (!(await PayrollRecord.countDocuments({ organizationId: req.org, payrollPeriodId: p._id }))) throw new HttpError(409, 'There is no payroll to finalize');
@@ -284,6 +288,7 @@ router.post('/periods/:id/reopen', manage, async (req, res) => {
   await PayrollRecovery.updateMany({ organizationId: req.org, 'applied.payrollPeriodId': p._id }, { $set: { 'applied.$[a].finalized': false } }, { arrayFilters: [{ 'a.payrollPeriodId': p._id }] });
   await PayrollRecovery.updateMany({ organizationId: req.org, 'applied.payrollPeriodId': p._id, status: 'completed' }, { status: 'active', $push: { history: { at: now, byName: req.user.name, action: `Reopened with the ${p.payrollMonth} payroll`, reason } } });
   await audit(req, 'Payroll Reopened', { payrollMonth: p.payrollMonth, reason, detail: `Previous status: ${p.status}` });
+  await RC.invalidate(req.org, p._id, 'the payroll was reopened');
   if (L.regenerateOutputsAfterReopen) await O.outdate(req.org, p._id, 'Payroll reopened; outputs must be generated again');
   res.json(periodView(await PayrollPeriod.findById(u._id)));
 });

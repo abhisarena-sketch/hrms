@@ -778,6 +778,7 @@ const CtcAssignment = mongoose.model('CtcAssignment', (() => {
 
 // ---------- Payroll (Phase 1) ----------
 // Phase 3: Draft -> Processing -> Calculated -> Under Review -> Approved -> Finalized -> Locked, plus Failed (a processing run that did not complete) and Cancelled.
+const RECON_STATUSES = ['not_started', 'pending', 'exceptions_review', 'reconciled']; // Phase 8: Calculated -> Reconciliation Pending -> Exceptions Review -> Reconciled, then the existing Approved / Finalized
 const PAYROLL_STATUSES = ['draft', 'processing', 'calculated', 'under_review', 'approved', 'finalized', 'locked', 'failed', 'cancelled'];
 const ACTIVE_PERIOD = ['draft', 'processing', 'calculated', 'under_review', 'approved', 'finalized', 'locked', 'failed']; // everything except cancelled
 const CLOSED_PERIOD = ['finalized', 'locked']; // read-only until reopened
@@ -801,6 +802,7 @@ const PayrollConfig = mongoose.model('PayrollConfig', new Schema({
   requireStatutoryInfo: { type: Boolean, default: false }, // missing UAN (PF) or ESI number is an error rather than ignored
   includedEmployeeTypes: [{ type: ObjectId, ref: 'Master' }], // empty = every employee type
   comparisonThresholdPct: { type: Number, default: 10, min: 0 }, comparisonMinAmount: { type: Number, default: 100, min: 0 }, // Phase 3: when a month-on-month change is significant
+  requireReconciliation: { type: Boolean, default: false }, // Phase 8: approve / finalize only after the Control Center reconciliation is complete (always enforced once a period's reconciliation has been started)
   recoverBalanceOnExit: { type: Boolean, default: true }, // Phase 3: a leaver's last payroll recovers the open recovery balance, as far as net pay allows
   outputs: Schema.Types.Mixed, // Phase 4: { bank, accounting, statutory }: file columns, delimiters and account codes. Nothing here is hardcoded in the code
 }, { timestamps: true }), 'payroll_config');
@@ -819,6 +821,9 @@ const PayrollPeriod = mongoose.model('PayrollPeriod', (() => {
     reopened: [{ _id: false, at: Date, by: ObjectId, byName: String, reason: String, previousStatus: String, previousSummary: Schema.Types.Mixed, refinalizedAt: Date, finalSummary: Schema.Types.Mixed }],
     reopenActive: { type: Boolean, default: false }, // between a reopen and the next finalization: every change is also listed under the reopen
     reopenChanges: [{ _id: false, reopenNo: Number, at: Date, byName: String, action: String, detail: String, employeeCode: String, reason: String }],
+    // Phase 8: reconciliation state, laid over the payroll status (it never replaces it). The runs and exceptions live in their own collections.
+    reconciliation: { status: { type: String, enum: RECON_STATUSES, default: 'not_started' }, runNo: Number, calcCount: Number, runAt: Date, runByName: String, completedAt: Date, completedByName: String, overridden: { type: Boolean, default: false }, overrideReason: String,
+      history: [{ _id: false, at: Date, byName: String, action: String, from: String, to: String, reason: String }] },
     lastError: String, // the last processing failure (status failed)
     statusHistory: [{ _id: false, from: String, to: String, at: Date, by: ObjectId, byName: String, reason: String }],
     createdBy: ObjectId, createdByName: String,
@@ -1283,4 +1288,36 @@ const PayrollRuleVersion = mongoose.model('PayrollRuleVersion', new Schema({
   changedBy: ObjectId, changedByName: String, changedAt: { type: Date, default: Date.now },
 }).index({ organizationId: 1, configurationType: 1, changedAt: -1 }).index({ organizationId: 1, configurationId: 1 }), 'payroll_rule_versions');
 
-module.exports = { PayrollImport, PayrollAdjustment, PayrollInputHistory, PayrollConfiguration, PayrollRuleVersion, PAYROLL_CONFIG_TYPES, FnfConfig, FnfCase, FnfCalculation, FnfAdjustment, FnfRecovery, FnfException, FnfPaymentRecord, FnfCalculationHistory, FNF_STATUSES, FNF_LIVE, FNF_PAYMENT, FNF_ADJ_KINDS, PayrollOutput, BankDisbursement, BANK_STATUSES, PayrollArrear, PayrollRecovery, PayrollCalculationHistory, ARREAR_TYPES, ARREAR_STATUS, RECOVERY_TYPES, CLOSED_PERIOD, SYSTEM_INPUT_TYPES, NON_DISMISSIBLE, StatutoryRule, EmployeeTaxDetail, PayrollStatutoryRecord, STATUTORY_TYPES, STAT_FREQ, STATUTORY_TARGETS, PayrollConfig, PayrollPeriod, PayrollRecord, PayrollInput, PayrollException, PAYROLL_STATUSES, ACTIVE_PERIOD, PAYROLL_INPUT_TYPES, PROMETHOD, PAYROLL_EXC, CtcAssignment, CtcComponent, PfConfig, WageRule, CTC_TYPES, CTC_CALC, CTC_FREQ, CTC_CATEGORIES, WAGE_PERIODS, WAGE_ENFORCEMENT, Separation, SEP_TYPES, CLEARANCE, PlatformAdmin, PlatformSession, PlatformAuditLog, ReportSchedule, ReportRun, REPORT_FORMATS, REPORT_FREQUENCIES, AttendanceIntegration, IntegrationSync, EmployeeMapping, ExternalPunch, INTEGRATION_TYPES, INTEGRATION_HEALTH, LeavePolicy, LeaveRequest, LeaveBalance, LeaveTransaction, LEAVE_STATUSES, TXN_TYPES, SHIFT_TYPES, Shift, ShiftRotation, ShiftAssignment, ShiftChange, AttendanceLock, AttendanceChange, SOURCES, ATT_STATUSES, REG_TYPES, Attendance, AttendancePunch, Regularization, Organization, Counter, User, Session, Master, KINDS, HolidayCalendar, AttendanceCode, AttendanceConfig, LeaveType, ApprovalWorkflow, LeaveRecord, AttendanceRecord, Employee, EmployeeDocument, FORMER, PreviousEmployment, AuditLog, Notification };
+// ---------- Payroll Phase 8: Payroll Control & Reconciliation Center ----------
+// One document per reconciliation run: what was checked and the totals at that moment. Append-only, so an earlier run is never rewritten.
+const PayrollReconRun = mongoose.model('PayrollReconRun', (() => {
+  const s = new Schema({
+    organizationId: org,
+    payrollPeriodId: { type: ObjectId, ref: 'PayrollPeriod', required: true }, payrollMonth: String,
+    runNo: { type: Number, required: true }, calcCount: Number, calculatedAt: Date, // the calculation it checked
+    eligible: Number, processed: Number, pending: Number,
+    totals: Schema.Types.Mixed, checks: [Schema.Types.Mixed], found: Number,
+    by: ObjectId, byName: String, at: { type: Date, default: Date.now },
+  }, { timestamps: false });
+  s.index({ organizationId: 1, payrollPeriodId: 1, runNo: -1 }, { unique: true });
+  return s;
+})(), 'payroll_reconciliation_runs');
+// Findings of the reconciliation. A finding that is found again keeps its record and history; one that is no longer found is cleared, never deleted.
+const PayrollReconException = mongoose.model('PayrollReconException', (() => {
+  const s = new Schema({
+    organizationId: org,
+    payrollPeriodId: { type: ObjectId, ref: 'PayrollPeriod', required: true }, payrollMonth: String,
+    employeeId: { type: ObjectId, ref: 'Employee' }, employeeCode: String, employeeName: String, // blank = a finding about the payroll as a whole
+    key: { type: String, required: true }, type: { type: String, required: true }, check: String, category: String,
+    severity: { type: String, enum: ['critical', 'error', 'warning', 'info'], default: 'error' }, // critical and error block reconciliation until handled or overridden
+    message: { type: String, required: true }, impact: Number, related: Schema.Types.Mixed, // the source record it points to: { type, id, label }
+    status: { type: String, enum: ['open', 'investigating', 'resolved', 'dismissed', 'cleared'], default: 'open' },
+    overridden: { type: Boolean, default: false }, note: String, handledBy: ObjectId, handledByName: String, handledAt: Date, firstRunNo: Number, lastRunNo: Number,
+    history: [{ _id: false, at: Date, action: String, byName: String, note: String }],
+  }, { timestamps: true });
+  s.index({ organizationId: 1, payrollPeriodId: 1, key: 1 }, { unique: true });
+  s.index({ organizationId: 1, payrollPeriodId: 1, status: 1 });
+  return s;
+})(), 'payroll_reconciliation_exceptions');
+
+module.exports = { PayrollReconRun, PayrollReconException, RECON_STATUSES, PayrollImport, PayrollAdjustment, PayrollInputHistory, PayrollConfiguration, PayrollRuleVersion, PAYROLL_CONFIG_TYPES, FnfConfig, FnfCase, FnfCalculation, FnfAdjustment, FnfRecovery, FnfException, FnfPaymentRecord, FnfCalculationHistory, FNF_STATUSES, FNF_LIVE, FNF_PAYMENT, FNF_ADJ_KINDS, PayrollOutput, BankDisbursement, BANK_STATUSES, PayrollArrear, PayrollRecovery, PayrollCalculationHistory, ARREAR_TYPES, ARREAR_STATUS, RECOVERY_TYPES, CLOSED_PERIOD, SYSTEM_INPUT_TYPES, NON_DISMISSIBLE, StatutoryRule, EmployeeTaxDetail, PayrollStatutoryRecord, STATUTORY_TYPES, STAT_FREQ, STATUTORY_TARGETS, PayrollConfig, PayrollPeriod, PayrollRecord, PayrollInput, PayrollException, PAYROLL_STATUSES, ACTIVE_PERIOD, PAYROLL_INPUT_TYPES, PROMETHOD, PAYROLL_EXC, CtcAssignment, CtcComponent, PfConfig, WageRule, CTC_TYPES, CTC_CALC, CTC_FREQ, CTC_CATEGORIES, WAGE_PERIODS, WAGE_ENFORCEMENT, Separation, SEP_TYPES, CLEARANCE, PlatformAdmin, PlatformSession, PlatformAuditLog, ReportSchedule, ReportRun, REPORT_FORMATS, REPORT_FREQUENCIES, AttendanceIntegration, IntegrationSync, EmployeeMapping, ExternalPunch, INTEGRATION_TYPES, INTEGRATION_HEALTH, LeavePolicy, LeaveRequest, LeaveBalance, LeaveTransaction, LEAVE_STATUSES, TXN_TYPES, SHIFT_TYPES, Shift, ShiftRotation, ShiftAssignment, ShiftChange, AttendanceLock, AttendanceChange, SOURCES, ATT_STATUSES, REG_TYPES, Attendance, AttendancePunch, Regularization, Organization, Counter, User, Session, Master, KINDS, HolidayCalendar, AttendanceCode, AttendanceConfig, LeaveType, ApprovalWorkflow, LeaveRecord, AttendanceRecord, Employee, EmployeeDocument, FORMER, PreviousEmployment, AuditLog, Notification };

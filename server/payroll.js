@@ -628,9 +628,9 @@ const reasonsFor = (c, p, period) => {
   if ((c.earnings?.reimbursements || 0) !== (p.earnings?.reimbursements || 0)) out.push(`Reimbursements changed from ${p.earnings?.reimbursements || 0} to ${c.earnings?.reimbursements || 0}`);
   return out;
 };
-const comparison = async (orgId, period, cfg, { pct, min, only } = {}) => {
+const comparison = async (orgId, period, cfg, { pct, min, only, previousId } = {}) => { // previousId (Phase 8): compare with a chosen earlier period instead of the latest one
   pct = pct ?? cfg.comparisonThresholdPct ?? 10; min = min ?? cfg.comparisonMinAmount ?? 100;
-  const prev = await PayrollPeriod.findOne({ organizationId: orgId, payrollMonth: { $lt: period.payrollMonth }, status: { $in: ['calculated', 'under_review', 'approved', 'finalized', 'locked'] } }).sort({ payrollMonth: -1 }).lean();
+  const prev = await PayrollPeriod.findOne({ organizationId: orgId, ...(previousId && { _id: previousId }), payrollMonth: { $lt: period.payrollMonth }, status: { $in: ['calculated', 'under_review', 'approved', 'finalized', 'locked'] } }).sort({ payrollMonth: -1 }).lean();
   const metrics = METRICS.map(([key, lbl]) => ({ key, label: lbl }));
   if (!prev) return { previous: null, metrics, totals: {}, items: [], thresholds: { pct, min } };
   const sel = '-calcHistory -attendance -leave -components';
