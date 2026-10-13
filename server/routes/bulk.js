@@ -53,7 +53,7 @@ const toDate = (v) => {
 };
 
 // -> { rows: [{ row, values }], ignored: [header], fileError }
-const readFile = async (file) => {
+const readFile = async (file, { headerOf = HEADER_OF, required = REQUIRED, labels = LABELS, noRows = 'The file has no employee rows', forbidden } = {}) => {
   const buf = typeof file?.data === 'string' ? Buffer.from(file.data, 'base64') : null;
   if (!buf?.length) throw bad({ file: 'Choose a file to import' });
   if (buf.length > MAX_BYTES) throw bad({ file: 'File must be 5 MB or smaller' });
@@ -69,16 +69,17 @@ const readFile = async (file) => {
     const raw = String(cell(head.getCell(c).value)), key = raw.toLowerCase().replace(/[^a-z0-9]/g, '');
     if (!key) continue;
     if (/aadhaar|aadhar/.test(key) || key === 'pan' || key === 'pannumber' || key === 'pancard') throw bad({ file: 'Aadhaar and PAN cannot be imported in bulk. Remove that column; add them on each profile.' });
-    if (HEADER_OF[key] && !cols[HEADER_OF[key]]) cols[HEADER_OF[key]] = c; else ignored.push(raw);
+    if (forbidden?.test(key)) throw bad({ file: `Remove the "${raw}" column: it is never read from a file` });
+    if (headerOf[key] && !cols[headerOf[key]]) cols[headerOf[key]] = c; else ignored.push(raw);
   }
-  const missing = REQUIRED.filter((k) => !cols[k]);
-  if (missing.length) throw bad({ file: `Missing required column${missing.length > 1 ? 's' : ''}: ${missing.map((k) => LABELS[k]).join(', ')}` });
+  const missing = required.filter((k) => !cols[k]);
+  if (missing.length) throw bad({ file: `Missing required column${missing.length > 1 ? 's' : ''}: ${missing.map((k) => labels[k]).join(', ')}` });
   const rows = [];
   for (let r = 2; r <= ws.rowCount; r++) {
     const values = Object.fromEntries(Object.entries(cols).map(([k, c]) => [k, cell(ws.getRow(r).getCell(c).value)]));
     if (Object.values(values).some((v) => v !== '')) rows.push({ row: r, values });
   }
-  if (!rows.length) throw bad({ file: 'The file has no employee rows' });
+  if (!rows.length) throw bad({ file: noRows });
   if (rows.length > MAX_ROWS) throw bad({ file: `At most ${MAX_ROWS} rows per import (this file has ${rows.length})` });
   return { rows, ignored };
 };
@@ -195,4 +196,5 @@ router.get('/export', auth, can('employeeExport'), async (req, res) => {
   res.send(csv(rows));
 });
 
+router.sheet = { readFile, toDate, csv, sheetBuf, safe, cell, MAX_ROWS }; // reused by the payroll input import
 module.exports = router;

@@ -9,7 +9,7 @@ const app = express();
 app.disable('x-powered-by');
 if (process.env.TRUST_PROXY) app.set('trust proxy', process.env.TRUST_PROXY); // set when behind a load balancer so req.ip is the real client
 // Document uploads and bulk imports carry files as base64; those routes parse their own (larger) bodies after authentication.
-const BIG_BODY = /^\/api\/(employees\/(import|[^/]+\/documents)|regularizations|leave\/requests|attendance\/(import|employee-mappings\/bulk))/;
+const BIG_BODY = /^\/api\/(employees\/(import|[^/]+\/documents)|regularizations|leave\/requests|attendance\/(import|employee-mappings\/bulk)|payroll-inputs\/imports\/validate)/;
 const json = express.json({ limit: '1mb' });
 app.use((req, res, next) => (BIG_BODY.test(req.path) ? next() : json(req, res, next)));
 
@@ -52,6 +52,7 @@ app.use('/api', require('./routes/leave'));
 app.use('/api', require('./routes/integrations'));
 app.use('/api', require('./routes/reports'));
 app.use('/api/compensation', require('./routes/compensation'));
+app.use('/api/payroll-inputs', require('./routes/payrollInputs')); // Phase 7: bulk payroll inputs, adjustments, corrections and reversals (Super Admin only)
 app.use('/api/payroll-config', require('./routes/payrollConfig')); // Phase 6: Payroll Configuration & Rules Center (Super Admin only)
 app.use('/api/payroll/outputs', require('./routes/payrollOutputs')); // before /api/payroll so its limiter and auth run once per request
 app.use('/api/payroll/fnf', require('./routes/fnf')); // full and final settlement; also before /api/payroll

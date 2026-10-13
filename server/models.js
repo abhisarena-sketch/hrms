@@ -879,6 +879,9 @@ const PayrollInput = mongoose.model('PayrollInput', (() => {
     data: Schema.Types.Mixed,         // system inputs: the figures behind the value (days, dates, previous / new structure)
     voided: { type: Boolean, default: false }, voidedAt: Date, voidedByName: String, voidReason: String,
     history: [{ _id: false, at: Date, byName: String, amount: Number, remarks: String, reason: String, effectiveDate: Date }], // earlier values of an edited input
+    origin: { type: String, enum: ['manual', 'import', 'adjustment', 'reversal'] }, // Phase 7: how the input got here; blank = entered on the Process Payroll screen
+    batchId: ObjectId, adjustmentId: ObjectId, referenceId: String, // Phase 7: the import batch / adjustment it belongs to and the caller's supporting reference
+    reversalOf: ObjectId, reversedBy: ObjectId, reversedAt: Date, // Phase 7: a reversal in a later period points back at the entry it cancels, and the entry points forward
     createdBy: ObjectId, createdByName: String, updatedBy: ObjectId, updatedByName: String,
   }, { timestamps: true });
   s.index({ organizationId: 1, payrollPeriodId: 1, employeeId: 1 });
@@ -886,8 +889,62 @@ const PayrollInput = mongoose.model('PayrollInput', (() => {
   s.index({ organizationId: 1, payrollPeriodId: 1, type: 1 });
   s.index({ organizationId: 1, payrollPeriodId: 1, source: 1 });
   s.index({ organizationId: 1, effectiveDate: 1 });
+  s.index({ organizationId: 1, batchId: 1 });
   return s;
 })(), 'payroll_inputs');
+
+// ---------- Payroll Phase 7: bulk inputs, adjustments, corrections and reversals ----------
+// A confirmed import batch writes ordinary payroll_inputs (the engine reads those and nothing else); the batch keeps the validated rows.
+const PayrollImport = mongoose.model('PayrollImport', (() => {
+  const s = new Schema({
+    organizationId: org,
+    fileName: String, source: { type: String, default: 'bulk_import' },
+    status: { type: String, enum: ['previewed', 'confirming', 'confirmed', 'discarded'], default: 'previewed' },
+    rows: [{ _id: false, row: Number, raw: Schema.Types.Mixed, status: String, messages: [String], warnings: [String], view: Schema.Types.Mixed, inputId: ObjectId }], // raw cells as uploaded; status / messages / display values from the last validation
+    summary: Schema.Types.Mixed, // { total, valid, errors, duplicates, imported, skipped }
+    createdBy: ObjectId, createdByName: String, confirmedBy: ObjectId, confirmedByName: String, confirmedAt: Date,
+  }, { timestamps: true });
+  s.index({ organizationId: 1, createdAt: -1 });
+  return s;
+})(), 'payroll_imports');
+
+const PayrollAdjustment = mongoose.model('PayrollAdjustment', (() => {
+  const s = new Schema({
+    organizationId: org,
+    employeeId: { type: ObjectId, ref: 'Employee', required: true }, employeeCode: String,
+    payrollPeriodId: { type: ObjectId, ref: 'PayrollPeriod', required: true }, payrollMonth: { type: String, required: true }, // the open period that pays / recovers it
+    correctsPeriodId: ObjectId, correctsMonth: String, // set when it corrects a finalized period: that payroll itself is never changed
+    componentCode: { type: String, required: true },
+    adjustmentType: { type: String, enum: ['addition', 'deduction'], required: true }, // direction on net pay; the treatment of the component comes from the component master
+    amount: { type: Number, required: true }, effectiveDate: Date,
+    reason: { type: String, required: true }, remarks: String, referenceId: String,
+    inputId: ObjectId, // the payroll input that carries it into the engine
+    status: { type: String, enum: ['active', 'reversed'], default: 'active' },
+    reversedAt: Date, reversedByName: String, reverseReason: String, reversalInputId: ObjectId,
+    createdBy: ObjectId, createdByName: String, updatedByName: String,
+  }, { timestamps: true });
+  s.index({ organizationId: 1, payrollPeriodId: 1, employeeId: 1 });
+  s.index({ organizationId: 1, employeeId: 1 });
+  return s;
+})(), 'payroll_adjustments');
+
+// Append-only: every create / edit / removal / reversal of an input or adjustment, with the value before and after.
+const PayrollInputHistory = mongoose.model('PayrollInputHistory', (() => {
+  const s = new Schema({
+    organizationId: org,
+    inputId: ObjectId, adjustmentId: ObjectId, batchId: ObjectId,
+    employeeId: ObjectId, employeeCode: String, payrollMonth: String,
+    action: { type: String, enum: ['created', 'imported', 'edited', 'removed', 'reversed', 'reversal_created'], required: true },
+    source: { type: String, enum: ['manual', 'import', 'adjustment', 'reversal'] },
+    original: Schema.Types.Mixed, revised: Schema.Types.Mixed, reason: String,
+    by: ObjectId, byName: String, at: { type: Date, default: Date.now },
+  }, { timestamps: false });
+  s.index({ organizationId: 1, inputId: 1, at: -1 });
+  s.index({ organizationId: 1, adjustmentId: 1, at: -1 });
+  s.index({ organizationId: 1, batchId: 1 });
+  s.index({ organizationId: 1, payrollMonth: 1, at: -1 });
+  return s;
+})(), 'payroll_input_history');
 
 const PayrollException = mongoose.model('PayrollException', (() => {
   const s = new Schema({
@@ -1226,4 +1283,4 @@ const PayrollRuleVersion = mongoose.model('PayrollRuleVersion', new Schema({
   changedBy: ObjectId, changedByName: String, changedAt: { type: Date, default: Date.now },
 }).index({ organizationId: 1, configurationType: 1, changedAt: -1 }).index({ organizationId: 1, configurationId: 1 }), 'payroll_rule_versions');
 
-module.exports = { PayrollConfiguration, PayrollRuleVersion, PAYROLL_CONFIG_TYPES, FnfConfig, FnfCase, FnfCalculation, FnfAdjustment, FnfRecovery, FnfException, FnfPaymentRecord, FnfCalculationHistory, FNF_STATUSES, FNF_LIVE, FNF_PAYMENT, FNF_ADJ_KINDS, PayrollOutput, BankDisbursement, BANK_STATUSES, PayrollArrear, PayrollRecovery, PayrollCalculationHistory, ARREAR_TYPES, ARREAR_STATUS, RECOVERY_TYPES, CLOSED_PERIOD, SYSTEM_INPUT_TYPES, NON_DISMISSIBLE, StatutoryRule, EmployeeTaxDetail, PayrollStatutoryRecord, STATUTORY_TYPES, STAT_FREQ, STATUTORY_TARGETS, PayrollConfig, PayrollPeriod, PayrollRecord, PayrollInput, PayrollException, PAYROLL_STATUSES, ACTIVE_PERIOD, PAYROLL_INPUT_TYPES, PROMETHOD, PAYROLL_EXC, CtcAssignment, CtcComponent, PfConfig, WageRule, CTC_TYPES, CTC_CALC, CTC_FREQ, CTC_CATEGORIES, WAGE_PERIODS, WAGE_ENFORCEMENT, Separation, SEP_TYPES, CLEARANCE, PlatformAdmin, PlatformSession, PlatformAuditLog, ReportSchedule, ReportRun, REPORT_FORMATS, REPORT_FREQUENCIES, AttendanceIntegration, IntegrationSync, EmployeeMapping, ExternalPunch, INTEGRATION_TYPES, INTEGRATION_HEALTH, LeavePolicy, LeaveRequest, LeaveBalance, LeaveTransaction, LEAVE_STATUSES, TXN_TYPES, SHIFT_TYPES, Shift, ShiftRotation, ShiftAssignment, ShiftChange, AttendanceLock, AttendanceChange, SOURCES, ATT_STATUSES, REG_TYPES, Attendance, AttendancePunch, Regularization, Organization, Counter, User, Session, Master, KINDS, HolidayCalendar, AttendanceCode, AttendanceConfig, LeaveType, ApprovalWorkflow, LeaveRecord, AttendanceRecord, Employee, EmployeeDocument, FORMER, PreviousEmployment, AuditLog, Notification };
+module.exports = { PayrollImport, PayrollAdjustment, PayrollInputHistory, PayrollConfiguration, PayrollRuleVersion, PAYROLL_CONFIG_TYPES, FnfConfig, FnfCase, FnfCalculation, FnfAdjustment, FnfRecovery, FnfException, FnfPaymentRecord, FnfCalculationHistory, FNF_STATUSES, FNF_LIVE, FNF_PAYMENT, FNF_ADJ_KINDS, PayrollOutput, BankDisbursement, BANK_STATUSES, PayrollArrear, PayrollRecovery, PayrollCalculationHistory, ARREAR_TYPES, ARREAR_STATUS, RECOVERY_TYPES, CLOSED_PERIOD, SYSTEM_INPUT_TYPES, NON_DISMISSIBLE, StatutoryRule, EmployeeTaxDetail, PayrollStatutoryRecord, STATUTORY_TYPES, STAT_FREQ, STATUTORY_TARGETS, PayrollConfig, PayrollPeriod, PayrollRecord, PayrollInput, PayrollException, PAYROLL_STATUSES, ACTIVE_PERIOD, PAYROLL_INPUT_TYPES, PROMETHOD, PAYROLL_EXC, CtcAssignment, CtcComponent, PfConfig, WageRule, CTC_TYPES, CTC_CALC, CTC_FREQ, CTC_CATEGORIES, WAGE_PERIODS, WAGE_ENFORCEMENT, Separation, SEP_TYPES, CLEARANCE, PlatformAdmin, PlatformSession, PlatformAuditLog, ReportSchedule, ReportRun, REPORT_FORMATS, REPORT_FREQUENCIES, AttendanceIntegration, IntegrationSync, EmployeeMapping, ExternalPunch, INTEGRATION_TYPES, INTEGRATION_HEALTH, LeavePolicy, LeaveRequest, LeaveBalance, LeaveTransaction, LEAVE_STATUSES, TXN_TYPES, SHIFT_TYPES, Shift, ShiftRotation, ShiftAssignment, ShiftChange, AttendanceLock, AttendanceChange, SOURCES, ATT_STATUSES, REG_TYPES, Attendance, AttendancePunch, Regularization, Organization, Counter, User, Session, Master, KINDS, HolidayCalendar, AttendanceCode, AttendanceConfig, LeaveType, ApprovalWorkflow, LeaveRecord, AttendanceRecord, Employee, EmployeeDocument, FORMER, PreviousEmployment, AuditLog, Notification };
