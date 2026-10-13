@@ -69,6 +69,7 @@ const NAV: (Item | Group)[] = [
     { path: 'payroll', label: 'Payroll Dashboard', icon: Grid3x3, perm: 'payrollView' },
     { path: 'payroll-periods', label: 'Payroll Periods', icon: CalendarRange, perm: 'payrollView' },
     { path: 'payroll-process', label: 'Process Payroll', icon: Cog, perm: 'payrollView' },
+    { path: 'payroll-config', label: 'Payroll Configuration', icon: Cog, perm: 'payrollConfig' },
     { path: 'statutory-config', label: 'Statutory Configuration', icon: Scale, perm: 'statutoryConfig' },
     { path: 'employee-tax', label: 'Employee Tax Information', icon: Users, perm: 'employeeTax' },
     { path: 'fnf', label: 'Full & Final Settlement', icon: LogOut, perm: 'fnfManage' },

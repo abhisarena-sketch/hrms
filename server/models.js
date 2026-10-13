@@ -711,6 +711,7 @@ const CtcComponent = mongoose.model('CtcComponent', (() => {
     displayOrder: { type: Number, default: 0 },
     roundingRule: { type: String, enum: ['none', 'nearest', 'up', 'down'], default: 'nearest' },
     decimalPrecision: { type: Number, default: 2, min: 0, max: 6 },
+    payrollBehavior: Schema.Types.Mixed,             // Phase 6: payroll treatment (applicability, proration, LOP, FnF, arrears); read by the payroll engine
     minValue: Number, maxValue: Number, minPercent: Number, maxPercent: Number, // percent limits are relative to percentOf
     createdBy: { type: ObjectId, ref: 'User' }, createdByName: String, updatedBy: { type: ObjectId, ref: 'User' }, updatedByName: String,
   }, { timestamps: true });
@@ -809,6 +810,7 @@ const PayrollPeriod = mongoose.model('PayrollPeriod', (() => {
     organizationId: org,
     payrollMonth: { type: String, required: true, match: /^\d{4}-\d{2}$/ }, financialYear: { type: String, required: true },
     startDate: { type: Date, required: true }, endDate: { type: Date, required: true }, cutoffDate: { type: Date, required: true }, paymentDate: { type: Date, required: true },
+    attendanceCutoff: Date, leaveCutoff: Date, inputCutoff: Date, processingDate: Date, approvalDate: Date, // Phase 6 calendar: optional, a blank one falls back to cutoffDate
     status: { type: String, enum: PAYROLL_STATUSES, default: 'draft' },
     needsRecalc: { type: Boolean, default: false }, // a payroll input changed after the last calculation
     calcCount: { type: Number, default: 0 }, lastCalculatedAt: Date, lastCalculatedBy: ObjectId, lastCalculatedByName: String,
@@ -847,6 +849,7 @@ const PayrollRecord = mongoose.model('PayrollRecord', (() => {
     statutory: Schema.Types.Mixed,      // compact statutory summary for lists and comparison
     calcVersion: { type: Number, default: 1 }, calculatedAt: Date, calculatedBy: ObjectId, calculatedByName: String,
     calcHistory: [{ _id: false, version: Number, at: Date, byName: String, reason: String, grossEarnings: Number, netPay: Number }], // the latest 25; every version is kept in payroll_calculation_history
+    configRefs: Schema.Types.Mixed, roundingAdjustment: Number, // Phase 6: the configuration versions and rules this calculation used
     revision: Schema.Types.Mixed, joiner: Schema.Types.Mixed, leaver: Schema.Types.Mixed, // Phase 3: mid-period salary revision, joining and exit in this period
     arrearLines: [Schema.Types.Mixed], recoveryLines: [Schema.Types.Mixed],
     finalized: { type: Boolean, default: false }, finalizedAt: Date,
@@ -1195,4 +1198,32 @@ const FnfCalculationHistory = mongoose.model('FnfCalculationHistory', new Schema
   action: { type: String, required: true }, version: Number, status: String, reason: String, gross: Number, netPayable: Number, byName: String, at: { type: Date, default: Date.now },
 }).index({ organizationId: 1, caseId: 1, at: -1 }).index({ organizationId: 1, employeeId: 1 }), 'fnf_calculation_history');
 
-module.exports = { FnfConfig, FnfCase, FnfCalculation, FnfAdjustment, FnfRecovery, FnfException, FnfPaymentRecord, FnfCalculationHistory, FNF_STATUSES, FNF_LIVE, FNF_PAYMENT, FNF_ADJ_KINDS, PayrollOutput, BankDisbursement, BANK_STATUSES, PayrollArrear, PayrollRecovery, PayrollCalculationHistory, ARREAR_TYPES, ARREAR_STATUS, RECOVERY_TYPES, CLOSED_PERIOD, SYSTEM_INPUT_TYPES, NON_DISMISSIBLE, StatutoryRule, EmployeeTaxDetail, PayrollStatutoryRecord, STATUTORY_TYPES, STAT_FREQ, STATUTORY_TARGETS, PayrollConfig, PayrollPeriod, PayrollRecord, PayrollInput, PayrollException, PAYROLL_STATUSES, ACTIVE_PERIOD, PAYROLL_INPUT_TYPES, PROMETHOD, PAYROLL_EXC, CtcAssignment, CtcComponent, PfConfig, WageRule, CTC_TYPES, CTC_CALC, CTC_FREQ, CTC_CATEGORIES, WAGE_PERIODS, WAGE_ENFORCEMENT, Separation, SEP_TYPES, CLEARANCE, PlatformAdmin, PlatformSession, PlatformAuditLog, ReportSchedule, ReportRun, REPORT_FORMATS, REPORT_FREQUENCIES, AttendanceIntegration, IntegrationSync, EmployeeMapping, ExternalPunch, INTEGRATION_TYPES, INTEGRATION_HEALTH, LeavePolicy, LeaveRequest, LeaveBalance, LeaveTransaction, LEAVE_STATUSES, TXN_TYPES, SHIFT_TYPES, Shift, ShiftRotation, ShiftAssignment, ShiftChange, AttendanceLock, AttendanceChange, SOURCES, ATT_STATUSES, REG_TYPES, Attendance, AttendancePunch, Regularization, Organization, Counter, User, Session, Master, KINDS, HolidayCalendar, AttendanceCode, AttendanceConfig, LeaveType, ApprovalWorkflow, LeaveRecord, AttendanceRecord, Employee, EmployeeDocument, FORMER, PreviousEmployment, AuditLog, Notification };
+// ---------- Payroll Phase 6: Payroll Configuration & Rules Center ----------
+// One document per version of one configuration type. At any date the applicable version is the active one with the latest effectiveFrom on or before it;
+// activating a version closes the previous one the day before. Nothing is overwritten, so historical payroll can name the version it used.
+const PAYROLL_CONFIG_TYPES = ['frequency', 'cutoffs', 'proration', 'rounding', 'lock'];
+const PayrollConfiguration = mongoose.model('PayrollConfiguration', (() => {
+  const s = new Schema({
+    organizationId: org,
+    configurationType: { type: String, enum: PAYROLL_CONFIG_TYPES, required: true },
+    version: { type: Number, required: true },
+    data: { type: Schema.Types.Mixed, required: true },
+    effectiveFrom: { type: Date, required: true }, effectiveTo: Date,
+    status: { type: String, enum: ['draft', 'active', 'superseded', 'inactive'], default: 'draft' },
+    reason: String, restoredFrom: Number,
+    createdBy: ObjectId, createdByName: String, activatedAt: Date, activatedByName: String,
+  }, { timestamps: true });
+  s.index({ organizationId: 1, configurationType: 1, version: 1 }, { unique: true });
+  s.index({ organizationId: 1, configurationType: 1, status: 1, effectiveFrom: 1, effectiveTo: 1 });
+  return s;
+})(), 'payroll_configurations');
+// Append-only change log for every payroll configuration (the versioned types, component behaviour, and the existing payroll settings).
+const PayrollRuleVersion = mongoose.model('PayrollRuleVersion', new Schema({
+  organizationId: org,
+  configurationType: { type: String, required: true }, configurationId: String,
+  action: { type: String, required: true }, previousValue: Schema.Types.Mixed, newValue: Schema.Types.Mixed,
+  effectiveFrom: Date, status: String, reason: String, version: Number,
+  changedBy: ObjectId, changedByName: String, changedAt: { type: Date, default: Date.now },
+}).index({ organizationId: 1, configurationType: 1, changedAt: -1 }).index({ organizationId: 1, configurationId: 1 }), 'payroll_rule_versions');
+
+module.exports = { PayrollConfiguration, PayrollRuleVersion, PAYROLL_CONFIG_TYPES, FnfConfig, FnfCase, FnfCalculation, FnfAdjustment, FnfRecovery, FnfException, FnfPaymentRecord, FnfCalculationHistory, FNF_STATUSES, FNF_LIVE, FNF_PAYMENT, FNF_ADJ_KINDS, PayrollOutput, BankDisbursement, BANK_STATUSES, PayrollArrear, PayrollRecovery, PayrollCalculationHistory, ARREAR_TYPES, ARREAR_STATUS, RECOVERY_TYPES, CLOSED_PERIOD, SYSTEM_INPUT_TYPES, NON_DISMISSIBLE, StatutoryRule, EmployeeTaxDetail, PayrollStatutoryRecord, STATUTORY_TYPES, STAT_FREQ, STATUTORY_TARGETS, PayrollConfig, PayrollPeriod, PayrollRecord, PayrollInput, PayrollException, PAYROLL_STATUSES, ACTIVE_PERIOD, PAYROLL_INPUT_TYPES, PROMETHOD, PAYROLL_EXC, CtcAssignment, CtcComponent, PfConfig, WageRule, CTC_TYPES, CTC_CALC, CTC_FREQ, CTC_CATEGORIES, WAGE_PERIODS, WAGE_ENFORCEMENT, Separation, SEP_TYPES, CLEARANCE, PlatformAdmin, PlatformSession, PlatformAuditLog, ReportSchedule, ReportRun, REPORT_FORMATS, REPORT_FREQUENCIES, AttendanceIntegration, IntegrationSync, EmployeeMapping, ExternalPunch, INTEGRATION_TYPES, INTEGRATION_HEALTH, LeavePolicy, LeaveRequest, LeaveBalance, LeaveTransaction, LEAVE_STATUSES, TXN_TYPES, SHIFT_TYPES, Shift, ShiftRotation, ShiftAssignment, ShiftChange, AttendanceLock, AttendanceChange, SOURCES, ATT_STATUSES, REG_TYPES, Attendance, AttendancePunch, Regularization, Organization, Counter, User, Session, Master, KINDS, HolidayCalendar, AttendanceCode, AttendanceConfig, LeaveType, ApprovalWorkflow, LeaveRecord, AttendanceRecord, Employee, EmployeeDocument, FORMER, PreviousEmployment, AuditLog, Notification };

@@ -9,6 +9,7 @@ const { limiters } = require('../ratelimit');
 const { HttpError, bad, auth, can, audit, isId } = require('../lib');
 const P = require('../payroll');
 const O = require('../payrollOutputs');
+const PC = require('../payrollConfig');
 
 router.use(auth);
 router.use((req, res, next) => (req.method === 'GET' ? next() : limiters.write(req, res, next)));
@@ -197,6 +198,10 @@ router.post('/periods/:id/disbursement/status', manage, async (req, res) => {
     { $set: set, $push: { history: { from: d.status, to, at: now, byName: req.user.name, note: values.remarks || undefined } } }, { returnDocument: 'after' }).lean();
   if (!u) throw new HttpError(409, `This disbursement is ${d.status.replace('_', ' ')} and cannot move to ${to.replace('_', ' ')} from here. Reload and try again`);
   await audit(req, 'Disbursement Status Changed', { payrollMonth: p.payrollMonth, detail: `${d.status} -> ${to}`, reason: values.remarks || undefined });
+  if (to === 'paid' && p.status === 'finalized' && (await PC.resolve(req.org, 'lock', p.startDate)).data.lockAfterPayment) { // Phase 6 lock configuration
+    await PayrollPeriod.updateOne({ _id: p._id, organizationId: req.org, status: 'finalized' }, { status: 'locked', $push: { statusHistory: { from: 'finalized', to: 'locked', at: now, by: req.user._id, byName: req.user.name, reason: 'Locked automatically after payment (payroll configuration)' } } });
+    await audit(req, 'Payroll Locked', { payrollMonth: p.payrollMonth, reason: 'Automatic: lock after payment' });
+  }
   res.json({ disbursement: O.disbursementView(u) });
 });
 

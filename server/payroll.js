@@ -11,6 +11,7 @@ const { Employee, Master, Separation, LeaveRequest, CtcAssignment, CtcComponent,
   PayrollArrear, PayrollRecovery, PayrollCalculationHistory, STATUTORY_TARGETS, FORMER, ACTIVE_PERIOD, CLOSED_PERIOD } = require('./models');
 const C = require('./ctc');
 const S = require('./statutory');
+const PC = require('./payrollConfig');
 const A = require('./attendance');
 const { HttpError } = require('./lib');
 
@@ -180,7 +181,7 @@ const calcEmployee = (env, row) => {
   if (late.length) raise('salary_revision_conflict', `Salary revision effective ${late[0].from} reaches ${late.map((l) => l.month).join(', ')}, already finalized with the earlier structure. Calculate arrears to settle the difference`, 'warning');
 
   // proration: how the month is divided is the organization's choice (PayrollConfig)
-  const method = cfg.prorationMethod || 'calendar_days';
+  const method = PC.basisFor(cfg, { joiner: view.dateOfJoining >= pStart && view.dateOfJoining <= pEnd, leaver: isLeaver, revised: segs.length > 1 });
   const unit = (a, b) => (method === 'working_days' ? workingBetween(env, a, b) : daysBetween(a, b));
   const D = (method === 'fixed_days' ? cfg.fixedDays : method === 'working_days' ? workingBetween(env, pStart, pEnd) : daysBetween(pStart, pEnd)) || daysBetween(pStart, pEnd);
   const units = segs.map((s) => unit(s.from, s.to)), whole = wStart === pStart && wEnd === pEnd;
@@ -238,6 +239,7 @@ const calcEmployee = (env, row) => {
 
   // components: the CTC engine runs for each segment's assignment as of the segment start
   const lines = new Map(), segGross = [], segInfo = new Map();
+  const behavior = new Map(env.components.map((c) => [c.code, PC.behaviorOf(c)])); // Phase 6: payroll treatment kept on the CTC component
   let minWage, lastMw;
   for (let i = 0; i < segs.length; i++) {
     const { a, from, to } = segs[i];
@@ -252,9 +254,10 @@ const calcEmployee = (env, row) => {
     segGross.push(r2(sum(earn.map((x) => x.monthly))));
     segInfo.set(String(a._id), { monthlyGross: segGross[i], components: earn });
     for (const l of res.components) {
+      if (behavior.get(l.code)?.payrollApplicable === false) continue; // configured as not part of payroll
       const full = l.frequency === 'monthly' ? l.monthly : 0; // other frequencies are paid through payroll inputs, not every month
       const scaleLop = l.calculationType === 'statutory';
-      const f = factors[i], paid = full * f;
+      const f = behavior.get(l.code)?.prorate === false && segs.length === 1 ? 1 : factors[i], paid = full * f; // not prorated: paid in full for a part month
       const t = lines.get(l.code) || { code: l.code, name: l.name, type: l.type, category: l.category || '', calculationType: l.calculationType, statutory: l.statutory, frequency: l.frequency, fullMonthly: 0, amount: 0, payable: 0, notes: [], sources: [] };
       t.fullMonthly = full; t.amount += paid; t.payable += scaleLop ? paid * (1 - lopRatio) : paid;
       t.occurrence = l.amount; // one payment of the component as configured (its formula, fixed amount or manual value): used for inputs paid against it
@@ -289,7 +292,7 @@ const calcEmployee = (env, row) => {
     rec.components.push({ ...t, sources: undefined, source: t.source });
   }
   const tot = { fixed: 0, variable: 0, bonus: 0, incentive: 0, reimb: 0, ded: 0, emp: 0, other: 0 };
-  const lopAmount = r2(rec.components.filter((c) => c.type === 'earning').reduce((s, c) => s + c.amount, 0) * lopRatio);
+  const lopAmount = r2(rec.components.filter((c) => c.type === 'earning' && behavior.get(c.code)?.lopApplicable !== false).reduce((s, c) => s + c.amount, 0) * lopRatio);
   rec.lop.amount = lopAmount;
   const attLop = r2(sources.attendanceAbsent + sources.attendanceHalfDay);
   rec.lop.attendanceDeduction = lopDays > 0 && !lopOverride ? r2(lopAmount * Math.min(1, attLop / lopDays)) : 0;
@@ -344,6 +347,10 @@ const calcEmployee = (env, row) => {
     const cut = r2(Math.min(-rec.netPay, l.amount - Math.min(l.installment, l.balanceBefore)));
     if (cut > 0) { l.amount = r2(l.amount - cut); l.balanceAfter = r2(l.balanceAfter + cut); l.note = `Limited by net pay; ${l.balanceAfter} left for full and final settlement`; totals(); }
   }
+  if (cfg.rounding?.payrollLevel) { // payroll-level rounding of the amount paid; the difference is kept so the record still adds up
+    const rounded = PC.roundTo(rec.netPay, cfg.rounding.precision, cfg.rounding.method);
+    if (rounded !== rec.netPay) { rec.roundingAdjustment = r2(rounded - rec.netPay); rec.netPay = rounded; }
+  }
   rec.structure = { assignments: segs.map((s) => ({ id: s.a._id, effectiveFrom: ymd(s.a.effectiveFrom), from: s.from, to: s.to })), structureEarnings: r2(structureEarnings) };
   st.wages.gross = rec.grossEarnings; st.wages.earnedGross = r2(rec.grossEarnings - lopAmount);
   rec.statutoryWage = st.wages.statutoryWage; rec.taxableIncome = st.wages.taxable; rec.statutory = st.summary;
@@ -391,6 +398,8 @@ const calcEmployee = (env, row) => {
   if (rec.joiner) sys.push({ type: 'joiner', amount: rec.joiner.eligibleDays, effectiveDate: day(rec.joiner.joiningDate), data: rec.joiner });
   if (rec.leaver) sys.push({ type: 'exit', amount: rec.leaver.eligibleDays, effectiveDate: day(rec.leaver.lastWorkingDate), data: rec.leaver });
   if (rec.revision) sys.push({ type: 'salary_revision', amount: rec.revision.current.monthlyGross, effectiveDate: day(rec.revision.effectiveDate), data: { previousMonthlyGross: rec.revision.previous.monthlyGross, currentMonthlyGross: rec.revision.current.monthlyGross, difference: rec.revision.difference } });
+  const statRules = ['pf', 'esi', 'pt', 'lwf', 'tds'].map((k) => st[k]?.rule || (k === 'tds' ? st.tds?.rule : null)).filter((r) => r?.id).map((r) => ({ type: r.type, id: r.id, version: r.version }));
+  rec.configRefs = { ...PC.refsOf(cfg), ctcAssignments: segs.map((x) => x.a._id), statutoryRules: statRules, minimumWageRule: st.minimumWage?.rule?.id || null, prorationBasis: method };
   return { rec, exc, stat: st, sys };
 };
 
@@ -402,7 +411,8 @@ const group = (arr, f) => arr.reduce((m, x) => (m.get(String(f(x))) || m.set(Str
 // Phase 5 (full and final settlement) runs this same calculation for an exit month without saving it. Options: adjustRow(row) may change an
 // eligibility row (the settlement's own last working date), extraInputs are payroll-input-shaped items to add, skipRecoveries leaves scheduled recoveries to the caller.
 const computePeriod = async (orgId, period, { only, adjustRow, extraInputs, skipRecoveries } = {}) => {
-  const [cfg, ctx] = await Promise.all([getConfig(orgId), A.loadCtx(orgId)]);
+  const [base, ctx] = await Promise.all([getConfig(orgId), A.loadCtx(orgId)]);
+  const cfg = await PC.effective(orgId, period, base); // Phase 6: the configuration versions effective for this period
   const list = await eligibility(orgId, period, cfg, only);
   if (adjustRow) list.forEach(adjustRow);
   const eligible = list.filter((r) => r.eligible);
@@ -532,7 +542,7 @@ const processPeriod = async (orgId, period, user, { reason, inputsOnly } = {}) =
   await rebuildExceptions(orgId, period._id, docs, now);
   await syncStatuses(orgId, period._id);
   const summary = { ...(await summaryOf(orgId, period._id)), eligible: eligible.length, excluded: list.length - eligible.length };
-  return { summary, config: { prorationMethod: cfg.prorationMethod, fixedDays: cfg.fixedDays, requireBankInfo: cfg.requireBankInfo }, calculatedAt: now, eligible: eligible.length, systemInputs };
+  return { summary, config: { prorationMethod: cfg.prorationMethod, fixedDays: cfg.fixedDays, requireBankInfo: cfg.requireBankInfo, refs: PC.refsOf(cfg), proration: cfg.proration, rounding: cfg.rounding }, calculatedAt: now, eligible: eligible.length, systemInputs };
 };
 
 // Record status follows its exceptions: a failed record whose blocking problems are all waived is skipped; one with no open problems is clean.

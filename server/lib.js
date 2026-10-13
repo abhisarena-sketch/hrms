@@ -71,6 +71,7 @@ PERMISSIONS.payrollManage = ['super_admin']; // create, process, recalculate, ad
 // Payroll Phase 2: statutory rules (ESI, Professional Tax, TDS, LWF; PF stays under ctcConfig) and employee tax information. Super Admin only, checked on the server.
 PERMISSIONS.statutoryConfig = ['super_admin'];
 PERMISSIONS.employeeTax = ['super_admin'];
+PERMISSIONS.payrollConfig = ['super_admin']; // Payroll Phase 6: Payroll Configuration & Rules Center. Super Admin only, checked on the server
 PERMISSIONS.fnfManage = ['super_admin']; // Payroll Phase 5: full and final settlement. Super Admin only, checked on the server
 PERMISSIONS.employeeExport = HR;
 PERMISSIONS.sensitiveExport = ['super_admin']; // Aadhaar/PAN in exports: a separate, narrower permission

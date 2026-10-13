@@ -30,6 +30,7 @@ import { ReportPage, ReportsDashboardPage } from './pages/Reports';
 import { ScheduledReportsPage } from './pages/ScheduledReports';
 import { CalculationPreviewPage, CtcAssignmentPage, MyCtcPage, CtcComponentsPage, FormulaBuilderPage, MinimumWagePage } from './pages/Compensation';
 import { StatutoryConfigPage, EmployeeTaxPage } from './pages/Statutory';
+import { PayrollConfigPage } from './pages/PayrollConfig';
 import { PayrollDashboardPage, PayrollHistoryPage, PayrollPeriodsPage, PayrollProcessPage, PayrollReportsPage } from './pages/Payroll';
 import { FnfCasePage, FnfPage, MyFnfPage } from './pages/Fnf';
 import { EmployeeMappingPage, ImportAttendancePage, IntegrationLogsPage, IntegrationsPage, UnmappedRecordsPage } from './pages/Integrations';
@@ -49,9 +50,9 @@ const SOON: Record<string, string> = {
 const PERM_ROUTES: Record<string, string> = { hierarchy: 'orgStructure', 'attendance-config': 'attendanceConfig', 'leave-config': 'leaveConfig', 'approval-workflows': 'approvalWorkflows', shifts: 'shiftManagement', 'shift-assignment': 'shiftManagement', 'attendance-lock': 'attendanceLock', 'leave-policies': 'leavePolicy', 'leave-manage': 'leaveManage',
   integrations: 'attendanceIntegration', 'integration-logs': 'attendanceIntegration', 'employee-mapping': 'attendanceIntegration', 'unmapped-records': 'attendanceIntegration', 'import-attendance': 'attendanceIntegration', 'scheduled-reports': 'reportSchedule',
   'ctc-components': 'ctcConfig', 'minimum-wage': 'ctcConfig', 'formula-builder': 'ctcConfig', 'calculation-preview': 'ctcCalculate', 'ctc-assignment': 'ctcAssign',
-  payroll: 'payrollView', 'payroll-periods': 'payrollView', 'payroll-process': 'payrollView', 'payroll-history': 'payrollView', 'payroll-reports': 'payrollView', 'statutory-config': 'statutoryConfig', 'employee-tax': 'employeeTax', fnf: 'fnfManage' };
+  payroll: 'payrollView', 'payroll-periods': 'payrollView', 'payroll-process': 'payrollView', 'payroll-history': 'payrollView', 'payroll-reports': 'payrollView', 'payroll-config': 'payrollConfig', 'statutory-config': 'statutoryConfig', 'employee-tax': 'employeeTax', fnf: 'fnfManage' };
 const ADMIN_ONLY = ['org-settings', 'audit-logs', 'employees/new', 'employees/import', 'system-settings'];
-const NO_EMPLOYEE = ['employees', 'attendance-dashboard', 'leave-approvals', 'reports-dashboard', 'muster-roll', 'scheduled-reports', 'users', 'org-settings', 'day-records', 'approval-workflows', 'audit-logs', 'system-settings', 'ctc-components', 'minimum-wage', 'formula-builder', 'calculation-preview', 'ctc-assignment', 'payroll', 'payroll-periods', 'payroll-process', 'payroll-history', 'payroll-reports', 'statutory-config', 'employee-tax', 'fnf'];
+const NO_EMPLOYEE = ['employees', 'attendance-dashboard', 'leave-approvals', 'reports-dashboard', 'muster-roll', 'scheduled-reports', 'users', 'org-settings', 'day-records', 'approval-workflows', 'audit-logs', 'system-settings', 'ctc-components', 'minimum-wage', 'formula-builder', 'calculation-preview', 'ctc-assignment', 'payroll', 'payroll-periods', 'payroll-process', 'payroll-history', 'payroll-reports', 'payroll-config', 'statutory-config', 'employee-tax', 'fnf'];
 
 const Shell: React.FC = () => {
   const { me, role, can } = useAuth();
@@ -112,6 +113,7 @@ const Shell: React.FC = () => {
   else if (key === 'payroll-reports') page = <PayrollReportsPage />;
   else if (key === 'fnf') page = seg[1] ? <FnfCasePage key={seg[1]} id={seg[1]} /> : <FnfPage />;
   else if (key === 'my-fnf') page = <MyFnfPage />;
+  else if (key === 'payroll-config') page = <PayrollConfigPage />;
   else if (key === 'statutory-config') page = <StatutoryConfigPage />;
   else if (key === 'employee-tax') page = <EmployeeTaxPage />;
   else if (key === 'separation') page = <SeparationPage />;

@@ -10,6 +10,7 @@ const { limiters } = require('../ratelimit');
 const { HttpError, bad, auth, can, audit, isId, esc, paging } = require('../lib');
 const P = require('../payroll');
 const O = require('../payrollOutputs');
+const PC = require('../payrollConfig');
 
 router.use(auth);
 router.use((req, res, next) => (req.method === 'GET' ? next() : limiters.write(req, res, next)));
@@ -42,7 +43,7 @@ const actionsFor = (s) => Object.keys(FLOW).filter((a) => FLOW[a].from.includes(
 const SUM_KEYS = ['records', 'grossEarnings', 'deductions', 'netPay', 'employerCost', 'employerContributions', 'arrears', 'recoveries', 'lopAmount'];
 const totalsOf = (s = {}) => Object.fromEntries(SUM_KEYS.map((k) => [k, s[k] ?? 0]));
 
-const periodView = (doc) => { const p = doc.toObject ? doc.toObject() : doc; return { id: p._id, payrollMonth: p.payrollMonth, financialYear: p.financialYear, startDate: ymd(p.startDate), endDate: ymd(p.endDate), cutoffDate: ymd(p.cutoffDate), paymentDate: ymd(p.paymentDate), status: p.status,
+const periodView = (doc) => { const p = doc.toObject ? doc.toObject() : doc; return { id: p._id, payrollMonth: p.payrollMonth, financialYear: p.financialYear, startDate: ymd(p.startDate), endDate: ymd(p.endDate), cutoffDate: ymd(p.cutoffDate), paymentDate: ymd(p.paymentDate), attendanceCutoff: ymd(p.attendanceCutoff), leaveCutoff: ymd(p.leaveCutoff), inputCutoff: ymd(p.inputCutoff), processingDate: ymd(p.processingDate), approvalDate: ymd(p.approvalDate), status: p.status,
   needsRecalc: !!p.needsRecalc, calcCount: p.calcCount || 0, lastCalculatedAt: p.lastCalculatedAt, lastCalculatedByName: p.lastCalculatedByName, summary: p.summary || {}, config: p.config, lastError: p.status === 'failed' ? p.lastError : undefined,
   reopened: (p.reopened || []).map((r, i) => ({ ...r, changes: (p.reopenChanges || []).filter((c) => c.reopenNo === i + 1) })), reopenActive: !!p.reopenActive,
   statusHistory: p.statusHistory || [], allowedActions: actionsFor(p.status), editable: EDITABLE.includes(p.status), readOnly: CLOSED_PERIOD.includes(p.status), createdByName: p.createdByName, createdAt: p.createdAt, updatedAt: p.updatedAt }; };
@@ -81,9 +82,11 @@ router.put('/config', manage, async (req, res) => {
   for (const k of ['comparisonThresholdPct', 'comparisonMinAmount']) if (!blank(b[k])) { d[k] = Number(b[k]); if (!Number.isFinite(d[k]) || d[k] < 0) errors[k] = 'Enter a number, 0 or more'; }
   if (typeof b.recoverBalanceOnExit === 'boolean') d.recoverBalanceOnExit = b.recoverBalanceOnExit;
   if (Object.keys(errors).length) throw bad(errors);
+  const before = cfgView(await P.getConfig(req.org));
   const c = await PayrollConfig.findOneAndUpdate({ organizationId: req.org }, { $set: d, $setOnInsert: { organizationId: req.org } }, { upsert: true, new: true, setDefaultsOnInsert: true }).lean();
   await PayrollPeriod.updateMany({ organizationId: req.org, status: { $in: ['calculated', 'under_review'] } }, { needsRecalc: true }); // calculated results no longer match the settings
   await audit(req, 'Payroll Configuration Updated', { detail: `Fields: ${Object.keys(d).join(', ')}` });
+  await PC.logChange(req, { configurationType: 'processing', configurationId: String(c._id), action: 'updated', previousValue: before, newValue: cfgView(c), status: 'active' });
   res.json(cfgView(c));
 });
 
@@ -97,9 +100,15 @@ router.get('/periods', view, async (req, res) => {
   res.json({ items: items.map(periodView), total, page, pages: Math.max(1, Math.ceil(total / limit)) });
 });
 
+// Optional calendar dates (Phase 6): a blank one is simply not set.
+const CAL = ['attendanceCutoff', 'leaveCutoff', 'inputCutoff', 'processingDate', 'approvalDate'];
+const calendarDates = (b, errors, d = {}) => { for (const k of CAL) if (b[k] !== undefined) { if (blank(b[k])) d[k] = null; else if (!(d[k] = dayOf(b[k]))) errors[k] = 'Use YYYY-MM-DD'; } return d; };
 router.post('/periods', manage, async (req, res) => {
   const b = req.body, errors = {};
-  const startDate = dayOf(b.startDate), endDate = dayOf(b.endDate), cutoffDate = dayOf(b.cutoffDate), paymentDate = dayOf(b.paymentDate);
+  const startDate = dayOf(b.startDate), endDate = dayOf(b.endDate), cutoffDate = dayOf(b.cutoffDate);
+  let paymentDate = dayOf(b.paymentDate);
+  if (!paymentDate && blank(b.paymentDate) && startDate && endDate) paymentDate = await PC.paymentDateFor(req.org, { startDate, endDate }); // the payment date rule decides
+  const extra = calendarDates(b, errors);
   if (!startDate) errors.startDate = 'Required (YYYY-MM-DD)';
   if (!endDate) errors.endDate = 'Required (YYYY-MM-DD)';
   if (!cutoffDate) errors.cutoffDate = 'Required (YYYY-MM-DD)';
@@ -108,6 +117,8 @@ router.post('/periods', manage, async (req, res) => {
   if (startDate && endDate && (endDate - startDate) / 864e5 > 61) errors.endDate = 'A payroll period is at most about two months';
   if (startDate && cutoffDate && cutoffDate < startDate) errors.cutoffDate = 'Must be on or after the start date';
   if (cutoffDate && paymentDate && paymentDate < cutoffDate) errors.paymentDate = 'Must be on or after the cutoff date';
+  for (const k of ['attendanceCutoff', 'leaveCutoff', 'inputCutoff']) if (extra[k] && startDate && extra[k] < startDate) errors[k] = 'Must be on or after the start date';
+  if (extra.approvalDate && extra.processingDate && extra.approvalDate < extra.processingDate) errors.approvalDate = 'Must be on or after the processing date';
   const month = str(b.payrollMonth, 7) || (startDate ? ymd(startDate).slice(0, 7) : '');
   if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(month)) errors.payrollMonth = 'Use YYYY-MM';
   const org = await require('../models').Organization.findById(req.org).select('financialYearStartMonth').lean();
@@ -117,12 +128,40 @@ router.post('/periods', manage, async (req, res) => {
   const clash = await PayrollPeriod.findOne({ organizationId: req.org, status: { $in: ACTIVE_PERIOD }, $or: [{ payrollMonth: month }, { startDate: { $lte: endDate }, endDate: { $gte: startDate } }] }).lean();
   if (clash) throw new HttpError(409, clash.payrollMonth === month ? `A payroll period for ${month} already exists` : `These dates overlap the payroll period for ${clash.payrollMonth} (${ymd(clash.startDate)} to ${ymd(clash.endDate)})`, { startDate: 'Overlaps an existing payroll period' });
   let p;
-  try { p = await PayrollPeriod.create({ organizationId: req.org, payrollMonth: month, financialYear: fy, startDate, endDate, cutoffDate, paymentDate, status: 'draft', createdBy: req.user._id, createdByName: req.user.name, statusHistory: [{ from: null, to: 'draft', at: new Date(), ...who(req) }] }); }
+  try { p = await PayrollPeriod.create({ organizationId: req.org, payrollMonth: month, financialYear: fy, startDate, endDate, cutoffDate, paymentDate, ...extra, status: 'draft', createdBy: req.user._id, createdByName: req.user.name, statusHistory: [{ from: null, to: 'draft', at: new Date(), ...who(req) }] }); }
   catch (e) { if (e.code === 11000) throw new HttpError(409, `A payroll period for ${month} already exists`); throw e; }
   await audited(req, p, 'Payroll Period Created', { detail: `Month: ${month}; ${ymd(startDate)} to ${ymd(endDate)}` });
   res.status(201).json(periodView(p));
 });
 
+// Edit a period's dates. A finalized or locked period cannot be changed here: it goes through the reopen process first.
+router.put('/periods/:id', manage, async (req, res) => {
+  const p = await loadPeriod(req);
+  if (CLOSED_PERIOD.includes(p.status)) throw new HttpError(423, `This payroll is ${p.status} and read-only. Reopen it to change its dates`);
+  if (!['draft', 'failed', 'calculated', 'under_review'].includes(p.status)) throw new HttpError(409, `A payroll that is ${p.status.replace('_', ' ')} cannot be edited`);
+  const b = req.body, errors = {}, d = calendarDates(b, errors);
+  for (const k of ['cutoffDate', 'paymentDate']) if (b[k] !== undefined && !(d[k] = dayOf(b[k]))) errors[k] = 'Required (YYYY-MM-DD)';
+  if (['startDate', 'endDate'].some((k) => b[k] !== undefined && b[k] !== ymd(p[k]))) {
+    if (p.status !== 'draft') errors.startDate = 'The period dates can only change while the payroll is a draft';
+    for (const k of ['startDate', 'endDate']) if (b[k] !== undefined && !(d[k] = dayOf(b[k]))) errors[k] = 'Required (YYYY-MM-DD)';
+  }
+  const m = { ...p.toObject(), ...d };
+  if (m.endDate < m.startDate) errors.endDate = 'Must be on or after the start date';
+  if (m.cutoffDate < m.startDate) errors.cutoffDate = 'Must be on or after the start date';
+  if (m.paymentDate < m.cutoffDate) errors.paymentDate = 'Must be on or after the cutoff date';
+  for (const k of ['attendanceCutoff', 'leaveCutoff', 'inputCutoff']) if (m[k] && m[k] < m.startDate) errors[k] = 'Must be on or after the start date';
+  if (Object.keys(errors).length) throw bad(errors);
+  if (d.startDate || d.endDate) {
+    const clash = await PayrollPeriod.findOne({ organizationId: req.org, _id: { $ne: p._id }, status: { $in: ACTIVE_PERIOD }, startDate: { $lte: m.endDate }, endDate: { $gte: m.startDate } }).lean();
+    if (clash) throw new HttpError(409, `These dates overlap the payroll period for ${clash.payrollMonth}`, { startDate: 'Overlaps an existing payroll period' });
+  }
+  const before = periodView(p), u = await PayrollPeriod.findOneAndUpdate({ _id: p._id, organizationId: req.org, status: p.status }, { $set: { ...d, ...(p.status !== 'draft' && { needsRecalc: true }) } }, { new: true });
+  if (!u) throw new HttpError(409, 'This payroll period just changed. Reload and try again');
+  const changed = Object.keys(d).filter((k) => ymd(d[k]) !== before[k]);
+  await audited(req, p, 'Payroll Period Dates Changed', { detail: `Fields: ${changed.join(', ') || 'none'}` });
+  await PC.logChange(req, { configurationType: 'calendar', configurationId: String(p._id), action: 'updated', previousValue: Object.fromEntries(changed.map((k) => [k, before[k]])), newValue: Object.fromEntries(changed.map((k) => [k, ymd(d[k])])), status: u.status, reason: str(b.reason) || undefined });
+  res.json(periodView(u));
+});
 router.get('/periods/:id', view, async (req, res) => res.json(periodView(await loadPeriod(req))));
 
 // ---------------------------------------------------------------- eligibility (shown before processing)
@@ -221,6 +260,10 @@ router.post('/periods/:id/finalize', manage, async (req, res) => {
     if ((b.remaining != null && b.remaining <= 0) || ended) await PayrollRecovery.updateOne({ _id: r._id, organizationId: req.org }, { status: 'completed', $push: { history: { at: now, byName: req.user.name, action: `Completed with the ${p.payrollMonth} payroll` } } });
   }
   await audited(req, p, 'Payroll Finalized');
+  if ((await PC.resolve(req.org, 'lock', p.startDate)).data.lockAfterFinalization) { // Phase 6 lock configuration
+    await move(req, u, 'lock', { reason: 'Locked automatically after finalization (payroll configuration)' });
+    await audited(req, p, 'Payroll Locked', { reason: 'Automatic: lock after finalization' });
+  }
   res.json(periodView(await loadPeriod(req))); // re-read: the audit above adds to the reopen log
 });
 router.post('/periods/:id/lock', manage, async (req, res) => {
@@ -230,8 +273,10 @@ router.post('/periods/:id/lock', manage, async (req, res) => {
   res.json(periodView(u));
 });
 router.post('/periods/:id/reopen', manage, async (req, res) => {
-  const p = await loadPeriod(req), reason = reasonOf(req, 5), now = new Date();
-  const u = await move(req, p, 'reopen', { reason, set: { needsRecalc: false, reopenActive: true } });
+  const p = await loadPeriod(req), now = new Date(), L = (await PC.resolve(req.org, 'lock', p.startDate)).data;
+  if (!L.allowReopen) throw new HttpError(403, 'Reopening a finalized payroll is turned off in the payroll lock configuration');
+  const reason = L.reopenReasonRequired ? reasonOf(req, 5) : str(req.body?.reason) || 'No reason given';
+  const u = await move(req, p, 'reopen', { reason, set: { needsRecalc: !!L.recalculateAfterReopen, reopenActive: true } });
   await PayrollPeriod.updateOne({ _id: p._id, organizationId: req.org }, { $push: { reopened: { at: now, ...who(req), reason, previousStatus: p.status, previousSummary: totalsOf(p.summary) } } });
   await PayrollRecord.updateMany({ organizationId: req.org, payrollPeriodId: p._id }, { finalized: false, finalizedAt: null });
   await PayrollStatutoryRecord.updateMany({ organizationId: req.org, payrollPeriodId: p._id }, { finalized: false });
@@ -239,7 +284,7 @@ router.post('/periods/:id/reopen', manage, async (req, res) => {
   await PayrollRecovery.updateMany({ organizationId: req.org, 'applied.payrollPeriodId': p._id }, { $set: { 'applied.$[a].finalized': false } }, { arrayFilters: [{ 'a.payrollPeriodId': p._id }] });
   await PayrollRecovery.updateMany({ organizationId: req.org, 'applied.payrollPeriodId': p._id, status: 'completed' }, { status: 'active', $push: { history: { at: now, byName: req.user.name, action: `Reopened with the ${p.payrollMonth} payroll`, reason } } });
   await audit(req, 'Payroll Reopened', { payrollMonth: p.payrollMonth, reason, detail: `Previous status: ${p.status}` });
-  await O.outdate(req.org, p._id, 'Payroll reopened; outputs must be generated again');
+  if (L.regenerateOutputsAfterReopen) await O.outdate(req.org, p._id, 'Payroll reopened; outputs must be generated again');
   res.json(periodView(await PayrollPeriod.findById(u._id)));
 });
 router.post('/periods/:id/cancel', manage, async (req, res) => {
@@ -326,6 +371,12 @@ const inputView = (i) => ({ id: i._id, employeeId: i.employeeId, employeeCode: i
   reason: i.reason, remarks: i.remarks, description: i.description, data: i.data, voided: !!i.voided, voidReason: i.voidReason, history: i.history || [], createdByName: i.createdByName, createdAt: i.createdAt, updatedByName: i.updatedByName, updatedAt: i.updatedAt });
 const editable = (p) => { if (!EDITABLE.includes(p.status)) throw new HttpError(423, CLOSED_PERIOD.includes(p.status) ? `This payroll is ${p.status} and read-only. Reopen it to make changes` : `Payroll inputs cannot be changed while the payroll is ${p.status.replace('_', ' ')}`); };
 const touched = (req, p) => (['draft', 'failed'].includes(p.status) ? null : PayrollPeriod.updateOne({ _id: p._id, organizationId: req.org }, { needsRecalc: true }));
+// Phase 6 cut-offs: refuse (409) or warn about a change made after the configured cut-off for its category.
+const cutoff = async (req, p, category) => {
+  const c = await PC.checkCutoff(req.org, p, category);
+  if (c.status === 'block') throw new HttpError(409, c.message, { cutoff: c.message });
+  return c.status === 'warn' ? c.message : undefined;
+};
 const earningComponent = async (req, code) => CtcComponent.findOne({ organizationId: req.org, code: str(code, 30).toUpperCase(), type: 'earning' }).lean();
 const INPUT_ACTION = { manual_adjustment: 'Payroll Manual Adjustment', statutory_adjustment: 'Payroll Statutory Adjustment', lop_override: 'Payroll LOP Override' };
 
@@ -385,11 +436,12 @@ router.post('/periods/:id/inputs', manage, async (req, res) => {
   const reason = str(b.reason);
   if (NEEDS_REASON.includes(b.type) && reason.length < 3) errors.reason = 'A reason is required for this input';
   if (Object.keys(errors).length) throw bad(errors);
+  const warning = await cutoff(req, p, PC.categoryOf(b.type));
   if (b.type === 'lop_override') await PayrollInput.updateMany({ organizationId: req.org, payrollPeriodId: p._id, employeeId: e._id, type: 'lop_override', voided: { $ne: true } }, { voided: true, voidedAt: new Date(), voidedByName: req.user.name, voidReason: 'Replaced by a newer LOP override' });
   const i = await PayrollInput.create({ organizationId: req.org, payrollPeriodId: p._id, employeeId: e._id, employeeCode: e.employeeId, type: b.type, source: 'manual', ...(b.type === 'statutory_adjustment' && { target: b.target }), ...d, reason: reason || undefined, createdBy: req.user._id, createdByName: req.user.name });
   await touched(req, p);
   await audited(req, p, INPUT_ACTION[b.type] ? `${INPUT_ACTION[b.type]} Added` : 'Payroll Input Added', { employee: e, detail: `Type: ${b.type}${b.type === 'statutory_adjustment' ? `; Item: ${b.target}` : ''}${d.componentCode ? `; Component: ${d.componentCode}` : ''}`, reason });
-  res.status(201).json(inputView(i));
+  res.status(201).json({ ...inputView(i), warning });
 });
 router.put('/periods/:id/inputs/:inputId', manage, async (req, res) => {
   const p = await loadPeriod(req); editable(p);
@@ -399,6 +451,7 @@ router.put('/periods/:id/inputs/:inputId', manage, async (req, res) => {
   const errors = {}, d = await parseInput(req, req.body, errors, { creating: false, type: i.type });
   const reason = reasonOf(req); // a change always needs a reason
   if (Object.keys(errors).length) throw bad(errors);
+  const warning = await cutoff(req, p, PC.categoryOf(i.type));
   const changed = Object.keys(d).filter((k) => JSON.stringify(d[k] ?? null) !== JSON.stringify(i[k] ?? null));
   i.history.push({ at: new Date(), byName: req.user.name, amount: i.amount, remarks: i.remarks, reason, effectiveDate: i.effectiveDate });
   Object.assign(i, d, { updatedBy: req.user._id, updatedByName: req.user.name, reason: NEEDS_REASON.includes(i.type) ? reason : i.reason });
@@ -406,13 +459,14 @@ router.put('/periods/:id/inputs/:inputId', manage, async (req, res) => {
   await touched(req, p);
   const e = await Employee.findOne({ _id: i.employeeId, organizationId: req.org });
   await audited(req, p, INPUT_ACTION[i.type] ? `${INPUT_ACTION[i.type]} Changed` : 'Payroll Input Changed', { employee: e, detail: `Type: ${i.type}; Fields: ${changed.join(', ') || 'none'}`, reason });
-  res.json(inputView(i));
+  res.json({ ...inputView(i), warning });
 });
 router.delete('/periods/:id/inputs/:inputId', manage, async (req, res) => {
   const p = await loadPeriod(req); editable(p);
   const i = isId(req.params.inputId) && (await PayrollInput.findOne({ _id: req.params.inputId, organizationId: req.org, payrollPeriodId: p._id, voided: { $ne: true } }));
   if (!i) throw new HttpError(404, 'Payroll input not found');
   if (i.source === 'system') throw new HttpError(409, 'System inputs cannot be removed; they are rebuilt by every calculation');
+  await cutoff(req, p, PC.categoryOf(i.type));
   const reason = NEEDS_REASON.includes(i.type) ? reasonOf(req) : str(req.body?.reason) || undefined;
   Object.assign(i, { voided: true, voidedAt: new Date(), voidedByName: req.user.name, voidReason: reason }); await i.save(); // kept, never deleted: the audit trail needs it
   await touched(req, p);
@@ -487,10 +541,12 @@ router.post('/periods/:id/arrears', manage, async (req, res) => {
   const reason = str(b.reason); if (reason.length < 3) errors.reason = 'A reason is required';
   if (d.effectiveFrom && d.effectiveFrom > p.payrollMonth) errors.effectiveFrom = 'An arrear relates to this or an earlier month';
   if (Object.keys(errors).length) throw bad(errors);
+  if (d.componentCode) { const c = await CtcComponent.findOne({ organizationId: req.org, code: d.componentCode }).select('payrollBehavior').lean(); if (c && PC.behaviorOf(c).arrearApplicable === false) throw bad({ componentCode: 'Arrears are not allowed for this component (see Payroll Configuration)' }); }
+  const warning = await cutoff(req, p, 'arrears');
   const a = await PayrollArrear.create({ organizationId: req.org, employeeId: e._id, employeeCode: e.employeeId, payrollPeriodId: p._id, payrollMonth: p.payrollMonth, ...d, reason, source: 'manual', status: 'pending', history: [{ at: new Date(), byName: req.user.name, action: 'Added', amount: d.amount, reason }], createdBy: req.user._id, createdByName: req.user.name });
   await touched(req, p);
   await audited(req, p, 'Payroll Arrear Added', { employee: e, detail: `Type: ${d.arrearType}${d.componentCode ? `; Component: ${d.componentCode}` : ''}`, reason });
-  res.status(201).json(arrearView(a));
+  res.status(201).json({ ...arrearView(a), warning });
 });
 const loadArrear = async (req, p) => {
   const a = isId(req.params.aid) && (await PayrollArrear.findOne({ _id: req.params.aid, organizationId: req.org, payrollPeriodId: p._id }));

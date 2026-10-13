@@ -75,7 +75,7 @@ export const PayrollDashboardPage: React.FC = () => {
 // ---------------------------------------------------------------- Periods
 const PeriodForm: React.FC<{ onClose: () => void; onSaved: () => void }> = ({ onClose, onSaved }) => {
   const toast = useToast();
-  const [f, setF] = useState<Row>({ payrollMonth: '', financialYear: '', startDate: '', endDate: '', cutoffDate: '', paymentDate: '' });
+  const [f, setF] = useState<Row>({ payrollMonth: '', financialYear: '', startDate: '', endDate: '', cutoffDate: '', paymentDate: '', attendanceCutoff: '', leaveCutoff: '', inputCutoff: '', processingDate: '', approvalDate: '' });
   const [errors, setErrors] = useState<Record<string, string>>({}), [busy, setBusy] = useState(false);
   const set = (k: string, v: string) => { setF((x) => ({ ...x, [k]: v })); setErrors((e) => ({ ...e, [k]: '' })); };
   const save = async (e: React.FormEvent) => {
@@ -86,7 +86,7 @@ const PeriodForm: React.FC<{ onClose: () => void; onSaved: () => void }> = ({ on
   return (
     <Modal title="New payroll period" onClose={onClose}>
       <form onSubmit={save} className="space-y-4" noValidate>
-        <div className="grid grid-cols-2 gap-3">{inp('payrollMonth', 'Payroll month', 'text', 'Default: the start date’s month')}{inp('financialYear', 'Financial year', 'text', 'Default: from the start date')}{inp('startDate', 'Start date')}{inp('endDate', 'End date')}{inp('cutoffDate', 'Payroll cutoff date')}{inp('paymentDate', 'Payment date')}</div>
+        <div className="grid grid-cols-2 gap-3">{inp('payrollMonth', 'Payroll month', 'text', 'Default: the start date’s month')}{inp('financialYear', 'Financial year', 'text', 'Default: from the start date')}{inp('startDate', 'Start date')}{inp('endDate', 'End date')}{inp('cutoffDate', 'Payroll cutoff date')}{inp('paymentDate', 'Payment date', 'date', 'Blank: set by the payment date rule')}{inp('attendanceCutoff', 'Attendance cut-off', 'date', 'Optional')}{inp('leaveCutoff', 'Leave cut-off', 'date', 'Optional')}{inp('inputCutoff', 'Payroll input cut-off', 'date', 'Optional')}{inp('processingDate', 'Processing date', 'date', 'Optional')}{inp('approvalDate', 'Approval date', 'date', 'Optional')}</div>
         <div className="flex justify-end gap-2"><button type="button" className={btnGhost} onClick={onClose}>Cancel</button><button className={btnPrimary} disabled={busy}>Create period</button></div>
       </form>
     </Modal>
