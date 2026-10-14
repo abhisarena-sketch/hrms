@@ -193,7 +193,9 @@ router.put('/employees/:id/eligibility', manage, async (req, res) => {
 const runCalc = async (req, p, action) => {
   const reason = str(req.body?.reason) || undefined, recalculation = action === 'recalculate';
   if (recalculation && !FLOW.recalculate.from.includes(p.status)) throw new HttpError(409, `A ${statusText(p.status)} payroll cannot be recalculated${CLOSED_PERIOD.includes(p.status) ? '. Reopen it first' : p.status === 'approved' ? '. Return it to review first' : ''}`);
-  const locked = await move(req, p, action, { reason });
+  let locked;
+  try { if (!recalculation) await PC.periodGuard(req.org, p); locked = await move(req, p, action, { reason }); } // Phase 9: invalid, overlapping, duplicate, closed: refused and audited
+  catch (e) { if (e instanceof HttpError) await audit(req, 'Payroll Processing Blocked', { payrollMonth: p.payrollMonth, detail: `Action: ${action}; ${e.message}`.slice(0, 280) }); throw e; }
   let out;
   try { out = await P.processPeriod(req.org, locked, req.user, { reason }); }
   catch (e) {
@@ -377,11 +379,7 @@ const inputView = (i) => ({ id: i._id, employeeId: i.employeeId, employeeCode: i
 const editable = (p) => { if (!EDITABLE.includes(p.status)) throw new HttpError(423, CLOSED_PERIOD.includes(p.status) ? `This payroll is ${p.status} and read-only. Reopen it to make changes` : `Payroll inputs cannot be changed while the payroll is ${p.status.replace('_', ' ')}`); };
 const touched = (req, p) => (['draft', 'failed'].includes(p.status) ? null : PayrollPeriod.updateOne({ _id: p._id, organizationId: req.org }, { needsRecalc: true }));
 // Phase 6 cut-offs: refuse (409) or warn about a change made after the configured cut-off for its category.
-const cutoff = async (req, p, category) => {
-  const c = await PC.checkCutoff(req.org, p, category);
-  if (c.status === 'block') throw new HttpError(409, c.message, { cutoff: c.message });
-  return c.status === 'warn' ? c.message : undefined;
-};
+const cutoff = (req, p, category, employee) => PC.lateChange(req, p, category, { employee }); // Phase 9: warn / block / Super Admin override, audited
 const earningComponent = async (req, code) => CtcComponent.findOne({ organizationId: req.org, code: str(code, 30).toUpperCase(), type: 'earning' }).lean();
 const INPUT_ACTION = { manual_adjustment: 'Payroll Manual Adjustment', statutory_adjustment: 'Payroll Statutory Adjustment', lop_override: 'Payroll LOP Override' };
 
@@ -640,10 +638,11 @@ router.post('/recoveries', manage, async (req, res) => {
   const reason = str(b.reason); if (reason.length < 3) errors.reason = 'A reason is required';
   if (Object.keys(errors).length) throw bad(errors);
   if (d.startMonth && await PayrollPeriod.exists({ organizationId: req.org, payrollMonth: d.startMonth, status: { $in: CLOSED_PERIOD } })) throw bad({ startMonth: `The ${d.startMonth} payroll is finalized; start from a later month` });
+  const rp = d.startMonth && await PayrollPeriod.findOne({ organizationId: req.org, payrollMonth: d.startMonth, status: { $in: ACTIVE_PERIOD } }), warning = rp ? await cutoff(req, rp, 'recoveries', e) : undefined;
   const r = await PayrollRecovery.create({ organizationId: req.org, employeeId: e._id, employeeCode: e.employeeId, ...d, reason, status: 'active', history: [{ at: new Date(), byName: req.user.name, action: 'Added', reason }], createdBy: req.user._id, createdByName: req.user.name });
   await staleFrom(req, d.startMonth);
   await audit(req, 'Payroll Recovery Added', { employee: e, detail: `Type: ${d.recoveryType}; Mode: ${d.mode}`, reason });
-  res.status(201).json(recoveryView(r));
+  res.status(201).json({ ...recoveryView(r), warning });
 });
 const loadRecovery = async (req) => {
   const r = isId(req.params.rid) && (await PayrollRecovery.findOne({ _id: req.params.rid, organizationId: req.org }));

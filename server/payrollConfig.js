@@ -3,8 +3,9 @@
 // as versioned, effective-dated documents, and it reads the configuration that already lives elsewhere (CTC components, statutory rules, minimum-wage
 // rules, FnF settings, payroll settings) without copying it. It calculates nothing: payroll.js asks `effective()` which version applies to a period
 // and keeps doing the calculation. Every version a payroll run used is returned by `refsOf()` and stored with the run.
-const { PayrollConfiguration, PayrollRuleVersion, PayrollConfig, PayrollPeriod, StatutoryRule, PfConfig, WageRule, CtcComponent, FnfConfig, LeaveType, Employee,
-  PROMETHOD, PAYROLL_CONFIG_TYPES, CLOSED_PERIOD, FORMER } = require('./models');
+const { PayrollConfiguration, PayrollRuleVersion, PayrollConfig, PayrollPeriod, StatutoryRule, PfConfig, WageRule, CtcComponent, FnfConfig, LeaveType, Employee, Notification, Organization,
+  PROMETHOD, PAYROLL_CONFIG_TYPES, CLOSED_PERIOD, ACTIVE_PERIOD, FORMER } = require('./models');
+const { HttpError, audit } = require('./lib');
 const S = require('./statutory');
 
 const ymd = (d) => new Date(d).toISOString().slice(0, 10);
@@ -126,6 +127,90 @@ const checkCutoff = async (orgId, period, category, now = new Date()) => {
 };
 
 // ---------------------------------------------------------------------------------------------
+// Phase 9: late changes, overrides, deadlines, period controls. Built on checkCutoff and the period's own calendar dates: no second calendar,
+// no hardcoded date. The record being changed is never rewritten here; every late change is audited with its category, cut-off and outcome.
+// ---------------------------------------------------------------------------------------------
+// A cut-off override: only a Super Admin, and only with a reason. Returns null when the request does not ask for one.
+const overrideOf = (req) => {
+  if (req.body?.cutoffOverride !== true) return null;
+  if (req.role !== 'super_admin') throw new HttpError(403, 'Only a Super Admin can override a payroll cut-off');
+  const reason = String(req.body.cutoffOverrideReason ?? '').trim().slice(0, 300);
+  if (reason.length < 3) throw new HttpError(400, 'Validation failed', { cutoffOverrideReason: 'A reason of at least 3 characters is required to override a cut-off' });
+  return { reason };
+};
+const LATE_ACTION = { warn: 'Payroll Late Change Warned', block: 'Payroll Late Change Blocked', override: 'Payroll Cut-off Override' };
+const lateAudit = (req, p, category, c, kind, { employee, reason, count } = {}) => audit(req, LATE_ACTION[kind],
+  { employee, payrollMonth: p.payrollMonth, reason, detail: `Category: ${category}; Cut-off: ${c.date}; Rule: ${kind === 'override' ? 'block' : kind}${count > 1 ? `; Rows: ${count}` : ''}` });
+// Enforces the configured rule for one change in `category` on period `p`: nothing when on time or allowed, a warning string when the rule warns,
+// a 409 when it blocks (unless a valid override is given). Returns the warning text, if any.
+const lateChange = async (req, p, category, { employee, override = overrideOf(req) } = {}) => {
+  const c = await checkCutoff(req.org, p, category);
+  if (c.status === 'ok') return undefined;
+  if (c.status === 'warn') { await lateAudit(req, p, category, c, 'warn', { employee }); return c.message; }
+  if (override) { await lateAudit(req, p, category, c, 'override', { employee, reason: override.reason }); return `${c.message}; allowed by Super Admin override`; }
+  await lateAudit(req, p, category, c, 'block', { employee });
+  throw new HttpError(409, c.message, { cutoff: c.message });
+};
+// The period whose dates contain `date`, for changes made outside payroll (attendance, leave, salary revisions).
+const periodOn = (orgId, date) => PayrollPeriod.findOne({ organizationId: orgId, status: { $in: ACTIVE_PERIOD }, startDate: { $lte: new Date(date) }, endDate: { $gte: new Date(date) } }).lean();
+const lateChangeOn = async (req, date, category, opts) => { const p = date && await periodOn(req.org, date); return p ? lateChange(req, p, category, opts) : undefined; };
+// A change spanning several days (leave): one check per payroll period the days fall in.
+const lateChangeDates = async (req, dates, category, opts) => {
+  const seen = new Set(), out = [];
+  for (const d of dates) { const p = await periodOn(req.org, d); if (p && !seen.has(String(p._id))) { seen.add(String(p._id)); out.push(await lateChange(req, p, category, opts)); } }
+  return out.find(Boolean);
+};
+// Rows checked in bulk (import, manual entry): one audit entry per period, category and outcome.
+const auditLateRows = async (req, rows, override) => {
+  const groups = new Map();
+  for (const r of rows) for (const l of r.late || []) { const k = `${l.month}|${l.category}|${l.kind}`; (groups.get(k) || groups.set(k, { ...l, count: 0 }).get(k)).count++; }
+  for (const g of groups.values()) await lateAudit(req, { payrollMonth: g.month }, g.category, { date: g.date }, g.kind, { reason: g.kind === 'override' ? override?.reason : undefined, count: g.count });
+};
+
+const MILESTONES = [['attendance', 'Attendance cut-off', 'cutoff', 'attendance'], ['leave', 'Leave cut-off', 'cutoff', 'leave'], ['inputs', 'Payroll input cut-off', 'cutoff', 'payrollInputs'], ['salary', 'Salary revision cut-off', 'cutoff', 'salaryChanges'],
+  ['processing', 'Payroll processing', 'action', 'processingDate'], ['approval', 'Payroll approval', 'action', 'approvalDate'], ['payment', 'Salary payment', 'action', 'paymentDate']];
+const PROCESSED = ['calculated', 'under_review', 'approved', 'finalized', 'locked'], APPROVED = ['approved', 'finalized', 'locked'], PAID = ['finalized', 'locked'];
+// Every deadline of a period with its state: done, upcoming (within `soon` days), overdue (an action not done by its date) or passed (a cut-off that has gone by).
+const deadlinesOf = async (orgId, p, now = new Date(), soon = 3) => {
+  const rules = (await resolve(orgId, 'cutoffs', new Date(p.startDate))).data, today = ymd(now), out = [];
+  for (const [key, label, kind, src] of MILESTONES) {
+    const date = kind === 'cutoff' ? cutoffDate(p, src, rules[src] || {}) : p[src];
+    if (!date) continue;
+    const done = kind === 'cutoff' || key === 'processing' ? PROCESSED.includes(p.status) : key === 'approval' ? APPROVED.includes(p.status) : key === 'payment' ? PAID.includes(p.status) : false;
+    const d = ymd(date), days = Math.round((day(d) - day(today)) / 864e5);
+    const state = done ? 'done' : days < 0 ? (kind === 'cutoff' ? 'passed' : 'overdue') : days <= soon ? 'due_soon' : 'upcoming';
+    out.push({ key, label, date: d, daysLeft: days, state, ...(kind === 'cutoff' && { action: (rules[src] || {}).action || 'allow' }) });
+  }
+  return out.sort((a, b) => a.date.localeCompare(b.date));
+};
+// Deadlines for the periods that are still live (the dashboard), most recent first.
+const deadlinesFor = async (orgId, now = new Date()) => {
+  const periods = await PayrollPeriod.find({ organizationId: orgId, status: { $nin: ['cancelled', 'locked'] } }).sort({ startDate: -1 }).limit(3).lean();
+  return Promise.all(periods.map(async (p) => ({ periodId: p._id, payrollMonth: p.payrollMonth, status: p.status, items: await deadlinesOf(orgId, p, now) })));
+};
+// In-app alerts reuse the Notification collection (visible to admins). One per period, milestone and state: running it again adds nothing.
+const syncAlerts = async (orgId, now = new Date()) => {
+  let created = 0;
+  for (const per of await deadlinesFor(orgId, now)) for (const i of per.items) {
+    if (!['due_soon', 'overdue', 'passed'].includes(i.state)) continue;
+    const title = `Payroll ${per.payrollMonth}: ${i.label} ${i.state === 'due_soon' ? 'is due soon' : i.state === 'passed' ? 'has passed' : 'is overdue'}`, message = `${i.label} ${i.state === 'due_soon' ? 'falls' : 'fell'} on ${i.date}.`;
+    if (await Notification.exists({ organizationId: orgId, audience: 'admins', title })) continue;
+    await Notification.create({ organizationId: orgId, audience: 'admins', title, message, at: now }); created++;
+  }
+  return created;
+};
+// Runs for every organization (the scheduled job).
+const syncAllAlerts = async () => { for (const o of await Organization.find().select('_id').lean()) await syncAlerts(o._id); };
+
+// Whether payroll may be processed for this period at all: valid dates, no other live period for the same month or dates. Closed and cancelled
+// periods are refused by the status flow itself (the reopen workflow is the only way back).
+const periodGuard = async (orgId, p) => {
+  if (!(new Date(p.endDate) >= new Date(p.startDate)) || !p.payrollMonth) throw new HttpError(409, 'This payroll period has invalid dates; correct them before processing');
+  const other = await PayrollPeriod.findOne({ organizationId: orgId, _id: { $ne: p._id }, status: { $in: ACTIVE_PERIOD }, $or: [{ payrollMonth: p.payrollMonth }, { startDate: { $lte: p.endDate }, endDate: { $gte: p.startDate } }] }).select('payrollMonth status').lean();
+  if (other) throw new HttpError(409, other.payrollMonth === p.payrollMonth ? `Payroll for ${p.payrollMonth} already exists in another period (${other.status.replace('_', ' ')}); it cannot be processed twice` : `This period overlaps the payroll period for ${other.payrollMonth}; correct the dates before processing`);
+};
+
+// ---------------------------------------------------------------------------------------------
 // Versions: validation, activation, preview, history
 // ---------------------------------------------------------------------------------------------
 const validateVersion = async (orgId, type, doc) => {
@@ -225,4 +310,4 @@ const checkAll = async (orgId) => {
 };
 
 module.exports = { FREQUENCIES, PAYMENT_MODES, ROUND_METHODS, CUT_ACTIONS, CUT_CATEGORIES, PRORATION_CASES, LOCK_FLAGS, LABELS, BEHAVIOR_FLAGS, DEFAULTS, normalize, resolve, effective, refsOf, basisFor, roundTo, paymentDateFor, categoryOf, checkCutoff,
-  validateVersion, preview, diff, logChange, behaviorOf, normalizeBehavior, statutoryUse, checkAll, ymd, day, addDays, isDay };
+  overrideOf, lateChange, lateChangeOn, lateChangeDates, periodOn, auditLateRows, deadlinesOf, deadlinesFor, syncAlerts, syncAllAlerts, periodGuard, validateVersion, preview, diff, logChange, behaviorOf, normalizeBehavior, statutoryUse, checkAll, ymd, day, addDays, isDay };

@@ -185,9 +185,11 @@ const Inputs: React.FC<{ period: Row; onChanged: () => void }> = ({ period, onCh
   const [f, setF] = useState<Row>(blank), [errors, setErrors] = useState<Record<string, string>>({}), [busy, setBusy] = useState(false), [rm, setRm] = useState<Row | null>(null), [edit, setEdit] = useState<Row | null>(null);
   const open = !!period.editable;
   const name = (id: string) => emps.data?.items.find((e: Row) => e.id === id);
+  const [late, setLate] = useState<string | null>(null); // the cut-off message when the rule blocks and a Super Admin may override it
+  const send = async (extra: Row = {}) => { await api(`/payroll/periods/${period.id}/inputs`, 'POST', { ...f, ...extra }); toast('Payroll input added'); setF({ ...blank, employeeId: f.employeeId }); reload(); onChanged(); };
   const add = async (e: React.FormEvent) => {
     e.preventDefault(); setBusy(true); setErrors({});
-    try { await api(`/payroll/periods/${period.id}/inputs`, 'POST', f); toast('Payroll input added'); setF({ ...blank, employeeId: f.employeeId }); reload(); onChanged(); } catch (x) { if (x instanceof ApiError && x.fields) setErrors(x.fields); toast(failMsg(x), 'error'); } finally { setBusy(false); }
+    try { await send(); } catch (x) { if (x instanceof ApiError && x.fields?.cutoff) setLate(x.fields.cutoff); else { if (x instanceof ApiError && x.fields) setErrors(x.fields); toast(failMsg(x), 'error'); } } finally { setBusy(false); }
   };
   return (
     <div className="space-y-3">
@@ -218,6 +220,7 @@ const Inputs: React.FC<{ period: Row; onChanged: () => void }> = ({ period, onCh
           </table></div>)}
       </div>
       {rm && <ReasonModal title="Remove payroll input" label="Reason" confirm="Remove" danger required={NEEDS_REASON.includes(rm.type)} onClose={() => setRm(null)} onSubmit={async (reason) => { await api(`/payroll/periods/${period.id}/inputs/${rm.id}`, 'DELETE', { reason }); toast('Payroll input removed'); reload(); onChanged(); }} />}
+      {late && <ReasonModal title="Past the payroll cut-off" label={`${late}. Enter the reason to override it`} confirm="Override and add" required onClose={() => setLate(null)} onSubmit={async (reason) => { await send({ cutoffOverride: true, cutoffOverrideReason: reason }); }} />}
       {edit && <EditInputModal period={period} input={edit} onClose={() => setEdit(null)} onSaved={() => { setEdit(null); reload(); onChanged(); }} />}
       <SystemInputs period={period} />
     </div>

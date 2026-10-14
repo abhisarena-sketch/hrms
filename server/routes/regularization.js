@@ -7,6 +7,7 @@ const { limiters } = require('../ratelimit');
 const { HttpError, bad, auth, audit, isId, paging } = require('../lib');
 const storage = require('../storage');
 const A = require('../attendance');
+const PC = require('../payrollConfig'); // Phase 9: payroll cut-offs apply to late attendance, leave and salary changes
 
 router.use(auth, (req, res, next) => (req.method === 'GET' ? next() : limiters.write(req, res, next)), express.json({ limit: '8mb' }));
 
@@ -134,6 +135,7 @@ const decide = (verdict) => async (req, res) => {
   if (!canDecide(req, r)) throw new HttpError(r.status !== 'pending' ? 409 : 403, r.status !== 'pending' ? `This request is already ${r.status}` : 'You cannot decide this request');
   const now = new Date(), comment = String(req.body.comment || '').trim().slice(0, 300) || undefined;
   if (verdict === 'approved') await A.assertUnlocked(await A.loadCtx(req.org), A.ymdOf(r.date)); // a locked day cannot be changed, so nothing is approved into it
+  if (verdict === 'approved') await PC.lateChangeOn(req, A.ymdOf(r.date), 'attendance', { employee: emp }); // after the payroll attendance cut-off: warn, block, or Super Admin override
   if (verdict === 'rejected' && !comment) throw bad({ comment: 'Give a reason for rejecting' });
   // HR/Admin decide for every remaining level; others decide only their own
   const targets = HR.includes(req.role) ? r.levels.filter((l) => l.status === 'pending') : [current(r)];

@@ -6,6 +6,7 @@ const { HttpError } = require('../lib');
 const { accrueAll } = require('../leave');
 const { syncDue } = require('../integrations/sync');
 const { runDue } = require('../reportSchedule');
+const { syncAllAlerts } = require('../payrollConfig');
 
 const same = (a, b) => a.length === b.length && crypto.timingSafeEqual(Buffer.from(a), Buffer.from(b));
 
@@ -13,7 +14,7 @@ router.get('/', async (req, res) => {
   const secret = process.env.CRON_SECRET || '';
   if (!secret || !same(String(req.headers.authorization || ''), `Bearer ${secret}`)) throw new HttpError(401, 'Unauthorized');
   const out = {};
-  for (const [name, job] of Object.entries({ leaveAccrual: accrueAll, integrationSync: syncDue, reports: runDue })) {
+  for (const [name, job] of Object.entries({ leaveAccrual: accrueAll, integrationSync: syncDue, reports: runDue, payrollDeadlines: syncAllAlerts })) {
     try { await job(); out[name] = 'ok'; } catch (e) { console.error(`cron ${name} failed:`, e.message); out[name] = 'failed'; }
   }
   res.json(out);

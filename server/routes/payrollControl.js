@@ -3,7 +3,7 @@
 // It never calculates or changes payroll. Approval, finalization and reopening are the existing payroll routes; they consult payrollControl.gate()
 // so a started reconciliation cannot be skipped. Every query carries organizationId from the session; audit entries name types and counts, never amounts or identity numbers.
 const router = require('express').Router();
-const { PayrollPeriod, PayrollRecord, PayrollException, PayrollConfig, PayrollReconRun, PayrollReconException, Employee, NON_DISMISSIBLE: CALC_NON_DISMISSIBLE, CLOSED_PERIOD, RECON_STATUSES } = require('../models');
+const { PayrollPeriod, PayrollRecord, PayrollException, PayrollConfig, PayrollReconRun, PayrollReconException, Employee, AuditLog, NON_DISMISSIBLE: CALC_NON_DISMISSIBLE, CLOSED_PERIOD, RECON_STATUSES } = require('../models');
 const { limiters } = require('../ratelimit');
 const { HttpError, bad, auth, can, audit, isId, esc, paging } = require('../lib');
 const P = require('../payroll');
@@ -40,6 +40,21 @@ router.put('/settings', async (req, res) => {
   await PayrollConfig.updateOne({ organizationId: req.org }, { $set: { requireReconciliation: req.body.requireReconciliation } });
   await audit(req, 'Payroll Reconciliation Setting Changed', { detail: `Field: requireReconciliation; ${req.body.requireReconciliation ? 'on' : 'off'}`, reason });
   res.json({ requireReconciliation: req.body.requireReconciliation });
+});
+
+// ---------------------------------------------------------------- Phase 9: deadlines, alerts and the late-change trail (the calendar and cut-off rules are Phase 6's)
+const PC = require('../payrollConfig');
+router.get('/deadlines', async (req, res) => {
+  const periods = await PC.deadlinesFor(req.org);
+  await PC.syncAlerts(req.org); // in-app alerts go to the existing notifications
+  const all = periods.flatMap((p) => p.items.map((i) => ({ ...i, payrollMonth: p.payrollMonth })));
+  res.json({ periods, overdue: all.filter((i) => i.state === 'overdue'), dueSoon: all.filter((i) => i.state === 'due_soon'), passed: all.filter((i) => i.state === 'passed') });
+});
+const LATE_ACTIONS = ['Payroll Late Change Warned', 'Payroll Late Change Blocked', 'Payroll Cut-off Override', 'Payroll Processing Blocked', 'Payroll Reopened'];
+router.get('/late-changes', async (req, res) => {
+  const { limit, skip } = paging({ limit: 50, ...req.query }, 200);
+  const f = { organizationId: req.org, action: { $in: LATE_ACTIONS }, ...(req.query.payrollMonth && { payrollMonth: str(req.query.payrollMonth, 7) }) };
+  res.json({ items: await AuditLog.find(f).sort({ at: -1 }).skip(skip).limit(limit).lean() });
 });
 
 // ---------------------------------------------------------------- dashboard: one row per payroll period

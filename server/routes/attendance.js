@@ -5,6 +5,7 @@ const { Employee, Master, Attendance, AttendancePunch, Regularization, Attendanc
 const { limiters } = require('../ratelimit');
 const { HttpError, bad, auth, allow, can, audit, isId, esc, paging } = require('../lib');
 const A = require('../attendance');
+const PC = require('../payrollConfig'); // Phase 9: payroll cut-offs apply to late attendance, leave and salary changes
 
 router.use(auth);
 router.use((req, res, next) => (req.method === 'GET' ? next() : limiters.write(req, res, next)));
@@ -160,6 +161,7 @@ router.post('/attendance/manual', allow(...HR), async (req, res) => {
   if (String(emp._id) === String(req.user.employeeId) && req.role !== 'super_admin') throw new HttpError(403, 'Ask another admin to change your own attendance');
 
   await A.assertUnlocked(ctx, b.date);
+  const cutoffWarning = await PC.lateChangeOn(req, b.date, 'attendance', { employee: emp }); // Phase 9 payroll cut-off: warn, block, or Super Admin override
   const times = A.requestedTimes(ctx, b.date, b.checkIn, b.checkOut, await A.shiftOn(ctx, emp, b.date));
   const [prev] = await A.daysFor(ctx, [emp], b.date, b.date);
   const [att, created] = await A.rowFor(ctx, emp, b.date, 'manual');
@@ -172,7 +174,7 @@ router.post('/attendance/manual', allow(...HR), async (req, res) => {
   const [now] = await A.daysFor(ctx, [emp], b.date, b.date);
   await A.logChange(ctx, emp, b.date, 'manual', before, A.snapshot(ctx, att, now.status), { user: req.user, reason });
   await audit(req, 'Manual Attendance Change', { employee: emp, detail: `Date: ${b.date}; Fields: ${['status', 'checkIn', 'checkOut', 'remarks'].filter((k) => b[k]).join(', ')}` });
-  res.json(await dayDetail(ctx, emp, b.date));
+  res.json({ ...(await dayDetail(ctx, emp, b.date)), cutoffWarning });
 });
 
 // ---------- attendance lock (HR/Admin) ----------

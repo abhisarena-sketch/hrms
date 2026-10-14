@@ -7,6 +7,7 @@ const { limiters } = require('../ratelimit');
 const { HttpError, bad, auth, allow, can, audit, isId, paging } = require('../lib');
 const storage = require('../storage');
 const A = require('../attendance');
+const PC = require('../payrollConfig'); // Phase 9: payroll cut-offs apply to late attendance, leave and salary changes
 const AP = require('../approval');
 const L = require('../leave');
 const { HR } = AP;
@@ -293,6 +294,7 @@ const decide = (verdict) => async (req, res) => {
     const x = { employee: emp._id, leaveType: r.leaveType, year: r.year, days: r.days, request: r._id, user: req.user, date: day(ctx.today) };
     const willFinish = verdict === 'rejected' || targets.length >= r.levels.filter((l) => l.status === 'pending').length;
     if (verdict === 'approved' && willFinish) await assertDatesUnlocked(ctx, r.dates.map((d) => A.ymdOf(d.date))); // a locked day cannot be changed, so nothing is approved into it
+    if (verdict === 'approved' && willFinish) await PC.lateChangeDates(req, r.dates.map((d) => A.ymdOf(d.date)), 'leave', { employee: emp }); // after the payroll leave cut-off: warn, block, or Super Admin override
     if (willFinish && r.paid && r.held) {
       if (verdict === 'approved') await L.ledger.use(req.org, { ...x, reason: `${r.requestNo} approved: ${r.days} day(s) used` });
       else await L.ledger.release(req.org, { ...x, reason: `${r.requestNo} rejected: ${r.days} day(s) released` });
@@ -328,7 +330,7 @@ router.post('/leave/requests/:id/cancel', async (req, res) => {
     if (to < ctx.today) throw new HttpError(400, 'Leave for a period that is already over cannot be cancelled');
     if (r.status === 'approved' && from < ctx.today) throw new HttpError(400, 'Approved leave that has already started cannot be cancelled. Ask HR to correct the attendance instead');
     if (!mine && !reason) throw bad({ reason: 'Give a reason for cancelling' });
-    if (r.status === 'approved') await assertDatesUnlocked(ctx, r.dates.map((d) => A.ymdOf(d.date)));
+    if (r.status === 'approved') { await assertDatesUnlocked(ctx, r.dates.map((d) => A.ymdOf(d.date))); await PC.lateChangeDates(req, r.dates.map((d) => A.ymdOf(d.date)), 'leave', { employee: emp }); }
     const was = r.status, waiting = AP.current(r), x = { employee: emp._id, leaveType: r.leaveType, year: r.year, days: r.days, request: r._id, user: req.user, date: day(ctx.today) };
     if (r.paid && was === 'approved') await L.ledger.restore(req.org, { ...x, reason: `${r.requestNo} cancelled: ${r.days} day(s) restored` });
     else if (r.paid && r.held) { await L.ledger.release(req.org, { ...x, reason: `${r.requestNo} cancelled: ${r.days} day(s) released` }); r.held = false; }

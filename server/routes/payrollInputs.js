@@ -102,6 +102,7 @@ const stored = (results, raws) => results.map((r, n) => ({ row: r.row, raw: raws
 router.post('/imports/validate', manage, async (req, res) => {
   const { rows, ignored } = await readFile(req.body?.file, FILE_SPEC);
   const results = await analyse(req.org, rows.map((r) => ({ row: r.row, raw: r.values })));
+  await PC.auditLateRows(req, results);
   const summary = summaryOf(results);
   const b = await PayrollImport.create({ organizationId: req.org, fileName: str(req.body.file.name, 120), rows: stored(results, rows.map((r) => r.values)), summary, ...{ createdBy: req.user._id, createdByName: req.user.name } });
   await audit(req, 'Payroll Input Import Validated', { detail: `Batch: ${b._id}; Source: bulk import; Rows: ${summary.total}; Valid: ${summary.valid}; Invalid: ${summary.errors}; Duplicate: ${summary.duplicates}` });
@@ -135,17 +136,18 @@ router.get('/imports/:id/errors', view, async (req, res) => {
 // Confirms a previewed batch. Everything is checked again against today's data (a period may have been finalized since the preview); rows with
 // problems are never imported on their own: the caller must say skipInvalid to import the valid ones and leave the rest.
 router.post('/imports/:id/confirm', manage, async (req, res) => {
-  const b0 = await loadBatch(req);
+  const b0 = await loadBatch(req), ov = PC.overrideOf(req); // an invalid override is refused before the batch is claimed
   const claimed = await PayrollImport.findOneAndUpdate({ _id: b0._id, organizationId: req.org, status: 'previewed' }, { status: 'confirming' }, { new: true }); // one confirmation per batch, even with two clicks
   if (!claimed) throw new HttpError(409, `This batch is ${b0.status}; only a previewed batch can be confirmed`);
   try {
-    const raws = claimed.rows.map((r) => r.raw), results = await analyse(req.org, claimed.rows.map((r) => ({ row: r.row, raw: r.raw })));
+    const raws = claimed.rows.map((r) => r.raw), results = await analyse(req.org, claimed.rows.map((r) => ({ row: r.row, raw: r.raw })), { override: ov });
     const summary = summaryOf(results), problems = summary.errors + summary.duplicates;
     if ((problems && req.body?.skipInvalid !== true) || !summary.valid) {
       await PayrollImport.updateOne({ _id: b0._id, organizationId: req.org }, { status: 'previewed', rows: stored(results, raws), summary });
       throw new HttpError(409, summary.valid ? `${problems} row${problems === 1 ? '' : 's'} cannot be imported. Fix them, or choose to skip them. Nothing was imported` : 'There is no valid row to import. Nothing was imported', { summary: JSON.stringify(summary) });
     }
-    const ok = results.filter((r) => r.status === 'ok'), docs = await createInputs(req, ok, { origin: 'import', batchId: b0._id, reason: `Bulk import ${b0.fileName || ''}`.trim() });
+    const ok = results.filter((r) => r.status === 'ok'); await PC.auditLateRows(req, ok, ov);
+    const docs = await createInputs(req, ok, { origin: 'import', batchId: b0._id, reason: `Bulk import ${b0.fileName || ''}`.trim() });
     const idOf = new Map(ok.map((r, n) => [r.row, docs[n]._id]));
     const final = { ...summary, imported: ok.length, skipped: results.length - ok.length };
     await PayrollImport.updateOne({ _id: b0._id, organizationId: req.org }, { status: 'confirmed', confirmedBy: req.user._id, confirmedByName: req.user.name, confirmedAt: new Date(), summary: final, rows: stored(results, raws).map((r) => ({ ...r, inputId: idOf.get(r.row) })) });
@@ -184,8 +186,9 @@ router.get('/inputs', view, async (req, res) => {
 });
 
 router.post('/inputs', manage, async (req, res) => {
-  const [r] = await analyse(req.org, [{ row: 1, raw: rawOf(req.body) }], { manual: true, requireComponent: false });
-  if (r.status !== 'ok') throw r.status === 'duplicate' ? new HttpError(409, r.messages[0]) : bad(fieldsOf(r));
+  const ov = PC.overrideOf(req), [r] = await analyse(req.org, [{ row: 1, raw: rawOf(req.body) }], { manual: true, requireComponent: false, override: ov });
+  if (r.status !== 'ok') { await PC.auditLateRows(req, [r]); throw r.status === 'duplicate' ? new HttpError(409, r.messages[0]) : bad(fieldsOf(r)); }
+  await PC.auditLateRows(req, [r], ov);
   const [i] = await createInputs(req, [r], { origin: 'manual' });
   const e = await Employee.findOne({ _id: i.employeeId, organizationId: req.org }), p = await periodOf(req, i.payrollPeriodId);
   await audited(req, 'Payroll Input Added', { employee: e, detail: `Input: ${i._id}; Type: ${i.type}; Source: manual${i.componentCode || i.data?.component ? `; Component: ${i.componentCode || i.data.component}` : ''}` }, p);
@@ -198,8 +201,9 @@ const editInput = async (req, i, patch, reason) => {
   const base = { employeeId: i.employeeCode, payrollMonth: p.payrollMonth, inputType: i.type, componentCode: i.data?.component || i.componentCode || '', amount: i.amount, effectiveDate: i.effectiveDate ? ymd(i.effectiveDate) : '', remarks: i.remarks || '', referenceId: i.referenceId || '' };
   const merged = { ...base, ...Object.fromEntries(['componentCode', 'amount', 'effectiveDate', 'remarks', 'referenceId'].filter((k) => patch?.[k] !== undefined).map((k) => [k, patch[k]])) };
   const anyComponent = i.origin === 'adjustment';
-  const [r] = await analyse(req.org, [{ row: 1, raw: merged }], { manual: true, requireComponent: !!base.componentCode, anyComponent, excludeInputId: i._id });
-  if (r.status !== 'ok') throw r.status === 'duplicate' ? new HttpError(409, r.messages[0]) : bad(fieldsOf(r));
+  const ov = PC.overrideOf(req), [r] = await analyse(req.org, [{ row: 1, raw: merged }], { manual: true, requireComponent: !!base.componentCode, anyComponent, excludeInputId: i._id, override: ov });
+  if (r.status !== 'ok') { await PC.auditLateRows(req, [r]); throw r.status === 'duplicate' ? new HttpError(409, r.messages[0]) : bad(fieldsOf(r)); }
+  await PC.auditLateRows(req, [r], ov);
   const before = snap(i), doc = inputDoc(req.org, r.data);
   i.history.push({ at: new Date(), byName: req.user.name, amount: i.amount, remarks: i.remarks, reason, effectiveDate: i.effectiveDate }); // the older per-period history stays in step
   Object.assign(i, { amount: doc.amount, effectiveDate: doc.effectiveDate, componentCode: doc.componentCode, data: doc.data, remarks: doc.remarks, referenceId: doc.referenceId, reason: i.origin === 'adjustment' ? i.reason : doc.remarks, updatedBy: req.user._id, updatedByName: req.user.name });
@@ -231,8 +235,7 @@ router.delete('/inputs/:id', manage, async (req, res) => {
   const i = await loadInput(req), reason = reasonOf(req);
   if (i.origin === 'adjustment') throw new HttpError(409, 'This input belongs to an adjustment; reverse the adjustment instead');
   const p = await guardEntry(req, i, 'remove');
-  const c = await PC.checkCutoff(req.org, p, PC.categoryOf(i.type));
-  if (c.status === 'block') throw new HttpError(409, c.message);
+  await PC.lateChange(req, p, PC.categoryOf(i.type), { employee: await Employee.findOne({ _id: i.employeeId, organizationId: req.org }) });
   Object.assign(i, { voided: true, voidedAt: new Date(), voidedByName: req.user.name, voidReason: reason, updatedBy: req.user._id, updatedByName: req.user.name }); await i.save(); // kept, never deleted
   if (i.reversalOf) await PayrollInput.updateOne({ _id: i.reversalOf, organizationId: req.org }, { $unset: { reversedBy: 1, reversedAt: 1 } }); // removing a reversal reopens the original for reversal
   await hist(req, { inputId: i._id, batchId: i.batchId, employeeId: i.employeeId, employeeCode: i.employeeCode, payrollMonth: p.payrollMonth, action: 'removed', source: i.origin || 'manual', original: snap(i), reason });
@@ -265,8 +268,7 @@ const reverseInput = async (req, i, reason) => {
   if (target.payrollMonth <= orig.payrollMonth) throw bad({ payrollMonth: `Choose an open payroll period after ${orig.payrollMonth}` });
   const r = (await P.eligibility(req.org, target, await P.getConfig(req.org), [i.employeeId]))[0];
   if (!r?.eligible) throw bad({ payrollMonth: `${i.employeeCode} is not part of the ${target.payrollMonth} payroll${r ? `: ${r.reasons.join('; ')}` : ''}` });
-  const c = await PC.checkCutoff(req.org, target, 'payrollInputs');
-  if (c.status === 'block') throw new HttpError(409, c.message);
+  await PC.lateChange(req, target, 'payrollInputs', { employee: e });
   const type = OPPOSITE[i.type] || 'other_deduction';
   const counter = await PayrollInput.create({ organizationId: req.org, payrollPeriodId: target._id, employeeId: i.employeeId, employeeCode: i.employeeCode, type, source: 'manual', origin: 'reversal', amount: i.amount, effectiveDate: target.startDate,
     componentCode: P.LINKABLE.includes(type) ? undefined : i.componentCode, data: { component: i.data?.component || i.componentCode, treatment: OPPOSITE[i.type] ? 'earning' : 'deduction', reverses: { month: orig.payrollMonth, type: i.type } },
@@ -309,8 +311,9 @@ router.post('/adjustments', manage, async (req, res) => {
   if (Object.keys(errors).length) throw bad(errors);
   // the direction is the caller's choice; how the money is treated (earning, reimbursement, deduction) comes from the component master
   const type = b.adjustmentType === 'deduction' ? 'other_deduction' : comp.type === 'reimbursement' ? 'reimbursement' : 'other_earning';
-  const [r] = await analyse(req.org, [{ row: 1, raw: { ...rawOf(b), inputType: LABEL[type], remarks: b.remarks || reason } }], { manual: true, anyComponent: true });
-  if (r.status !== 'ok') throw r.status === 'duplicate' ? new HttpError(409, r.messages[0]) : bad(fieldsOf(r));
+  const ov = PC.overrideOf(req), [r] = await analyse(req.org, [{ row: 1, raw: { ...rawOf(b), inputType: LABEL[type], remarks: b.remarks || reason } }], { manual: true, anyComponent: true, override: ov });
+  if (r.status !== 'ok') { await PC.auditLateRows(req, [r]); throw r.status === 'duplicate' ? new HttpError(409, r.messages[0]) : bad(fieldsOf(r)); }
+  await PC.auditLateRows(req, [r], ov);
   let corrects;
   if (b.correctsMonth) {
     corrects = await PayrollPeriod.findOne({ organizationId: req.org, payrollMonth: monthOf(b.correctsMonth) || '-', status: { $in: CLOSED_PERIOD } }).lean();

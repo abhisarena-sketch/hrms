@@ -5,6 +5,7 @@ const { CtcAssignment, Employee, FORMER, CtcComponent, PfConfig, WageRule, CTC_T
 const { limiters } = require('../ratelimit');
 const { HttpError, bad, auth, can, audit, isId, esc, paging } = require('../lib');
 const C = require('../ctc');
+const PC = require('../payrollConfig'); // Phase 9: payroll cut-offs apply to late attendance, leave and salary changes
 
 router.use(auth);
 router.use((req, res, next) => (req.method === 'GET' ? next() : limiters.write(req, res, next)));
@@ -283,10 +284,11 @@ router.post('/assignments', can('ctcAssign'), async (req, res) => {
   if (blank(b.effectiveFrom)) throw bad({ effectiveFrom: 'Required (YYYY-MM-DD)' });
   const { result, inputs, context, asOf } = await runCalc(req, { ...b, state: b.state || e.currentState || '' }, b.effectiveFrom);
   if (result.minimumWage.blocked) throw new HttpError(400, `Below the minimum wage (${result.minimumWage.calculatedWage} vs ${result.minimumWage.applicableMinimumWage}); this rule blocks the assignment`, { minimumWage: 'Blocked by minimum-wage rule' });
+  const cutoffWarning = await PC.lateChangeOn(req, asOf, 'salaryChanges', { employee: e }); // a salary revision after the payroll cut-off: warn, block, or Super Admin override
   try {
     const a = await CtcAssignment.create({ organizationId: req.org, employeeId: e._id, employeeCode: e.employeeId, effectiveFrom: asOf, inputs, context, snapshot: result, assignedBy: req.user._id, assignedByName: req.user.name });
     await audit(req, 'Salary Structure Assigned', { employee: e, detail: `From: ${ymd(asOf)}; Components: ${result.components.length}` });
-    res.status(201).json(asgView(a));
+    res.status(201).json({ ...asgView(a), cutoffWarning });
   } catch (x) { throw dupMsg(x, 'effectiveFrom', 'This employee already has a salary structure from that date'); }
 });
 

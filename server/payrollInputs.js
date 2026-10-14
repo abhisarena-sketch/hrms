@@ -34,7 +34,7 @@ const periodBlock = (p) => (!p ? '' : EDITABLE.includes(p.status) ? '' : CLOSED_
 // -> [{ row, status: ok | error | duplicate, fields, messages, warnings, data, view }]
 // items: [{ row, raw }] with raw keyed by COLS. Options: manual (allows variable pay), requireComponent, anyComponent (adjustments: any non-statutory component, whatever its direction),
 // excludeInputId (an input being edited is not a duplicate of itself).
-const analyse = async (orgId, items, { manual = false, requireComponent = true, anyComponent = false, excludeInputId } = {}) => {
+const analyse = async (orgId, items, { manual = false, requireComponent = true, anyComponent = false, excludeInputId, override = null } = {}) => {
   const clean = (v) => (v instanceof Date ? v : str(v, 120));
   const raws = items.map((x) => Object.fromEntries(Object.keys(COLS).map((k) => [k, clean(x.raw?.[k])])));
   const codes = [...new Set(raws.map((r) => String(r.employeeId).toUpperCase()).filter(Boolean))];
@@ -67,7 +67,7 @@ const analyse = async (orgId, items, { manual = false, requireComponent = true, 
 
   const out = [];
   for (const [n, { row }] of items.entries()) {
-    const v = raws[n], fields = {}, dupes = [], warnings = [], data = {};
+    const v = raws[n], fields = {}, dupes = [], warnings = [], data = {}, late = [];
     const err = (k, msg) => { fields[k] ??= msg; };
     for (const k of REQUIRED) if (v[k] === '' && !(k === 'componentCode' && !requireComponent)) err(k, 'Required');
     // employee: the organization is the session's; an ID that belongs to another organization is simply "not found"
@@ -128,8 +128,9 @@ const analyse = async (orgId, items, { manual = false, requireComponent = true, 
     if (v.remarks !== '' && String(v.remarks).length < 3) err('remarks', 'Give a reason of at least 3 characters');
     // cut-off for this kind of input
     if (period && type && !blocked) {
-      const c = await cutoff(period, PC.categoryOf(type));
-      if (c.status === 'block') err('payrollMonth', c.message); else if (c.status === 'warn') warnings.push(c.message);
+      const category = PC.categoryOf(type), c = await cutoff(period, category), kind = c.status === 'block' && override ? 'override' : c.status; // a Super Admin override turns a block into a recorded warning
+      if (kind === 'block') err('payrollMonth', c.message); else if (kind !== 'ok') warnings.push(kind === 'override' ? `${c.message}; allowed by Super Admin override` : c.message);
+      if (kind !== 'ok') late.push({ month, category, date: c.date, kind });
     }
     // duplicates: inside the file, and against what is already entered
     if (e && period && type && amount && eff) {
@@ -147,7 +148,7 @@ const analyse = async (orgId, items, { manual = false, requireComponent = true, 
     const messages = Object.entries(fields).map(([k, m]) => `${COLS[k]}: ${m}`);
     const status = messages.length ? 'error' : dupes.length ? 'duplicate' : 'ok';
     if (status === 'ok') Object.assign(data, { employeeId: e._id, employeeCode: e.employeeId, payrollPeriodId: period._id, payrollMonth: month, type, componentCode: comp?.code, componentType: comp?.type, treatment, amount, effectiveDate: eff, remarks: str(v.remarks), referenceId: v.referenceId || undefined });
-    out.push({ row, status, fields, messages: [...dupes, ...messages], warnings, data,
+    out.push({ row, status, fields, messages: [...dupes, ...messages], warnings, late, data,
       view: { row, employeeId: str(v.employeeId), employeeName: e && `${e.firstName} ${e.lastName}`, payrollMonth: month || str(v.payrollMonth), componentCode: comp?.code || str(v.componentCode), inputType: type ? LABEL[type] : str(v.inputType), treatment, amount: amount ?? str(v.amount), effectiveDate: eff ? ymd(eff) : str(v.effectiveDate), remarks: str(v.remarks), referenceId: str(v.referenceId) } });
   }
   return out;

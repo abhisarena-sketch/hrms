@@ -23,6 +23,27 @@ const go = (path: string) => { location.hash = `#/${path}`; };
 // ---------------------------------------------------------------- dashboard
 export const PayrollControlPage: React.FC<{ id?: string }> = ({ id }) => (id ? <PeriodControl key={id} id={id} /> : <ControlDashboard />);
 
+// Upcoming and missed deadlines from the payroll calendar (Payroll Configuration); the server decides every date and state.
+const DEADLINE_TONE: Record<string, string> = { overdue: 'bg-rose-50 text-rose-700', due_soon: 'bg-amber-50 text-amber-700', passed: 'bg-slate-100 text-slate-600', upcoming: 'bg-sky-50 text-sky-700', done: 'bg-emerald-50 text-emerald-700' };
+const Deadlines: React.FC = () => {
+  const { data, error, reload } = useAsync<Row>(() => api('/payroll/control/deadlines'), []);
+  if (error) return <ErrorState error={error} onRetry={reload} />;
+  const live = (data?.periods || []).filter((p: Row) => p.items.some((i: Row) => i.state !== 'done'));
+  if (!live.length) return null;
+  return (
+    <div className={`${card} p-4 space-y-3`} aria-label="Payroll deadlines">
+      <div className="flex items-center gap-2 text-sm font-medium">Payroll deadlines{data.overdue.length > 0 && <Chip tone={DEADLINE_TONE.overdue}>{data.overdue.length} overdue</Chip>}{data.dueSoon.length > 0 && <Chip tone={DEADLINE_TONE.due_soon}>{data.dueSoon.length} due soon</Chip>}</div>
+      {live.map((p: Row) => (
+        <div key={p.periodId}>
+          <p className="text-xs text-slate-500 mb-1">{p.payrollMonth} · {label(p.status)}</p>
+          <div className="flex flex-wrap gap-2">{p.items.map((i: Row) => (
+            <span key={i.key} className={`text-xs rounded-lg px-2.5 py-1.5 ${DEADLINE_TONE[i.state]}`} title={i.action ? `After this date: ${i.action}` : undefined}>
+              <span className="font-medium">{i.label}</span> · {fmtDate(i.date)} · {i.state === 'overdue' ? `${-i.daysLeft}d overdue` : i.state === 'passed' ? 'passed' : i.state === 'done' ? 'done' : i.daysLeft === 0 ? 'today' : `in ${i.daysLeft}d`}</span>))}</div>
+        </div>))}
+    </div>
+  );
+};
+
 const ControlDashboard: React.FC = () => {
   const toast = useToast();
   const [fy, setFy] = useState(''), [asking, setAsking] = useState(false);
@@ -34,6 +55,7 @@ const ControlDashboard: React.FC = () => {
     <div className="space-y-4">
       <PageHeader title="Payroll Control & Reconciliation" subtitle="Open a payroll period to check it against its source records, handle exceptions, compare it with an earlier period and approve it for finalization."
         actions={<><FilterSelect label="All financial years" value={fy} onChange={setFy} options={years.map((y) => ({ value: y, label: y }))} />{settings.data && <button className={btnGhost} onClick={() => setAsking(true)}><ShieldCheck className="w-4 h-4" />{settings.data.requireReconciliation ? 'Reconciliation required' : 'Reconciliation optional'}</button>}</>} />
+      <Deadlines />
       <div className={`${card} overflow-hidden`}>
         {error ? <ErrorState error={error} onRetry={reload} /> : loading && !data ? <Spinner /> : !data?.items.length ? <EmptyState title="No payroll periods" hint="Create and calculate a payroll period first." /> : (
           <div className="overflow-x-auto"><table className="w-full text-sm"><Th cols={['Period', 'Payroll status', 'Reconciliation', 'Eligible', 'Processed', 'Pending', 'Exceptions', 'Gross pay', 'Deductions', 'Net pay', 'Employer contributions', 'Employer cost', '']} /><tbody className={tbody}>
