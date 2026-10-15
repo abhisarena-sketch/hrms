@@ -12,6 +12,7 @@
     "seed:defaults": "node server/defaults.js",
     "seed:tax": "node server/seedTax.js",
     "seed:statutory": "node server/seedStatutory.js",
+    "seed:pt": "node server/seedPt.js",
     "build": "npm --prefix client run build",
     "lint": "npm --prefix client run lint",
     "start": "NODE_ENV=production node server/index.js",
