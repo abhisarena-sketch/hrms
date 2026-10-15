@@ -147,7 +147,7 @@ const statRows = (ctx, kind) => {
     if (!/^\d+$/.test(id) || id.length !== (kind === 'pf' ? 12 : 10)) { ctx.add(kind === 'pf' ? 'invalid_uan' : 'invalid_esi_number', `${kind === 'pf' ? 'UAN must be 12 digits' : 'ESI IP number must be 10 digits'}`, { employeeCode: r.employee?.code }); continue; }
     const ncp = r.lop?.days || 0;
     const v = kind === 'pf'
-      ? { uan: id, name: r.employee.name, code: r.employee.code, statutoryWage: sc.statutoryWage, pfWage: sc.pfWage, employee: sc.employee, eps: sc.eps, employerPf: sc.employerPf, employer: sc.employer, ncp }
+      ? { uan: id, name: r.employee.name, code: r.employee.code, statutoryWage: sc.statutoryWage, pfWage: sc.pfWage, employee: sc.employee, eps: sc.eps, employerPf: sc.employerPf, employer: sc.employer, epsWageCeiling: sc.epsWageCeiling ?? sc.wageCeiling ?? null, ncp }
       : { esiNumber: id, code: r.employee.code, name: r.employee.name, wage: sc.wage ?? sc.statutoryWage, grossWage: sc.statutoryWage, employee: sc.employee, employer: sc.employer, ncp };
     if (Object.values(v).some((x) => typeof x === 'number' && !Number.isFinite(x))) { ctx.add('invalid_contribution', 'A contribution is not a valid number', { employeeCode: r.employee?.code }); continue; }
     rows.push(v);
@@ -155,11 +155,13 @@ const statRows = (ctx, kind) => {
   return rows;
 };
 // Portal formats. Both are fixed layouts, so they ignore the configurable columns / delimiter.
-const EPS_WAGE_CEILING = 15000; // ponytail: EPS/EDLI wage ceiling is hard-coded; move to PfConfig if it changes
-const ecrFile = (rows) => ({ // EPFO ECR 2.0 text: UAN#~#Name#~#Gross#~#EPF wages#~#EPS wages#~#EDLI wages#~#EPF contri#~#EPS contri#~#Diff#~#NCP days#~#Refund; no header
+const EPS_WAGE_CEILING = 25000; // used only when the PF configuration sets no ceiling of its own
+// EPFO ECR 2.0 text: UAN#~#Name#~#Gross#~#EPF wages#~#EPS wages#~#EDLI wages#~#EPF contri#~#EPS contri#~#Diff#~#NCP days#~#Refund; no header
+// EPF contri = the employee's 12%, all of it to EPF. EPS contri = 8.33% of the employer's share. Diff = the rest of the employer's share (3.67%) that goes to EPF.
+const ecrFile = (rows) => ({
   text: rows.map((v) => {
-    const gross = Math.round(v.statutoryWage), epfWage = Math.min(Math.round(v.pfWage), gross), epsWage = Math.min(epfWage, EPS_WAGE_CEILING); // EPF wages never above gross
-    return [v.uan, String(v.name).replace(/#~#/g, ' '), gross, epfWage, epsWage, epsWage, Math.round(v.employee), Math.round(v.eps), Math.round(v.employee) - Math.round(v.eps), Math.round(v.ncp), 0].join('#~#');
+    const gross = Math.round(v.statutoryWage), epfWage = Math.min(Math.round(v.pfWage), gross), epsWage = Math.min(epfWage, v.epsWageCeiling ?? EPS_WAGE_CEILING); // EPF wages never above gross
+    return [v.uan, String(v.name).replace(/#~#/g, ' '), gross, epfWage, epsWage, epsWage, Math.round(v.employee), Math.round(v.eps), Math.round(v.employer) - Math.round(v.eps), Math.round(v.ncp), 0].join('#~#');
   }).join('\r\n') + '\r\n', count: rows.length });
 const ESIC_HEAD = ['IP Number', 'IP Name', 'No of Days for which wages paid/payable during the month', 'Total Monthly Wages', 'Reason Code for Zero workings days(numeric only; provide 0 for all other reasons- Click on the link for reasons)', 'Last Working Day'];
 const esicFile = (ctx, rows) => {

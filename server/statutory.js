@@ -94,7 +94,7 @@ const calcPf = (x) => {
   if (info.pfExempt) return { applicable: false, inUse: true, exempt: true, reason: 'Employee is marked PF-exempt', rule };
   const w = wageOf(rec, lopRatio, x.money, cfg.applicableComponents, []);
   const a = C.pfAmounts(cfg, w.payable);
-  const out = { applicable: true, inUse: true, rule, statutoryWage: w.payable, pfWage: r2(a.pfWage), wageCeiling: cfg.wageCeiling ?? null, employeeRate: cfg.employeeRate, employerRate: cfg.employerRate, maxContribution: cfg.maxContribution ?? null,
+  const out = { applicable: true, inUse: true, rule, statutoryWage: w.payable, pfWage: r2(a.pfWage), wageCeiling: cfg.wageCeiling ?? null, employeeRate: cfg.employeeRate, employerRate: cfg.employerRate, maxContribution: cfg.maxContribution ?? null, epsWageCeiling: cfg.epsWageCeiling ?? null,
     employee: r2(a.employee), employer: r2(a.employer), eps: r2(a.eps), employerPf: r2(a.employer - a.eps), epsRate: cfg.epsRate ?? null, components: w.components,
     note: a.pfWage < a.wage ? `PF wage limited to the ceiling of ${cfg.wageCeiling}` : undefined };
   out.employerPf = r2(out.employer - out.eps);
