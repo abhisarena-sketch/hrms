@@ -181,6 +181,31 @@ const remainingPeriods = (payrollMonth, fyStartMonth, exitYmd) => {
   return Math.max(1, Math.min(left, ex - cur + 1));
 };
 
+// Annual tax on an annual income under one frozen/configured rule: standard deduction, accepted declarations (only where the regime allows, only up to the
+// section limit), slabs, rebate, surcharge, cess and tax adjustments. Used for the monthly projection above and for the year-end reconciliation, so there is one formula.
+const annualTaxOf = (rule, detail, annualIncome) => {
+  const taxAdj = sum((detail.adjustments || []).filter((a) => a.kind === 'tax').map((a) => a.amount || 0));
+  // declarations reduce taxable income only where the regime allows them, only once accepted, and only up to the section limit
+  const accepted = (detail.declarations || []).filter((d) => d.status === 'accepted');
+  const bySection = new Map(); for (const d of accepted) bySection.set(d.section, (bySection.get(d.section) || 0) + (d.amount || 0));
+  const sections = []; let declared = 0;
+  if (rule.allowDeclarations) for (const [code, amount] of bySection) {
+    const sec = (rule.deductionSections || []).find((s) => s.code === code);
+    if (!sec) { sections.push({ code, declared: amount, allowed: 0, note: 'Not an allowed section for this regime' }); continue; }
+    const allowed = sec.limit != null ? Math.min(amount, sec.limit) : amount;
+    declared += allowed; sections.push({ code, name: sec.name, declared: r2(amount), allowed: r2(allowed), limit: sec.limit ?? null });
+  }
+  const std = rule.standardDeduction || 0;
+  const taxable = Math.max(0, r2(annualIncome - std - declared));
+  let tax = slabTax(rule.taxSlabs, taxable);
+  let rebate = 0;
+  if (rule.rebateLimit != null && taxable <= rule.rebateLimit) { rebate = Math.min(tax, rule.rebateAmount ?? tax); tax -= rebate; }
+  const surchargeAmt = (tax * surchargeRate(rule.surcharge, taxable)) / 100;
+  const cess = ((tax + surchargeAmt) * (rule.cessRate || 0)) / 100;
+  const annualTax = r2(tax + surchargeAmt + cess + taxAdj);
+  return { standardDeduction: std, declarations: r2(declared), declarationSections: sections, annualTaxableIncome: taxable, rebate: r2(rebate), surcharge: r2(surchargeAmt), cess: r2(cess), taxAdjustments: r2(taxAdj), annualTax };
+};
+
 const calcTds = (x) => {
   const { env, rec, lopRatio, ctx, e, period, detail, prior, exit } = x;
   const fy = period.financialYear;
@@ -204,34 +229,16 @@ const calcTds = (x) => {
   const projected = r2(monthlyRegular * (periodsLeft - 1));
   const prev = detail.previousEmployment || {};
   const incomeAdj = sum((detail.adjustments || []).filter((a) => a.kind === 'income').map((a) => a.amount || 0));
-  const taxAdj = sum((detail.adjustments || []).filter((a) => a.kind === 'tax').map((a) => a.amount || 0));
   const annualIncome = r2(earnedBefore + periodIncome + projected + (prev.income || 0) + (detail.otherIncome || 0) + incomeAdj);
 
-  // declarations reduce taxable income only where the regime allows them, only once accepted, and only up to the section limit
-  const accepted = (detail.declarations || []).filter((d) => d.status === 'accepted');
-  const bySection = new Map(); for (const d of accepted) bySection.set(d.section, (bySection.get(d.section) || 0) + (d.amount || 0));
-  const sections = []; let declared = 0;
-  if (rule.allowDeclarations) for (const [code, amount] of bySection) {
-    const sec = (rule.deductionSections || []).find((s) => s.code === code);
-    if (!sec) { sections.push({ code, declared: amount, allowed: 0, note: 'Not an allowed section for this regime' }); continue; }
-    const allowed = sec.limit != null ? Math.min(amount, sec.limit) : amount;
-    declared += allowed; sections.push({ code, name: sec.name, declared: r2(amount), allowed: r2(allowed), limit: sec.limit ?? null });
-  }
-  const std = rule.standardDeduction || 0;
-  const taxable = Math.max(0, r2(annualIncome - std - declared));
-  let tax = slabTax(rule.taxSlabs, taxable);
-  let rebate = 0;
-  if (rule.rebateLimit != null && taxable <= rule.rebateLimit) { rebate = Math.min(tax, rule.rebateAmount ?? tax); tax -= rebate; }
-  const surchargeAmt = (tax * surchargeRate(rule.surcharge, taxable)) / 100;
-  const cess = ((tax + surchargeAmt) * (rule.cessRate || 0)) / 100;
-  const annualTax = r2(tax + surchargeAmt + cess + taxAdj);
+  const T = annualTaxOf(rule, detail, annualIncome), annualTax = T.annualTax;
   const already = r2(deductedBefore + (prev.tds || 0) + (detail.taxDeductedElsewhere || 0));
   const remaining = Math.max(0, r2(annualTax - already));
   const current = Number.isFinite(remaining) ? r2(remaining / periodsLeft) : NaN;
   return { ...base, applicable: true, regime: rule.regime, regimeName: rule.regimeName || rule.regime, rule: frozen('tds', rule),
-    taxableIncome: periodIncome, annualEstimatedIncome: annualIncome, standardDeduction: std, declarations: r2(declared), declarationSections: sections, annualTaxableIncome: taxable,
+    taxableIncome: periodIncome, annualEstimatedIncome: annualIncome, standardDeduction: T.standardDeduction, declarations: T.declarations, declarationSections: T.declarationSections, annualTaxableIncome: T.annualTaxableIncome,
     incomeBreakdown: { earnedInEarlierPeriods: earnedBefore, thisPeriod: periodIncome, projectedRemaining: projected, previousEmployer: prev.income || 0, otherIncome: detail.otherIncome || 0, incomeAdjustments: r2(incomeAdj) },
-    estimatedAnnualTax: annualTax, rebate: r2(rebate), cess: r2(cess), surcharge: r2(surchargeAmt), taxAdjustments: r2(taxAdj),
+    estimatedAnnualTax: annualTax, rebate: T.rebate, cess: T.cess, surcharge: T.surcharge, taxAdjustments: T.taxAdjustments,
     taxAlreadyDeducted: already, previousEmployerTds: prev.tds || 0, deductedInEarlierPeriods: deductedBefore, remainingTax: remaining, remainingPeriods: periodsLeft, current,
     calculation: `Remaining tax ${remaining} / ${periodsLeft} remaining payroll period(s) = ${Number.isFinite(current) ? current : '—'}` };
 };
@@ -316,4 +323,4 @@ const calcEmployee = (x) => {
   return { st, exc };
 };
 
-module.exports = { calcEmployee, calcPf, calcContribution, calcPt, calcTds, ruleProblems, rangeProblems, pick, configured, frozen, remainingPeriods, slabTax, inEffect, SCHEMES, TDS_INPUTS };
+module.exports = { annualTaxOf, calcEmployee, calcPf, calcContribution, calcPt, calcTds, ruleProblems, rangeProblems, pick, configured, frozen, remainingPeriods, slabTax, inEffect, SCHEMES, TDS_INPUTS };

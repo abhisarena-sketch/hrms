@@ -1320,4 +1320,45 @@ const PayrollReconException = mongoose.model('PayrollReconException', (() => {
   return s;
 })(), 'payroll_reconciliation_exceptions');
 
-module.exports = { PayrollReconRun, PayrollReconException, RECON_STATUSES, PayrollImport, PayrollAdjustment, PayrollInputHistory, PayrollConfiguration, PayrollRuleVersion, PAYROLL_CONFIG_TYPES, FnfConfig, FnfCase, FnfCalculation, FnfAdjustment, FnfRecovery, FnfException, FnfPaymentRecord, FnfCalculationHistory, FNF_STATUSES, FNF_LIVE, FNF_PAYMENT, FNF_ADJ_KINDS, PayrollOutput, BankDisbursement, BANK_STATUSES, PayrollArrear, PayrollRecovery, PayrollCalculationHistory, ARREAR_TYPES, ARREAR_STATUS, RECOVERY_TYPES, CLOSED_PERIOD, SYSTEM_INPUT_TYPES, NON_DISMISSIBLE, StatutoryRule, EmployeeTaxDetail, PayrollStatutoryRecord, STATUTORY_TYPES, STAT_FREQ, STATUTORY_TARGETS, PayrollConfig, PayrollPeriod, PayrollRecord, PayrollInput, PayrollException, PAYROLL_STATUSES, ACTIVE_PERIOD, PAYROLL_INPUT_TYPES, PROMETHOD, PAYROLL_EXC, CtcAssignment, CtcComponent, PfConfig, WageRule, CTC_TYPES, CTC_CALC, CTC_FREQ, CTC_CATEGORIES, WAGE_PERIODS, WAGE_ENFORCEMENT, Separation, SEP_TYPES, CLEARANCE, PlatformAdmin, PlatformSession, PlatformAuditLog, ReportSchedule, ReportRun, REPORT_FORMATS, REPORT_FREQUENCIES, AttendanceIntegration, IntegrationSync, EmployeeMapping, ExternalPunch, INTEGRATION_TYPES, INTEGRATION_HEALTH, LeavePolicy, LeaveRequest, LeaveBalance, LeaveTransaction, LEAVE_STATUSES, TXN_TYPES, SHIFT_TYPES, Shift, ShiftRotation, ShiftAssignment, ShiftChange, AttendanceLock, AttendanceChange, SOURCES, ATT_STATUSES, REG_TYPES, Attendance, AttendancePunch, Regularization, Organization, Counter, User, Session, Master, KINDS, HolidayCalendar, AttendanceCode, AttendanceConfig, LeaveType, ApprovalWorkflow, LeaveRecord, AttendanceRecord, Employee, EmployeeDocument, FORMER, PreviousEmployment, AuditLog, Notification };
+// ---------- Payroll Phase 10: year-end payroll and tax closure ----------
+// One closure per organization and financial year. Review -> Reconciliation -> Exception Resolution -> Final Approval -> Year-End Closed.
+// Nothing here is ever written back to a payroll period, payroll record or statutory record: the year-end only reads them and keeps its own results.
+const YE_STAGES = ['review', 'reconciliation', 'exception_resolution', 'final_approval', 'closed'];
+const YearEndClosure = mongoose.model('YearEndClosure', (() => {
+  const s = new Schema({
+    organizationId: org,
+    financialYear: { type: String, required: true },
+    stage: { type: String, enum: YE_STAGES, default: 'review' },
+    runNo: { type: Number, default: 0 }, runAt: Date, runByName: String, fingerprint: String, // the source data the last reconciliation saw
+    configRefs: Schema.Types.Mixed,   // tax rule versions and payroll periods the reconciliation used
+    totals: Schema.Types.Mixed,       // totals of the last reconciliation
+    approvedAt: Date, approvedByName: String, closedAt: Date, closedByName: String,
+    reopenCount: { type: Number, default: 0 },
+    history: [{ _id: false, at: Date, byName: String, action: String, from: String, to: String, reason: String }],
+  }, { timestamps: true });
+  s.index({ organizationId: 1, financialYear: 1 }, { unique: true });
+  return s;
+})(), 'year_end_closures');
+// The employee-wise annual tax summary. PAN is never stored: only whether one is on file.
+const YearEndTaxRecord = mongoose.model('YearEndTaxRecord', (() => {
+  const s = new Schema({
+    organizationId: org,
+    financialYear: { type: String, required: true },
+    employeeId: { type: ObjectId, ref: 'Employee', required: true }, employeeCode: String, employeeName: String,
+    regime: String, panOnFile: Boolean, panStatus: String,
+    annualEarnings: Number, taxableIncome: Number, annualTaxableIncome: Number, annualTax: Number, tdsDeducted: Number, previousEmployerIncome: Number, previousEmployerTds: Number,
+    otherIncome: Number, taxDeductedElsewhere: Number, declarations: Number, standardDeduction: Number,
+    difference: Number,               // annual tax - tax deducted: positive = shortfall (tax still due), negative = excess deducted
+    adjustmentsTotal: Number, balance: Number, // approved adjustments applied to the difference; balance 0 = settled
+    status: { type: String, enum: ['reconciled', 'shortfall', 'excess', 'incomplete'], default: 'incomplete' },
+    problems: [String],               // missing / inconsistent data found for this employee
+    adjustments: [{ _id: false, kind: { type: String, enum: ['recovery', 'refund', 'write_off'] }, amount: Number, reason: String, byName: String, at: Date }],
+    refs: Schema.Types.Mixed,         // the tax rule version and the payroll periods / statutory records this came from
+    runNo: Number,
+  }, { timestamps: true });
+  s.index({ organizationId: 1, financialYear: 1, employeeId: 1 }, { unique: true });
+  s.index({ organizationId: 1, financialYear: 1, status: 1 });
+  return s;
+})(), 'year_end_tax_records');
+
+module.exports = { YearEndClosure, YearEndTaxRecord, YE_STAGES, PayrollReconRun, PayrollReconException, RECON_STATUSES, PayrollImport, PayrollAdjustment, PayrollInputHistory, PayrollConfiguration, PayrollRuleVersion, PAYROLL_CONFIG_TYPES, FnfConfig, FnfCase, FnfCalculation, FnfAdjustment, FnfRecovery, FnfException, FnfPaymentRecord, FnfCalculationHistory, FNF_STATUSES, FNF_LIVE, FNF_PAYMENT, FNF_ADJ_KINDS, PayrollOutput, BankDisbursement, BANK_STATUSES, PayrollArrear, PayrollRecovery, PayrollCalculationHistory, ARREAR_TYPES, ARREAR_STATUS, RECOVERY_TYPES, CLOSED_PERIOD, SYSTEM_INPUT_TYPES, NON_DISMISSIBLE, StatutoryRule, EmployeeTaxDetail, PayrollStatutoryRecord, STATUTORY_TYPES, STAT_FREQ, STATUTORY_TARGETS, PayrollConfig, PayrollPeriod, PayrollRecord, PayrollInput, PayrollException, PAYROLL_STATUSES, ACTIVE_PERIOD, PAYROLL_INPUT_TYPES, PROMETHOD, PAYROLL_EXC, CtcAssignment, CtcComponent, PfConfig, WageRule, CTC_TYPES, CTC_CALC, CTC_FREQ, CTC_CATEGORIES, WAGE_PERIODS, WAGE_ENFORCEMENT, Separation, SEP_TYPES, CLEARANCE, PlatformAdmin, PlatformSession, PlatformAuditLog, ReportSchedule, ReportRun, REPORT_FORMATS, REPORT_FREQUENCIES, AttendanceIntegration, IntegrationSync, EmployeeMapping, ExternalPunch, INTEGRATION_TYPES, INTEGRATION_HEALTH, LeavePolicy, LeaveRequest, LeaveBalance, LeaveTransaction, LEAVE_STATUSES, TXN_TYPES, SHIFT_TYPES, Shift, ShiftRotation, ShiftAssignment, ShiftChange, AttendanceLock, AttendanceChange, SOURCES, ATT_STATUSES, REG_TYPES, Attendance, AttendancePunch, Regularization, Organization, Counter, User, Session, Master, KINDS, HolidayCalendar, AttendanceCode, AttendanceConfig, LeaveType, ApprovalWorkflow, LeaveRecord, AttendanceRecord, Employee, EmployeeDocument, FORMER, PreviousEmployment, AuditLog, Notification };

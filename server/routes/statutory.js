@@ -6,6 +6,7 @@ const { StatutoryRule, EmployeeTaxDetail, PayrollStatutoryRecord, PayrollPeriod,
 const { limiters } = require('../ratelimit');
 const { HttpError, bad, auth, can, audit, isId, esc, paging } = require('../lib');
 const S = require('../statutory');
+const YE = require('../yearEnd');
 
 router.use(auth);
 router.use((req, res, next) => (req.method === 'GET' ? next() : limiters.write(req, res, next)));
@@ -205,6 +206,7 @@ router.get('/employees/:id/tax', tax, async (req, res) => {
 
 router.put('/employees/:id/tax', tax, async (req, res) => {
   const e = await loadEmp(req), fy = fyOf(req), b = req.body, errors = {}, d = {};
+  await YE.assertOpen(req.org, fy); // tax information of a closed year is what the year-end was reconciled on
   const old = await EmployeeTaxDetail.findOne({ organizationId: req.org, employeeId: e._id, financialYear: fy });
   if (b.regime !== undefined) {
     d.regime = str(b.regime, 30).toLowerCase();
@@ -237,6 +239,7 @@ router.put('/employees/:id/tax', tax, async (req, res) => {
 // a tax-related adjustment: income adds to taxable income, tax adds to the estimated annual tax; signed, always with a reason
 router.post('/employees/:id/tax/adjustments', tax, async (req, res) => {
   const e = await loadEmp(req), fy = fyOf(req), reason = reasonOf(req);
+  await YE.assertOpen(req.org, fy);
   const amount = Number(req.body.amount);
   if (!['income', 'tax'].includes(req.body.kind)) throw bad({ kind: 'Choose income or tax' });
   if (!Number.isFinite(amount) || amount === 0 || Math.abs(amount) > 1e10) throw bad({ amount: 'Enter a non-zero amount (negative reduces)' });

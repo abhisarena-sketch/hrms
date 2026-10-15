@@ -73,6 +73,7 @@ PERMISSIONS.statutoryConfig = ['super_admin'];
 PERMISSIONS.employeeTax = ['super_admin'];
 PERMISSIONS.payrollConfig = ['super_admin']; // Payroll Phase 6: Payroll Configuration & Rules Center. Super Admin only, checked on the server
 PERMISSIONS.payrollControl = ['super_admin']; // Payroll Phase 8: control dashboard, reconciliation, exceptions, comparison, reports. Super Admin only, checked on the server
+PERMISSIONS.yearEnd = ['super_admin']; // Payroll Phase 10: year-end reconciliation, tax records, adjustments, closure, reopening and the restricted tax reports. Super Admin only, checked on the server
 PERMISSIONS.fnfManage = ['super_admin']; // Payroll Phase 5: full and final settlement. Super Admin only, checked on the server
 PERMISSIONS.employeeExport = HR;
 PERMISSIONS.sensitiveExport = ['super_admin']; // Aadhaar/PAN in exports: a separate, narrower permission

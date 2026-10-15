@@ -145,4 +145,4 @@ const exportMuster = async (env, f, format, out, lock) => {
   return n;
 };
 
-module.exports = { MIME, exportReport, exportMuster, fileName, PDF_MAX_ROWS };
+module.exports = { MIME, exportReport, exportMuster, fileName, PDF_MAX_ROWS, writerFor };

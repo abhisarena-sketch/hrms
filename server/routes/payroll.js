@@ -9,6 +9,7 @@ const { PayrollPeriod, PayrollRecord, PayrollInput, PayrollException, PayrollCon
 const { limiters } = require('../ratelimit');
 const { HttpError, bad, auth, can, audit, isId, esc, paging } = require('../lib');
 const P = require('../payroll');
+const YE = require('../yearEnd');
 const O = require('../payrollOutputs');
 const PC = require('../payrollConfig');
 const RC = require('../payrollControl'); // Phase 8: a started reconciliation cannot be skipped by approving or finalizing
@@ -124,6 +125,7 @@ router.post('/periods', manage, async (req, res) => {
   if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(month)) errors.payrollMonth = 'Use YYYY-MM';
   const org = await require('../models').Organization.findById(req.org).select('financialYearStartMonth').lean();
   const fy = str(b.financialYear, 10) || (startDate ? P.financialYearOf(ymd(startDate), org?.financialYearStartMonth) : '');
+  if (fy) await YE.assertOpen(req.org, fy); // a closed financial year takes no new payroll until the Super Admin reopens it
   if (!/^\d{4}(-\d{2})?$/.test(fy)) errors.financialYear = 'Use a format like 2026-27';
   if (Object.keys(errors).length) throw bad(errors);
   const clash = await PayrollPeriod.findOne({ organizationId: req.org, status: { $in: ACTIVE_PERIOD }, $or: [{ payrollMonth: month }, { startDate: { $lte: endDate }, endDate: { $gte: startDate } }] }).lean();
@@ -280,6 +282,7 @@ router.post('/periods/:id/lock', manage, async (req, res) => {
 });
 router.post('/periods/:id/reopen', manage, async (req, res) => {
   const p = await loadPeriod(req), now = new Date(), L = (await PC.resolve(req.org, 'lock', p.startDate)).data;
+  await YE.assertOpen(req.org, p.financialYear); // finalized payroll of a year-end closed year cannot be reopened silently
   if (!L.allowReopen) throw new HttpError(403, 'Reopening a finalized payroll is turned off in the payroll lock configuration');
   const reason = L.reopenReasonRequired ? reasonOf(req, 5) : str(req.body?.reason) || 'No reason given';
   const u = await move(req, p, 'reopen', { reason, set: { needsRecalc: !!L.recalculateAfterReopen, reopenActive: true } });
