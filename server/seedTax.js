@@ -15,15 +15,21 @@ const REGIMES = [
     surcharge: [{ from: 5000000, to: 10000000, rate: 10 }, { from: 10000000, to: 20000000, rate: 15 }, { from: 20000000, to: 50000000, rate: 25 }, { from: 50000000, rate: 37 }] },
 ];
 
+async function seedTaxFor(orgId) {
+  let created = 0;
+  for (const r of REGIMES) {
+    if (await StatutoryRule.exists({ organizationId: orgId, ruleType: 'tds', financialYear: FY, regime: r.regime })) continue;
+    await StatutoryRule.create({ ...r, organizationId: orgId, createdByName: 'System', updatedByName: 'System' }); created++;
+  }
+  return created;
+}
+
 async function seedTax() {
   let created = 0;
-  for (const org of await Organization.find().select('_id')) for (const r of REGIMES) {
-    if (await StatutoryRule.exists({ organizationId: org._id, ruleType: 'tds', financialYear: FY, regime: r.regime })) continue;
-    await StatutoryRule.create({ ...r, organizationId: org._id, createdByName: 'System', updatedByName: 'System' }); created++;
-  }
+  for (const org of await Organization.find().select('_id')) created += await seedTaxFor(org._id);
   return { created };
 }
 
-module.exports = seedTax; seedTax.REGIMES = REGIMES;
+module.exports = seedTax; seedTax.REGIMES = REGIMES; seedTax.seedTaxFor = seedTaxFor;
 
 if (require.main === module) connect().then(seedTax).then((r) => { console.log('seed:tax', r); process.exit(0); }).catch((e) => { console.error('seed:tax failed:', e.message); process.exit(1); });

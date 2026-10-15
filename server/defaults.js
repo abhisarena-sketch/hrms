@@ -47,6 +47,7 @@ async function seedDefaults(org) {
   if (!(await ApprovalWorkflow.exists({ organizationId: org, requestType: 'separation' }))) {
     await ApprovalWorkflow.create({ organizationId: org, name: 'Separation approval', requestType: 'separation', levels: [{ sequence: 1, approverType: 'reporting_manager' }, { sequence: 2, approverType: 'hr_manager' }] });
   }
+  await require('./seedStatutory').seedStatutoryFor(org); // PF, ESI and TDS rules (required lazily: it depends on models, as this file does)
 }
 
 module.exports = { attendanceDefaults, seedDefaults };
