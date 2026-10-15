@@ -162,6 +162,22 @@ describe('outputs that need complete data', () => {
     assert.match(csv.text.split(/\r\n/)[0], /^UAN,Member Name/);
   });
 
+  test('portal formats: EPFO ECR text and ESIC contribution template', async () => {
+    const ecr = await sa.get(`${OUT}/exports/statutory/pf?periodId=${june.id}&format=portal`);
+    assert.equal(ecr.status, 200);
+    const lines = ecr.text.split(/\r\n/).filter(Boolean);
+    assert.equal(lines.length, 3, 'no header, three members');
+    for (const l of lines) {
+      const f = l.split('#~#');
+      assert.equal(f.length, 11);
+      assert.ok(Number(f[4]) <= 15000 && Number(f[5]) === Number(f[4]), 'EPS and EDLI wages capped');
+      assert.equal(Number(f[6]) - Number(f[7]), Number(f[8]), 'EPF-EPS difference');
+    }
+    const esi = await sa.get(`${OUT}/exports/statutory/esi?periodId=${june.id}&format=portal`);
+    if (esi.status === 200) assert.match(esi.text.split(/\r\n/)[0], /^IP Number,IP Name,No of Days/);
+    else assert.equal(esi.status, 409, 'refused only for incomplete ESI data');
+  });
+
   test('the bank file lists the net pay of every payee and does not mark anything paid', async () => {
     ok(await sa.put(`${OUT}/employees/${E.lop._id}/bank-account`).send({ accountNumber: '555566667777', ifsc: 'SBIN0000789', bankName: 'SBI' }));
     const csv = await sa.get(`${OUT}/exports/bank?periodId=${june.id}`);

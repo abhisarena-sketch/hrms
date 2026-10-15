@@ -146,11 +146,13 @@ router.get('/exports/statutory/:kind', manage, async (req, res) => {
   if (!['pf', 'esi'].includes(kind)) throw new HttpError(404, 'Unknown statutory export');
   const p = await loadPeriod(req, req.query.periodId);
   const ctx = await O.prepare(req.org, p);
-  const file = O.statFile(ctx, kind);
+  const portal = req.query.format === 'portal'; // ?format=portal: EPFO ECR text (pf) / ESIC monthly contribution template (esi)
+  const file = O.statFile(ctx, kind, portal && 'portal');
   O.fail(ctx.problems); // nothing is generated while a record is incomplete or invalid
-  await O.outputRecord(req, p, { kind: 'statutory_export', key: kind, label: `${kind.toUpperCase()} export`, rowCount: file.count, fingerprint: O.sha(file.text) });
-  await audit(req, 'Statutory Export Generated', { payrollMonth: p.payrollMonth, detail: `${kind.toUpperCase()} file; ${file.count} employee(s)` });
-  fileReply(res, `${kind}-${p.payrollMonth}.csv`, file.text);
+  const label = portal ? (kind === 'pf' ? 'EPFO ECR file' : 'ESIC contribution file') : `${kind.toUpperCase()} export`;
+  await O.outputRecord(req, p, { kind: 'statutory_export', key: kind, label, rowCount: file.count, fingerprint: O.sha(file.text) });
+  await audit(req, 'Statutory Export Generated', { payrollMonth: p.payrollMonth, detail: `${label}; ${file.count} employee(s)` });
+  fileReply(res, `${portal && kind === 'pf' ? `ecr-${p.payrollMonth}.txt` : `${kind}-${portal ? 'portal-' : ''}${p.payrollMonth}.csv`}`, file.text);
 });
 
 // ---------------------------------------------------------------- bank salary file and disbursement tracking

@@ -492,6 +492,11 @@ export const PayrollReportsPage: React.FC = () => {
         <button className={btnPrimary} disabled={busy || !id} onClick={run}><FileText className="w-4 h-4" />Generate</button>
         <button className={btnGhost} disabled={!id} onClick={csv}><Download className="w-4 h-4" />Download CSV</button>
       </div>
+      <div className="flex flex-wrap gap-2 items-center">
+        <span className="text-sm text-slate-500">Portal files (finalized payroll):</span>
+        {([['pf', 'EPFO ECR file', 'ecr.txt'], ['esi', 'ESIC contribution file', 'esic.csv']] as const).map(([k, l, n]) =>
+          <button key={k} className={btnGhost} disabled={!id} onClick={() => download(`/payroll/outputs/exports/statutory/${k}?periodId=${id}&format=portal`, n).catch((x) => toast(failMsg(x), 'error'))}><Download className="w-4 h-4" />{l}</button>)}
+      </div>
       {out && (
         <div className={`${card} overflow-hidden`}>{!out.rows.length ? <EmptyState title="Nothing to report" /> : (
           <div className="overflow-x-auto"><table className="w-full text-sm"><Th cols={out.columns} /><tbody className="divide-y divide-slate-100 dark:divide-slate-800">{out.rows.map((r: any[], i: number) => <tr key={i}>{r.map((c, j) => <td key={j} className={`${td} ${typeof c === 'number' ? 'text-right tabular-nums' : ''}`}>{c ?? '—'}</td>)}</tr>)}</tbody></table></div>)}</div>)}

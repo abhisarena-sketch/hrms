@@ -144,16 +144,37 @@ const statRows = (ctx, kind) => {
     const info = ctx.emp.get(String(r.employeeId))?.statutoryInfo || {};
     const id = kind === 'pf' ? info.uan : info.esiNumber;
     if (!id) { ctx.add(kind === 'pf' ? 'missing_uan' : 'missing_esi_number', `${kind === 'pf' ? 'UAN' : 'ESI number'} missing`, { employeeCode: r.employee?.code }); continue; }
+    if (!/^\d+$/.test(id) || id.length !== (kind === 'pf' ? 12 : 10)) { ctx.add(kind === 'pf' ? 'invalid_uan' : 'invalid_esi_number', `${kind === 'pf' ? 'UAN must be 12 digits' : 'ESI IP number must be 10 digits'}`, { employeeCode: r.employee?.code }); continue; }
+    const ncp = r.lop?.days || 0;
     const v = kind === 'pf'
-      ? { uan: id, name: r.employee.name, code: r.employee.code, statutoryWage: sc.statutoryWage, pfWage: sc.pfWage, employee: sc.employee, eps: sc.eps, employerPf: sc.employerPf, employer: sc.employer }
-      : { esiNumber: id, code: r.employee.code, name: r.employee.name, wage: sc.wage ?? sc.statutoryWage, employee: sc.employee, employer: sc.employer };
+      ? { uan: id, name: r.employee.name, code: r.employee.code, statutoryWage: sc.statutoryWage, pfWage: sc.pfWage, employee: sc.employee, eps: sc.eps, employerPf: sc.employerPf, employer: sc.employer, ncp }
+      : { esiNumber: id, code: r.employee.code, name: r.employee.name, wage: sc.wage ?? sc.statutoryWage, grossWage: sc.statutoryWage, employee: sc.employee, employer: sc.employer, ncp };
     if (Object.values(v).some((x) => typeof x === 'number' && !Number.isFinite(x))) { ctx.add('invalid_contribution', 'A contribution is not a valid number', { employeeCode: r.employee?.code }); continue; }
     rows.push(v);
   }
   return rows;
 };
-const statFile = (ctx, kind) => {
+// Portal formats. Both are fixed layouts, so they ignore the configurable columns / delimiter.
+const EPS_WAGE_CEILING = 15000; // ponytail: EPS/EDLI wage ceiling is hard-coded; move to PfConfig if it changes
+const ecrFile = (rows) => ({ // EPFO ECR 2.0 text: UAN#~#Name#~#Gross#~#EPF wages#~#EPS wages#~#EDLI wages#~#EPF contri#~#EPS contri#~#Diff#~#NCP days#~#Refund; no header
+  text: rows.map((v) => {
+    const gross = Math.round(v.statutoryWage), epfWage = Math.min(Math.round(v.pfWage), gross), epsWage = Math.min(epfWage, EPS_WAGE_CEILING); // EPF wages never above gross
+    return [v.uan, String(v.name).replace(/#~#/g, ' '), gross, epfWage, epsWage, epsWage, Math.round(v.employee), Math.round(v.eps), Math.round(v.employee) - Math.round(v.eps), Math.round(v.ncp), 0].join('#~#');
+  }).join('\r\n') + '\r\n', count: rows.length });
+const ESIC_HEAD = ['IP Number', 'IP Name', 'No of Days for which wages paid/payable during the month', 'Total Monthly Wages', 'Reason Code for Zero workings days(numeric only; provide 0 for all other reasons- Click on the link for reasons)', 'Last Working Day'];
+const esicFile = (ctx, rows) => {
+  const [y, m] = ctx.p.payrollMonth.split('-').map(Number), dim = new Date(Date.UTC(y, m, 0)).getUTCDate();
+  const f = { delimiter: ',' };
+  const lines = [ESIC_HEAD.map((h) => cellOf(h, ',')).join(','), ...rows.map((v) => {
+    const days = Math.max(0, Math.ceil(dim - v.ncp - 1e-9)); // ESIC: whole days, fractions rounded up
+    // IP name: letters and spaces only. Reason 0 = no special reason. A zero-day member needs ESIC's own reason code (and a last working day for some), left blank to fill in
+    return [v.esiNumber, String(v.name).replace(/[^A-Za-z ]+/g, ' ').replace(/\s+/g, ' ').trim(), days, Math.round(v.grossWage), days ? 0 : '', ''].map((x) => cellOf(x, f.delimiter)).join(',');
+  })];
+  return { text: lines.join('\r\n') + '\r\n', count: rows.length };
+};
+const statFile = (ctx, kind, format) => {
   const f = ctx.fmt.statutory[kind], rows = statRows(ctx, kind);
+  if (format === 'portal') return kind === 'pf' ? ecrFile(rows) : esicFile(ctx, rows);
   return { text: toFile(f.columns, rows.map((v) => f.columns.map((c) => v[c])), f, STAT_COLS[kind]), count: rows.length };
 };
 
