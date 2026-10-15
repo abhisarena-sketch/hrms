@@ -494,8 +494,8 @@ export const PayrollReportsPage: React.FC = () => {
       </div>
       <div className="flex flex-wrap gap-2 items-center">
         <span className="text-sm text-slate-500">Portal files (finalized payroll):</span>
-        {([['pf', 'EPFO ECR file', 'ecr.txt'], ['esi', 'ESIC contribution file', 'esic.csv']] as const).map(([k, l, n]) =>
-          <button key={k} className={btnGhost} disabled={!id} onClick={() => download(`/payroll/outputs/exports/statutory/${k}?periodId=${id}&format=portal`, n).catch((x) => toast(failMsg(x), 'error'))}><Download className="w-4 h-4" />{l}</button>)}
+        {([['pf', 'portal', 'EPFO ECR file', 'ecr.txt'], ['pf', 'challan', 'EPF challan', 'epf-challan.csv'], ['esi', 'portal', 'ESIC contribution file', 'esic.csv']] as const).map(([k, fmt, l, n]) =>
+          <button key={fmt + k} className={btnGhost} disabled={!id} onClick={() => download(`/payroll/outputs/exports/statutory/${k}?periodId=${id}&format=${fmt}`, n).catch((x) => toast(failMsg(x), 'error'))}><Download className="w-4 h-4" />{l}</button>)}
       </div>
       {out && (
         <div className={`${card} overflow-hidden`}>{!out.rows.length ? <EmptyState title="Nothing to report" /> : (

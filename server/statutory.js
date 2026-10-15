@@ -98,6 +98,11 @@ const calcPf = (x) => {
     employee: r2(a.employee), employer: r2(a.employer), eps: r2(a.eps), employerPf: r2(a.employer - a.eps), epsRate: cfg.epsRate ?? null, components: w.components,
     note: a.pfWage < a.wage ? `PF wage limited to the ceiling of ${cfg.wageCeiling}` : undefined };
   out.employerPf = r2(out.employer - out.eps);
+  // Employer-paid challan charges (A/c 2, 21, 22). Informational: they are not part of the payslip or employer-contribution totals.
+  const edliWage = Math.min(w.payable, cfg.edliWageCeiling ?? cfg.epsWageCeiling ?? cfg.wageCeiling ?? Infinity);
+  const chg = (rate, wage) => (rate ? r2((wage * rate) / 100) : 0);
+  out.edliWage = r2(edliWage); out.adminCharge = chg(cfg.adminChargeRate, a.pfWage); out.edli = chg(cfg.edliRate, edliWage); out.edliAdminCharge = chg(cfg.edliAdminRate, edliWage);
+  out.adminChargeMin = cfg.adminChargeMin ?? null; out.edliWageCeiling = cfg.edliWageCeiling ?? null;
   return out;
 };
 

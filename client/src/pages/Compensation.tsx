@@ -214,7 +214,7 @@ const ComponentList: React.FC = () => {
 // ---------- PF configuration ----------
 const PfForm: React.FC<{ item?: Row; comps: Row[]; onClose: () => void; onSaved: () => void }> = ({ item, comps, onClose, onSaved }) => {
   const toast = useToast();
-  const [f, setF] = useState<Row>(item ? Object.fromEntries(Object.entries(item).map(([k, v]) => [k, v ?? ''])) : { name: '', employeeRate: '', employerRate: '', wageCeiling: '', maxContribution: '', epsRate: '', epsWageCeiling: '', applicableComponents: [], employeeCategory: '', state: '', effectiveFrom: today(), effectiveTo: '', status: 'active' });
+  const [f, setF] = useState<Row>(item ? Object.fromEntries(Object.entries(item).map(([k, v]) => [k, v ?? ''])) : { name: '', employeeRate: '', employerRate: '', wageCeiling: '', maxContribution: '', epsRate: '', epsWageCeiling: '', adminChargeRate: '', adminChargeMin: '', edliRate: '', edliWageCeiling: '', edliAdminRate: '', applicableComponents: [], employeeCategory: '', state: '', effectiveFrom: today(), effectiveTo: '', status: 'active' });
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
   const set = (k: string, v: any) => { setF((x) => ({ ...x, [k]: v })); setErrors((e) => ({ ...e, [k]: '' })); };
@@ -234,6 +234,11 @@ const PfForm: React.FC<{ item?: Row; comps: Row[]; onClose: () => void; onSaved:
           {inp('maxContribution', 'Maximum contribution', { type: 'number', min: 0 }, 'Blank = no cap')}
           {inp('epsRate', 'EPS share (%)', { type: 'number', step: 'any', min: 0 }, 'Part of the employer contribution that goes to EPS. Blank = no EPS split')}
           {inp('epsWageCeiling', 'EPS wage ceiling', { type: 'number', min: 0 }, 'Blank = the PF wage ceiling')}
+          {inp('adminChargeRate', 'EPF admin charge (%)', { type: 'number', step: 'any', min: 0 }, 'Employer-paid, on the PF wage. Blank = not charged')}
+          {inp('adminChargeMin', 'Admin charge minimum', { type: 'number', min: 0 }, 'Monthly minimum for the establishment')}
+          {inp('edliRate', 'EDLI contribution (%)', { type: 'number', step: 'any', min: 0 }, 'Employer-paid. Blank = not charged')}
+          {inp('edliWageCeiling', 'EDLI wage ceiling', { type: 'number', min: 0 }, 'Blank = the EPS / PF wage ceiling')}
+          {inp('edliAdminRate', 'EDLI admin charge (%)', { type: 'number', step: 'any', min: 0 }, 'Employer-paid. Blank = not charged')}
           {inp('state', 'State', {}, 'Blank = all states')}
           {inp('employeeCategory', 'Employee category', {}, 'Blank = all')}
           {inp('effectiveFrom', 'Effective from', { type: 'date' })}

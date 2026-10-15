@@ -9,11 +9,17 @@ const SYSTEM = { createdByName: 'System', updatedByName: 'System' };
 
 async function seedStatutoryFor(orgId) {
   let created = 0;
+  // Employer-paid challan charges: EPF admin 0.5% (min Rs 500 a month), EDLI 0.5% on wages up to Rs 25,000, EDLI admin 0%
+  const CHARGES = { adminChargeRate: 0.5, adminChargeMin: 500, edliRate: 0.5, edliWageCeiling: 25000, edliAdminRate: 0 };
   if (!(await PfConfig.exists({ organizationId: orgId }))) {
     // PF wage = Basic. An organization without a BASIC component keeps the list blank (all earnings) until it picks one.
     const hasBasic = await CtcComponent.exists({ organizationId: orgId, code: 'BASIC' });
     await PfConfig.create({ organizationId: orgId, name: 'EPF', employeeRate: 12, employerRate: 12, wageCeiling: 25000, epsRate: 8.33, epsWageCeiling: 25000,
-      applicableComponents: hasBasic ? ['BASIC'] : [], effectiveFrom: EFFECTIVE_FROM, status: 'active', ...SYSTEM }); created++;
+      applicableComponents: hasBasic ? ['BASIC'] : [], effectiveFrom: EFFECTIVE_FROM, status: 'active', ...CHARGES, ...SYSTEM }); created++;
+  } else {
+    // A configuration this seeder created earlier has no charges yet: fill them in. One the user made or edited is never touched.
+    const r = await PfConfig.updateOne({ organizationId: orgId, createdByName: 'System', adminChargeRate: { $exists: false }, edliRate: { $exists: false } }, { $set: CHARGES });
+    created += r.modifiedCount;
   }
   if (!(await StatutoryRule.exists({ organizationId: orgId, ruleType: 'esi' }))) {
     await StatutoryRule.create({ organizationId: orgId, ruleType: 'esi', name: 'ESI', employeeRate: 0.75, employerRate: 3.25, eligibility: { maxWage: 21000 },

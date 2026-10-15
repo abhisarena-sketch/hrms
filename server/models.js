@@ -727,6 +727,10 @@ const PfConfig = mongoose.model('PfConfig', (() => {
     employeeRate: { type: Number, required: true, min: 0 }, employerRate: { type: Number, required: true, min: 0 }, // percent
     wageCeiling: Number, maxContribution: Number,    // blank = no limit
     epsRate: Number, epsWageCeiling: Number,         // Phase 2: share of the employer contribution that goes to EPS (percent of wage) and the wage it is limited to; blank = no EPS split
+    // Employer-paid charges on the PF challan, in addition to the contributions above (percent of the wage; blank = not charged)
+    adminChargeRate: Number, adminChargeMin: Number, // EPF admin charges (A/c 2): on the PF wage, with a monthly minimum per establishment
+    edliRate: Number, edliWageCeiling: Number,       // EDLI contribution (A/c 21): on the wage limited to this ceiling (blank = the EPS/PF ceiling)
+    edliAdminRate: Number,                           // EDLI admin charges (A/c 22)
     version: { type: Number, default: 1 }, history: [{ _id: false, version: Number, at: Date, byName: String, snapshot: Schema.Types.Mixed }], // earlier versions, kept when a configuration is edited
     applicableComponents: [String],                  // component codes that make up the PF wage
     employeeCategory: { type: String, default: '' }, state: { type: String, default: '' }, // blank = applies to all

@@ -165,6 +165,8 @@ const savePf = async (req, existing) => {
   for (const k of ['employeeRate', 'employerRate']) { d[k] = num(b[k]); if (!(Number.isFinite(d[k]) && d[k] >= 0 && d[k] <= 100)) errors[k] = 'Enter a percentage from 0 to 100'; }
   nonNeg(b, 'wageCeiling', errors, d); nonNeg(b, 'maxContribution', errors, d); nonNeg(b, 'epsWageCeiling', errors, d);
   d.epsRate = num(b.epsRate); if (d.epsRate !== undefined && !(Number.isFinite(d.epsRate) && d.epsRate >= 0 && d.epsRate <= 100)) errors.epsRate = 'Enter a percentage from 0 to 100';
+  for (const k of ['adminChargeRate', 'edliRate', 'edliAdminRate']) { d[k] = num(b[k]); if (d[k] !== undefined && !(Number.isFinite(d[k]) && d[k] >= 0 && d[k] <= 100)) errors[k] = 'Enter a percentage from 0 to 100'; }
+  nonNeg(b, 'adminChargeMin', errors, d); nonNeg(b, 'edliWageCeiling', errors, d);
   d.applicableComponents = codes(b.applicableComponents);
   d.state = str(b.state, 80); d.employeeCategory = str(b.employeeCategory, 80);
   shared(req, b, errors, d);

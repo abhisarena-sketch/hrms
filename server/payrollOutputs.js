@@ -17,7 +17,7 @@ const str = (v, max = 100) => String(v ?? '').trim().slice(0, max);
 
 // ---------------------------------------------------------------- configuration
 const BANK_COLS = { code: 'Employee ID', name: 'Employee Name', accountNumber: 'Bank Account', ifsc: 'IFSC', bankName: 'Bank', netPay: 'Net Salary', paymentDate: 'Payment Date', reference: 'Reference' };
-const PF_COLS = { uan: 'UAN', name: 'Member Name', code: 'Employee ID', statutoryWage: 'Gross Wages', pfWage: 'PF Wages', employee: 'Employee Share', eps: 'EPS Share', employerPf: 'Employer PF Share', employer: 'Employer Total' };
+const PF_COLS = { uan: 'UAN', name: 'Member Name', code: 'Employee ID', statutoryWage: 'Gross Wages', pfWage: 'PF Wages', employee: 'Employee Share', eps: 'EPS Share', employerPf: 'Employer PF Share', employer: 'Employer Total', adminCharge: 'EPF Admin Charge', edli: 'EDLI Contribution', edliAdminCharge: 'EDLI Admin Charge' };
 const ESI_COLS = { esiNumber: 'IP Number', code: 'Employee ID', name: 'Name', wage: 'ESI Wages', employee: 'Employee Share', employer: 'Employer Share' };
 const STAT_COLS = { pf: PF_COLS, esi: ESI_COLS };
 const DELIMS = [',', ';', '|', '\t', '#~#'];
@@ -147,7 +147,7 @@ const statRows = (ctx, kind) => {
     if (!/^\d+$/.test(id) || id.length !== (kind === 'pf' ? 12 : 10)) { ctx.add(kind === 'pf' ? 'invalid_uan' : 'invalid_esi_number', `${kind === 'pf' ? 'UAN must be 12 digits' : 'ESI IP number must be 10 digits'}`, { employeeCode: r.employee?.code }); continue; }
     const ncp = r.lop?.days || 0;
     const v = kind === 'pf'
-      ? { uan: id, name: r.employee.name, code: r.employee.code, statutoryWage: sc.statutoryWage, pfWage: sc.pfWage, employee: sc.employee, eps: sc.eps, employerPf: sc.employerPf, employer: sc.employer, epsWageCeiling: sc.epsWageCeiling ?? sc.wageCeiling ?? null, ncp }
+      ? { uan: id, name: r.employee.name, code: r.employee.code, statutoryWage: sc.statutoryWage, pfWage: sc.pfWage, employee: sc.employee, eps: sc.eps, employerPf: sc.employerPf, employer: sc.employer, epsWageCeiling: sc.epsWageCeiling ?? sc.wageCeiling ?? null, edliWage: sc.edliWage, adminCharge: sc.adminCharge ?? 0, edli: sc.edli ?? 0, edliAdminCharge: sc.edliAdminCharge ?? 0, adminChargeMin: sc.adminChargeMin ?? 0, ncp }
       : { esiNumber: id, code: r.employee.code, name: r.employee.name, wage: sc.wage ?? sc.statutoryWage, grossWage: sc.statutoryWage, employee: sc.employee, employer: sc.employer, ncp };
     if (Object.values(v).some((x) => typeof x === 'number' && !Number.isFinite(x))) { ctx.add('invalid_contribution', 'A contribution is not a valid number', { employeeCode: r.employee?.code }); continue; }
     rows.push(v);
@@ -161,7 +161,7 @@ const EPS_WAGE_CEILING = 25000; // used only when the PF configuration sets no c
 const ecrFile = (rows) => ({
   text: rows.map((v) => {
     const gross = Math.round(v.statutoryWage), epfWage = Math.min(Math.round(v.pfWage), gross), epsWage = Math.min(epfWage, v.epsWageCeiling ?? EPS_WAGE_CEILING); // EPF wages never above gross
-    return [v.uan, String(v.name).replace(/#~#/g, ' '), gross, epfWage, epsWage, epsWage, Math.round(v.employee), Math.round(v.eps), Math.round(v.employer) - Math.round(v.eps), Math.round(v.ncp), 0].join('#~#');
+    return [v.uan, String(v.name).replace(/#~#/g, ' '), gross, epfWage, epsWage, Math.min(epfWage, Math.round(v.edliWage ?? epsWage)), Math.round(v.employee), Math.round(v.eps), Math.round(v.employer) - Math.round(v.eps), Math.round(v.ncp), 0].join('#~#');
   }).join('\r\n') + '\r\n', count: rows.length });
 const ESIC_HEAD = ['IP Number', 'IP Name', 'No of Days for which wages paid/payable during the month', 'Total Monthly Wages', 'Reason Code for Zero workings days(numeric only; provide 0 for all other reasons- Click on the link for reasons)', 'Last Working Day'];
 const esicFile = (ctx, rows) => {
@@ -174,8 +174,22 @@ const esicFile = (ctx, rows) => {
   })];
   return { text: lines.join('\r\n') + '\r\n', count: rows.length };
 };
+// EPF challan: the amount payable per EPFO account, each rounded to the rupee. The admin-charge minimum applies to the establishment's total, not to each member.
+const pfChallan = (rows) => {
+  const sum = (k) => rows.reduce((s, v) => s + (v[k] || 0), 0), R = (n) => Math.round(r2(n));
+  const adminMin = Math.max(0, ...rows.map((v) => v.adminChargeMin || 0)), admin = sum('adminCharge');
+  const accounts = [
+    ['A/c 01', 'EPF: employee share', R(sum('employee'))], ['A/c 01', 'EPF: employer share (3.67%)', R(sum('employer')) - R(sum('eps'))],
+    ['A/c 10', 'EPS: employer pension share (8.33%)', R(sum('eps'))],
+    ['A/c 02', 'EPF administration charges', rows.length && admin > 0 ? Math.max(R(admin), adminMin) : 0],
+    ['A/c 21', 'EDLI contribution', R(sum('edli'))], ['A/c 22', 'EDLI administration charges', R(sum('edliAdminCharge'))],
+  ];
+  const total = accounts.reduce((s, a) => s + a[2], 0);
+  return { text: [['Account', 'Description', 'Amount'], ...accounts, ['', 'Total payable', total]].map((l) => l.map((x) => cellOf(x, ',')).join(',')).join('\r\n') + '\r\n', count: rows.length, accounts, total };
+};
 const statFile = (ctx, kind, format) => {
   const f = ctx.fmt.statutory[kind], rows = statRows(ctx, kind);
+  if (format === 'challan' && kind === 'pf') return pfChallan(rows);
   if (format === 'portal') return kind === 'pf' ? ecrFile(rows) : esicFile(ctx, rows);
   return { text: toFile(f.columns, rows.map((v) => f.columns.map((c) => v[c])), f, STAT_COLS[kind]), count: rows.length };
 };
@@ -340,7 +354,7 @@ const REPORTS = {
   arrears: { title: 'Arrears Report', columns: [...BASE, 'Arrear Type', 'Component', 'Amount', 'Reason'], rows: (ctx) => ctx.recs.flatMap((r) => (r.arrearLines || []).map((a) => [...base(r, ctx.pmap.get(String(r.payrollPeriodId))), a.arrearType, a.componentCode || '', r2(a.amount), a.reason || ''])) },
   recovery: { title: 'Recovery Report', columns: [...BASE, 'Recovery Type', 'Mode', 'Deducted', 'Balance After'], rows: (ctx) => ctx.recs.flatMap((r) => (r.recoveryLines || []).map((l) => [...base(r, ctx.pmap.get(String(r.payrollPeriodId))), l.recoveryType, l.mode, r2(l.amount), l.balanceAfter ?? ''])) },
   lop: { title: 'Loss of Pay Report', columns: [...BASE, 'LOP Days', 'LOP Amount', 'Absent Days', 'Unpaid Leave Days'], rows: (ctx) => ctx.recs.filter((r) => r.lop?.days > 0).map((r) => [...base(r, ctx.pmap.get(String(r.payrollPeriodId))), r.lop.days, r2(r.lop.amount), r.lop.sources?.attendanceAbsent ?? 0, r.lop.sources?.unpaidLeave ?? 0]) },
-  'statutory-pf': statRep('pf', [['Wage', (sc) => sc.statutoryWage], ['Employee Share', (sc) => sc.employee], ['Employer Share', (sc) => sc.employer]]),
+  'statutory-pf': statRep('pf', [['Wage', (sc) => sc.statutoryWage], ['Employee Share', (sc) => sc.employee], ['Employer Share', (sc) => sc.employer], ['EPS Share', (sc) => sc.eps], ['Employer EPF Share', (sc) => sc.employerPf], ['EPF Admin Charge', (sc) => sc.adminCharge ?? 0], ['EDLI', (sc) => sc.edli ?? 0], ['EDLI Admin Charge', (sc) => sc.edliAdminCharge ?? 0]]),
   'statutory-esi': statRep('esi', [['Wage', (sc) => sc.wage ?? sc.statutoryWage], ['Employee Share', (sc) => sc.employee], ['Employer Share', (sc) => sc.employer]]),
   'statutory-pt': statRep('pt', [['Amount', (sc) => sc.amount]]),
   'statutory-lwf': statRep('lwf', [['Employee Share', (sc) => sc.employee], ['Employer Share', (sc) => sc.employer]]),
