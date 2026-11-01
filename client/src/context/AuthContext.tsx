@@ -16,8 +16,10 @@ interface AuthCtx {
 const Ctx = createContext<AuthCtx | undefined>(undefined);
 
 export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  const [me, setMe] = useState<Me | null>(null);
-  const [loading, setLoading] = useState(true);
+  // The last known profile (this tab only) lets the app draw at once on a reload; the server's answer replaces it a moment later, and every request is still checked server-side
+  const [me, setMe] = useState<Me | null>(() => { try { return JSON.parse(sessionStorage.getItem('me') || 'null'); } catch { return null; } });
+  const [loading, setLoading] = useState(() => { try { return !sessionStorage.getItem('me'); } catch { return true; } });
+  useEffect(() => { try { if (me) sessionStorage.setItem('me', JSON.stringify(me)); else sessionStorage.removeItem('me'); } catch { /* storage unavailable: no instant start next time */ } }, [me]);
 
   const refresh = useCallback(async () => {
     try { setMe(await api<Me>('/auth/me')); } catch { setMe(null); } finally { setLoading(false); }

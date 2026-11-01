@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { ChevronLeft, ChevronRight, Coffee, Lock, LogIn, LogOut, Paperclip, Pencil, Plus, Undo2 } from 'lucide-react';
 import { api, ApiError, DAYS, fmtDateTime, MONTHS, qs, readFile } from '../api';
 import { useAuth } from '../context/AuthContext';
@@ -285,14 +285,27 @@ export const TodayPunch: React.FC<{ onPunched?: () => void }> = ({ onPunched }) 
   const { me } = useAuth();
   const [bump, setBump] = useState(0);
   const [busy, setBusy] = useState(false);
-  const { data: t, error, loading, reload } = useAsync(() => api<Row>('/attendance/today'), [bump, me?.user.mode]);
+  const { data, error, loading, reload } = useAsync(() => api<Row>('/attendance/today'), [bump, me?.user.mode]);
+  // Show the last known state at once (and a ready-made card on the very first visit); the live answer replaces it a moment later
+  const cacheKey = `punch:${me?.user.id}`;
+  const cached: Row | null = (() => { try { const c = JSON.parse(sessionStorage.getItem(cacheKey) || 'null'); return c && Date.now() - c.at < 12 * 36e5 ? c.t : null; } catch { return null; } })();
+  useEffect(() => { if (data) try { sessionStorage.setItem(cacheKey, JSON.stringify({ at: Date.now(), t: data })); } catch { /* storage unavailable: no instant display next time */ } }, [data, cacheKey]);
+  const t = data ?? cached;
+  const device = t?.webPunch?.allowed === false;
+  useEffect(() => { if (!device) return; const i = setInterval(() => setBump((b) => b + 1), 60000); return () => clearInterval(i); }, [device]); // machine punches arrive by sync: look again every minute
   const punch = async (action: string) => {
     setBusy(true);
     try { await api('/attendance/punch', 'POST', { action }); toast(`${ACTION[action].label} recorded`); setBump((b) => b + 1); onPunched?.(); }
     catch (x) { toast(x instanceof ApiError ? x.message : 'Something went wrong', 'error'); } finally { setBusy(false); }
   };
-  if (loading && !t) return <Spinner />;
-  if (error) return <ErrorState error={error} onRetry={reload} />;
+  if (error && !t) return <ErrorState error={error} onRetry={reload} />;
+  if (!t) return ( // first visit: the card is there immediately, its buttons wait for the answer
+    <section className={`${card} p-4 flex flex-wrap items-center gap-x-8 gap-y-3`} aria-busy={loading}>
+      <div className="mr-auto"><div className="text-xs text-slate-500">Today</div><div className="h-5 w-20 mt-1 rounded-full bg-slate-100 dark:bg-slate-800 animate-pulse" /></div>
+      {['Check-in', 'Check-out', 'Effective'].map((l) => <Item key={l} label={l} value="—" />)}
+      <button disabled className={btnPrimary}><LogIn className="w-4 h-4" />Check In</button>
+    </section>
+  );
   const tz = t.timezone;
   return (
       <section className={`${card} p-4 flex flex-wrap items-center gap-x-8 gap-y-3`}>
@@ -300,13 +313,13 @@ export const TodayPunch: React.FC<{ onPunched?: () => void }> = ({ onPunched }) 
           <div className="text-xs text-slate-500">Today · {fmtDay(t.date)}</div>
           <div className="flex items-center gap-2 mt-1"><Pill status={t.status} />{t.state !== 'out' && <span className="text-xs text-emerald-600">{t.state === 'break' ? 'On a break' : 'Checked in'}</span>}</div>
         </div>
-        <Item label="Check-in" value={fmtT(t.checkIn, tz)} />
-        <Item label="Check-out" value={fmtT(t.checkOut, tz)} />
+        <Item label={device ? 'In punch' : 'Check-in'} value={fmtT(t.checkIn, tz)} />
+        <Item label={device ? 'Out punch' : 'Check-out'} value={fmtT(t.checkOut, tz)} />
         <Item label="Effective" value={hoursText(t.effectiveHours)} />
-        <div className="flex gap-2">{t.actions.map((a: string) => {
+        {!device && <div className="flex gap-2">{t.actions.map((a: string) => {
           const I = ACTION[a].icon;
           return <button key={a} disabled={busy || t.webPunch?.allowed === false} onClick={() => punch(a)} className={a === 'check_in' || a === 'check_out' ? (a === 'check_out' ? btnDanger : btnPrimary) : btnGhost}><I className="w-4 h-4" />{ACTION[a].label}</button>;
-        })}</div>
+        })}</div>}
         {t.webPunch?.allowed === false && <p className="basis-full text-xs text-slate-500" role="status">{t.webPunch.reason}</p>}
       </section>
   );

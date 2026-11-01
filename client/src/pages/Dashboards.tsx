@@ -117,16 +117,34 @@ const COPY: Record<string, { text: string; tint: string; ink: string }> = {
 };
 const SPAN: Record<string, string> = { 'Employee Core': 'lg:col-span-6', Recruitment: 'lg:col-span-6', Attendance: 'lg:col-span-3', Leave: 'lg:col-span-3', Compensation: 'lg:col-span-3', Reports: 'lg:col-span-3', Payroll: 'lg:col-span-4', Administration: 'lg:col-span-4', 'My Space': 'lg:col-span-4' };
 
+const PAYROLL_STATUS: Record<string, [string, string]> = {
+  draft: ['Draft', 'slate'], processing: ['Processing', 'amber'], calculated: ['Calculated', 'amber'], under_review: ['Under review', 'amber'], approved: ['Approved', 'sky'],
+  finalized: ['Finalized', 'emerald'], locked: ['Locked', 'emerald'], failed: ['Failed', 'rose'],
+};
+const TONES: Record<string, string> = { slate: 'bg-slate-100 text-slate-700', amber: 'bg-amber-100 text-amber-800', sky: 'bg-sky-100 text-sky-800', emerald: 'bg-emerald-100 text-emerald-800', rose: 'bg-rose-100 text-rose-800', brand: 'bg-white/80 text-slate-700' };
+const monthLabel = (m: string) => new Date(`${m}-01T00:00:00`).toLocaleDateString('en-IN', { month: 'short', year: 'numeric' });
+// What is worth knowing at a glance, per app. Empty when there is nothing to say.
+const indicators = (label: string, s: Record<string, any>, role: string): [string, string][] => {
+  const n = (v: any, one: string, many = `${one}s`) => `${v} ${v === 1 ? one : many}`;
+  if (label === 'Employee Core') return s.employees != null ? [[`${s.employees} active`, 'brand']] : [];
+  if (label === 'Recruitment') return [...(s.requisitionsOpen ? [[`${n(s.requisitionsOpen, 'open requisition')}`, 'brand'] as [string, string]] : []), ...(s.requisitionsAwaiting ? [[`${s.requisitionsAwaiting} awaiting approval`, 'amber'] as [string, string]] : [])];
+  if (label === 'Leave') return s.leavePending ? [[role === 'employee' ? `${n(s.leavePending, 'pending request')}` : `${s.leavePending} to approve`, 'amber']] : [];
+  if (label === 'Payroll') { const p = s.payroll; if (!p) return []; const [t, tone] = PAYROLL_STATUS[p.status] || [p.status, 'slate']; return [[`${monthLabel(p.month)} · ${t}`, tone]]; }
+  if (label === 'My Space') return s.myTasks ? [[n(s.myTasks, 'open task'), 'amber']] : [];
+  return [];
+};
+
 export const Home: React.FC = () => {
   const { me, role, can } = useAuth();
+  const sum = useAsync(() => api<any>('/dashboard/summary'), [me?.user.mode, me?.user.effectiveRole]);
   const ORDER = Object.keys(COPY);
   const apps = visibleApps(role, can).sort((a, b) => ORDER.indexOf(a.label) - ORDER.indexOf(b.label)); // the order of the design, whatever the menu order
   const bespoke = apps.length === 9;
   const first = (me?.user.name || '').split(' ')[0];
   return (
-    <div className="relative rounded-3xl p-5 sm:p-8 -mt-2 overflow-hidden bg-linear-to-br from-violet-100/70 via-indigo-50/60 to-white dark:from-slate-900 dark:via-slate-900 dark:to-slate-900 border border-white/60 dark:border-slate-800">
-      <div aria-hidden className="pointer-events-none absolute -top-24 -right-16 w-96 h-96 rounded-full bg-orange-200/40 blur-3xl dark:hidden" />
-      <div aria-hidden className="pointer-events-none absolute -top-10 right-40 w-72 h-72 rounded-full bg-violet-300/30 blur-3xl dark:hidden" />
+    <div className="relative rounded-3xl p-5 sm:p-8 -mt-2 overflow-hidden bg-linear-to-br from-violet-100/50 via-indigo-50/40 to-white dark:from-slate-900 dark:via-slate-900 dark:to-slate-900 border border-white/60 dark:border-slate-800">
+      <div aria-hidden className="pointer-events-none absolute -top-24 -right-16 w-96 h-96 rounded-full bg-orange-200/[0.28] blur-3xl dark:hidden" />
+      <div aria-hidden className="pointer-events-none absolute -top-10 right-40 w-72 h-72 rounded-full bg-violet-300/[0.21] blur-3xl dark:hidden" />
       <div className="relative space-y-6">
         <header>
           <h1 className="text-3xl font-semibold text-slate-900 dark:text-white">{greeting()}, <span className="text-brand-600">{first}</span></h1>
@@ -137,12 +155,13 @@ export const Home: React.FC = () => {
           {apps.map((a) => {
             const c = COPY[a.label] || COPY['My Space'];
             return (
-              <a key={a.label} href={`#/${a.items[0].path}`} className={`group relative overflow-hidden rounded-2xl border border-white/70 dark:border-slate-800 bg-linear-to-br ${c.tint} p-6 min-h-40 flex flex-col justify-between shadow-xs hover:shadow-md hover:-translate-y-0.5 transition ${bespoke ? SPAN[a.label] : apps.length <= 3 ? 'lg:col-span-4' : 'lg:col-span-3'}`}>
+              <a key={a.label} href={`#/${a.items[0].path}`} className={`group relative overflow-hidden rounded-2xl border border-white/70 dark:border-slate-800 bg-linear-to-br ${c.tint} p-6 min-h-40 flex flex-col justify-between shadow-[0_1px_2px_rgba(15,23,42,0.04)] hover:shadow-[0_8px_20px_rgba(15,23,42,0.07)] hover:-translate-y-1 transition-all duration-200 ${bespoke ? SPAN[a.label] : apps.length <= 3 ? 'lg:col-span-4' : 'lg:col-span-3'}`}>
                 <a.icon aria-hidden className={`absolute right-5 top-4 w-20 h-20 ${c.ink} opacity-40 group-hover:scale-110 transition-transform`} strokeWidth={1.2} />
                 <div className="relative">
                   <span className="w-10 h-10 rounded-xl bg-white/90 dark:bg-slate-800 text-brand-700 dark:text-brand-300 flex items-center justify-center shadow-xs"><a.icon className="w-5 h-5" /></span>
                   <div className="mt-4 text-lg font-semibold text-slate-900 dark:text-white">{a.label}</div>
                   <p className="text-sm text-slate-600 dark:text-slate-400 mt-1 max-w-xs">{c.text}</p>
+                  <div className="flex flex-wrap gap-1.5 mt-3 min-h-6">{indicators(a.label, sum.data || {}, role).map(([t, tone]) => <span key={t} className={`px-2 py-0.5 rounded-full text-xs font-medium ${TONES[tone]}`}>{t}</span>)}</div>
                 </div>
                 <span className="relative self-end w-9 h-9 rounded-full bg-white dark:bg-slate-800 text-brand-700 flex items-center justify-center shadow-xs group-hover:bg-brand-600 group-hover:text-white transition-colors"><ArrowRight className="w-4 h-4" /></span>
               </a>);

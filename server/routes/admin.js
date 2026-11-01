@@ -146,6 +146,28 @@ router.post('/notifications/read-all', async (req, res) => {
   res.json({ ok: true });
 });
 
+// ---------- small indicators on the home tiles (real counts; each only for roles that may see them; all fetched together) ----------
+router.get('/dashboard/summary', async (req, res) => {
+  const { LeaveRequest, PayrollPeriod } = require('../models');
+  const { JobRequisition } = require('../recruitmentModels');
+  const { OnboardingTask } = require('../onboardingModels');
+  const { PERMISSIONS } = require('../lib');
+  const employee = req.role === 'employee';
+  const scope = req.role === 'manager' ? { $or: [{ reportingManagerId: req.user.employeeId }, { _id: req.user.employeeId }] } : {};
+  const recruiting = PERMISSIONS.recruitmentView.includes(req.role) && !['manager'].includes(req.role);
+  const staffIds = !employee && req.role !== 'super_admin' && req.role !== 'hr_admin' ? (await Employee.find({ organizationId: req.org, ...scope }).select('_id').lean()).map((s) => s._id) : null;
+  const leaveFilter = { organizationId: req.org, status: 'pending', ...(employee ? { employee: req.user.employeeId } : staffIds ? { employee: { $in: staffIds } } : {}) };
+  const [employees, leavePending, open, awaiting, period, tasks] = await Promise.all([
+    employee ? null : Employee.countDocuments({ organizationId: req.org, ...scope, employmentStatus: { $nin: ['inactive', 'resigned', 'terminated'] } }),
+    req.user.employeeId || !employee ? LeaveRequest.countDocuments(leaveFilter) : 0,
+    recruiting ? JobRequisition.countDocuments({ organizationId: req.org, status: 'published' }) : null,
+    recruiting ? JobRequisition.countDocuments({ organizationId: req.org, status: 'pending_approval' }) : null,
+    req.role === 'super_admin' ? PayrollPeriod.findOne({ organizationId: req.org, status: { $ne: 'cancelled' } }).sort({ payrollMonth: -1 }).select('payrollMonth status').lean() : null,
+    OnboardingTask.countDocuments({ organizationId: req.org, assigneeUserIds: req.user._id, status: 'pending' }),
+  ]);
+  res.json({ employees, leavePending, requisitionsOpen: open, requisitionsAwaiting: awaiting, payroll: period ? { month: period.payrollMonth, status: period.status } : null, myTasks: tasks });
+});
+
 // ---------- dashboards (real data only) ----------
 router.get('/dashboard', async (req, res) => {
   const notifications = await Notification.find(mine(req)).sort({ at: -1 }).limit(5).lean();

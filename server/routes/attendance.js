@@ -66,24 +66,23 @@ const dayDetail = async (ctx, emp, ymd) => {
 const BIOMETRIC_MSG = 'Attendance is captured by the biometric machine. Please punch on the device.';
 const biometricActive = (orgId) => AttendanceIntegration.exists({ organizationId: orgId, enabled: true, lastSuccessAt: { $ne: null } });
 
-const todayView = async (ctx, emp) => {
+const todayView = async (ctx, emp, device) => {
   const { state } = await A.stateOf(ctx, emp._id);
   // an open overnight session belongs to yesterday's shift date
   const open = state !== 'out' && (await AttendancePunch.findOne({ organizationId: ctx.orgId, employee: emp._id, active: true }).sort({ at: -1 }).populate('attendance', 'date'));
   const ymd = open ? A.ymdOf(open.attendance.date) : ctx.today;
-  const device = !!(await biometricActive(ctx.orgId));
   return { state, actions: A.allowedActions(state), webPunch: { allowed: !device, reason: device ? BIOMETRIC_MSG : undefined }, ...(await dayDetail(ctx, emp, ymd)) };
 };
 
 router.get('/attendance/today', async (req, res) => {
-  const ctx = await A.loadCtx(req.org);
-  res.json(await todayView(ctx, await myEmployee(req)));
+  const [ctx, emp, device] = await Promise.all([A.loadCtx(req.org), myEmployee(req), biometricActive(req.org).then(Boolean)]); // independent lookups run together
+  res.json(await todayView(ctx, emp, device));
 });
 
 router.post('/attendance/punch', async (req, res) => {
-  const ctx = await A.loadCtx(req.org), emp = await myEmployee(req);
+  const [ctx, emp, device] = await Promise.all([A.loadCtx(req.org), myEmployee(req), biometricActive(req.org).then(Boolean)]);
   if (FORMER.includes(emp.employmentStatus)) throw new HttpError(403, 'Attendance is not available for this employee');
-  if (await biometricActive(ctx.orgId)) throw new HttpError(409, BIOMETRIC_MSG); // enforced here, not only by the disabled button
+  if (device) throw new HttpError(409, BIOMETRIC_MSG); // enforced here, not only by the disabled button
   const action = req.body.action;
   if (!['check_in', 'break_out', 'break_in', 'check_out'].includes(action)) throw bad({ action: 'Choose a punch action' });
   // Web only for now; mobile / biometric / API integrations call attendance.punch() with their own source later.
@@ -91,7 +90,7 @@ router.post('/attendance/punch', async (req, res) => {
   const d = `Date: ${A.ymdOf(att.date)}`;
   if (created) await audit(req, 'Attendance Created', { employee: emp, detail: d });
   await audit(req, A.ACTION_LABEL[action], { employee: emp, detail: d });
-  res.status(created ? 201 : 200).json(await todayView(ctx, emp));
+  res.status(created ? 201 : 200).json(await todayView(ctx, emp, false));
 });
 
 router.get('/attendance/day', async (req, res) => {
