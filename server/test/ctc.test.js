@@ -387,3 +387,55 @@ describe('permissions, tenant isolation, audit', () => {
     assert.ok(a.every((x) => x.userName && x.at && x.organizationId));
   });
 });
+
+describe('standard salary structure (seeded formulas, temporary CTC input)', () => {
+  const { seedSalaryStructureFor } = require('../seedSalaryStructure');
+  let orgId, zed;
+  before(async () => {
+    const org = await Organization.create({ name: 'Zed', code: 'ZED', subdomain: 'zed' }); orgId = org._id; // own organization: no components of its own yet
+    await User.create({ organizationId: orgId, email: 'hr@zed.test', name: 'Zed HR', role: 'super_admin', passwordHash: await bcrypt.hash('Zed@12345', 4) });
+    zed = await as('hr@zed.test', 'zed.hrms.workfonic.com', 'Zed@12345');
+    assert.equal(await seedSalaryStructureFor(orgId), 7);
+    assert.equal(await seedSalaryStructureFor(orgId), 0); // idempotent, never overwrites
+    ok(await zed.post(`${P}/pf-configs`).send({ employeeRate: 12, employerRate: 12, wageCeiling: 15000, applicableComponents: ['BASIC'], effectiveFrom: '2026-01-01', status: 'active' }), 201);
+  });
+  const calc = async (annual, extra = {}) => ok(await zed.post(`${P}/ctc-calculate`).send({ asOf: '2026-06-01', inputs: { ANNUAL_CTC: annual, ...extra } }));
+  // components are monthly amounts rounded to paise, so annual figures are 12 x those: equal to within 10 paise
+  const near = (a, b) => assert.ok(Math.abs(a - b) <= 0.1, `${a} vs ${b}`);
+  const get = (r, k) => r.components.find((c) => c.code === k);
+
+  test('splits the temporary CTC, honours the PF ceiling, balances and reconciles', async () => {
+    const r = await calc(1000000);
+    near(get(r, 'BASIC').annual, 500000);
+    near(get(r, 'HRA').annual, 250000);
+    near(get(r, 'EMPLOYER_PF').annual, 21600); // 12% of the 15,000 monthly ceiling x 12
+    near(get(r, 'GRATUITY').annual, C.r2(500000 / 12 * 15 / 26));
+    near(get(r, 'PERFORMANCE_BONUS').annual, 0);
+    near(get(r, 'SPECIAL_ALLOWANCE').annual, 1000000 - ['BASIC', 'HRA', 'EMPLOYER_PF', 'GRATUITY', 'PERFORMANCE_BONUS'].reduce((t, k) => t + get(r, k).annual, 0)); // the balancing component
+    assert.ok(r.reconciliation.ok, JSON.stringify(r.reconciliation));
+    near(r.summary.annualCtc, 1000000);
+    for (const l of r.components) near(l.monthly, l.annual / 12);
+  });
+  test('PF follows the effective-dated statutory configuration, not a constant', async () => {
+    ok(await zed.put(`${P}/pf-configs/${(await PfConfig.findOne({ organizationId: orgId, effectiveFrom: new Date('2026-01-01') }))._id}`).send({ employeeRate: 12, employerRate: 12, wageCeiling: 15000, applicableComponents: ['BASIC'], effectiveFrom: '2026-01-01', effectiveTo: '2026-12-31', status: 'active' }));
+    ok(await zed.post(`${P}/pf-configs`).send({ employeeRate: 12, employerRate: 10, wageCeiling: 50000, applicableComponents: ['BASIC'], effectiveFrom: '2027-01-01', status: 'active' }), 201);
+    const r = ok(await zed.post(`${P}/ctc-calculate`).send({ asOf: '2027-02-01', inputs: { ANNUAL_CTC: 1000000 } }));
+    near(get(r, 'EMPLOYER_PF').annual, 50000); // 10% of monthly basic 41,666.67 (under the 50,000 ceiling) x 12
+    assert.ok(r.reconciliation.ok);
+  });
+  test('Performance Bonus follows its configured percentage; CTC is required; nothing is persisted', async () => {
+    const pb = await CtcComponent.findOne({ organizationId: orgId, code: 'PERFORMANCE_BONUS' });
+    ok(await zed.put(`${P}/ctc-components/${pb._id}`).send({ name: pb.name, type: pb.type, category: 'bonus', calculationType: 'percentage', percentage: 10, percentOf: 'BASIC', frequency: 'monthly', effectiveFrom: '2026-04-01', status: 'active', displayOrder: pb.displayOrder }));
+    const r = await calc(1000000);
+    near(get(r, 'PERFORMANCE_BONUS').annual, 50000);
+    assert.ok(r.reconciliation.ok);
+    assert.equal((await zed.post(`${P}/ctc-calculate`).send({ asOf: '2026-06-01' })).status, 400); // no Annual CTC given
+    assert.equal(await require('../models').CtcAssignment.countDocuments({ organizationId: orgId }), 0);
+  });
+  test('ANNUAL_CTC is reserved and a circular edit is refused', async () => {
+    assert.ok(ok(await zed.post(`${P}/ctc-components`).send(comp({ name: 'X', code: 'ANNUAL_CTC' })), 400).fields.code);
+    const b = await CtcComponent.findOne({ organizationId: orgId, code: 'BASIC' });
+    const res = await zed.put(`${P}/ctc-components/${b._id}`).send({ name: b.name, type: 'earning', calculationType: 'formula', formula: 'SPECIAL_ALLOWANCE * 0.5', frequency: 'monthly', effectiveFrom: '2026-04-01', status: 'active' });
+    assert.equal(res.status, 400);
+  });
+});

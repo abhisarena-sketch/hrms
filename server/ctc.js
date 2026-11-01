@@ -11,7 +11,9 @@ const KEYWORDS = ['AND', 'OR'];
 // Values read from the matching PF configuration; formulas may use them like components.
 const PF_VARS = ['PF_EMPLOYEE_RATE', 'PF_EMPLOYER_RATE', 'PF_WAGE_CEILING', 'PF_MAX_CONTRIBUTION'];
 const CODE_RE = /^[A-Z][A-Z0-9_]{0,29}$/;
-const RESERVED = [...Object.keys(FUNCTIONS), ...KEYWORDS, ...PF_VARS];
+// The CTC being structured: passed per calculation as inputs.ANNUAL_CTC (never stored in a component), so formulas can split it.
+const INPUT_VARS = ['ANNUAL_CTC'];
+const RESERVED = [...Object.keys(FUNCTIONS), ...KEYWORDS, ...PF_VARS, ...INPUT_VARS];
 const PERIODS = { monthly: 12, quarterly: 4, half_yearly: 2, annual: 1, one_time: 1, manual: 1 };
 
 // ---------- tokenizer ----------
@@ -154,7 +156,7 @@ const validateFormula = (src, { selfCode, known, requireActive = false } = {}) =
   try { ast = parse(String(src ?? '')); staticChecks(ast); } catch (e) { if (e instanceof FormulaError) return { errors: [e.message], refs: [] }; throw e; }
   const refs = [...refsOf(ast)];
   for (const r of refs) {
-    if (PF_VARS.includes(r)) continue;
+    if (PF_VARS.includes(r) || INPUT_VARS.includes(r)) continue;
     if (r === selfCode) errors.push(`Component '${r}' cannot refer to itself`);
     else if (known && !known.has(r)) errors.push(`Missing component: '${r}' does not exist`);
     else if (known && requireActive && known.get(r).status !== 'active') errors.push(`Component '${r}' is inactive`);
@@ -178,7 +180,7 @@ const depsOf = (c, pfs = []) => {
   if (c.calculationType === 'percentage' && c.percentOf) d.add(c.percentOf);
   if (c.calculationType === 'statutory') pfBase(pfs).forEach((x) => d.add(x));
   if ((c.minPercent != null || c.maxPercent != null) && c.percentOf) d.add(c.percentOf);
-  PF_VARS.forEach((v) => d.delete(v));
+  [...PF_VARS, ...INPUT_VARS].forEach((v) => d.delete(v));
   return d;
 };
 
@@ -269,8 +271,8 @@ const calculate = ({ components, pfConfigs = [], wageRules = [], ctx }) => {
   let ordered;
   try { ordered = orderComponents(active, pf ? [pf] : []); } catch (e) { if (e instanceof FormulaError) throw new HttpError(400, e.message); throw e; }
 
-  const vals = {};
-  const pfVars = pf ? { PF_EMPLOYEE_RATE: pf.employeeRate, PF_EMPLOYER_RATE: pf.employerRate, PF_WAGE_CEILING: pf.wageCeiling ?? 0, PF_MAX_CONTRIBUTION: pf.maxContribution ?? 0 } : {};
+  const vals = {}, ctcVar = ctx.inputs?.ANNUAL_CTC;
+  const pfVars = pf ? { PF_EMPLOYEE_RATE: pf.employeeRate, PF_EMPLOYER_RATE: pf.employerRate, PF_WAGE_CEILING: pf.wageCeiling ?? Number.MAX_SAFE_INTEGER, PF_MAX_CONTRIBUTION: pf.maxContribution ?? Number.MAX_SAFE_INTEGER } : {};
   const lines = ordered.map((c) => {
     const notes = [], given = ctx.inputs?.[c.code];
     let v;
@@ -281,7 +283,8 @@ const calculate = ({ components, pfConfigs = [], wageRules = [], ctx }) => {
       else if (c.calculationType === 'statutory') v = pf ? pfValue(c, pf, vals) : (notes.push('No PF configuration applies'), 0);
       else {
         if (!pf && refsOf(parse(c.formula)).size && [...refsOf(parse(c.formula))].some((r) => PF_VARS.includes(r))) bad('No PF configuration applies on this date');
-        v = evalAst(parse(c.formula), { ...pfVars, ...vals });
+        if (ctcVar === undefined && refsOf(parse(c.formula)).has('ANNUAL_CTC')) bad('Enter the Annual CTC to calculate this');
+        v = evalAst(parse(c.formula), { ...pfVars, ...(ctcVar !== undefined && { ANNUAL_CTC: ctcVar }), ...vals });
       }
     } catch (e) { if (e instanceof FormulaError) throw new HttpError(400, `${c.code}: ${e.message}`); throw e; }
     if (!Number.isFinite(v)) throw new HttpError(400, `${c.code}: the result is not a number`);
@@ -300,6 +303,9 @@ const calculate = ({ components, pfConfigs = [], wageRules = [], ctx }) => {
   const result = { asOf: asOf.toISOString().slice(0, 10), components: lines, order: ordered.map((c) => c.code), pf: pf ? { id: pf._id, state: pf.state, employeeCategory: pf.employeeCategory } : null };
   result.minimumWage = checkWage(wageRules, ctx, lines);
   result.summary = summarize(lines);
+  // With an Annual CTC supplied, the structure must add back to it (a negative balancing component shows up here as a difference)
+  // monthly amounts are rounded to paise, so 12 x them may differ from the CTC by up to 6 paise
+  if (ctcVar !== undefined) { const total = result.summary.annualCtc; result.reconciliation = { annualCtc: ctcVar, total, difference: r2(total - ctcVar), ok: Math.abs(total - ctcVar) < 0.06 }; }
   for (const l of lines) { l.annual = r2(l.annual); l.monthly = r2(l.monthly); }
   return result;
 };
@@ -334,4 +340,4 @@ const checkWage = (rules, ctx, lines) => {
   return { ...out, adjustment: { component: target.code, amount: add, perPeriod: true }, note: 'Dependent components were not recalculated after the adjustment' };
 };
 
-module.exports = { best, inEffect, roundTo, pfAmounts, checkWage, FormulaError, FUNCTIONS, PF_VARS, CODE_RE, RESERVED, PERIODS, parse, evaluate, validateFormula, refsOf, depsOf, orderComponents, pickPf, pickWageRule, calculate, summarize, r2 };
+module.exports = { best, inEffect, roundTo, pfAmounts, checkWage, FormulaError, FUNCTIONS, PF_VARS, INPUT_VARS, CODE_RE, RESERVED, PERIODS, parse, evaluate, validateFormula, refsOf, depsOf, orderComponents, pickPf, pickWageRule, calculate, summarize, r2 };
