@@ -56,6 +56,23 @@ const ConfigHistory = mongoose.model('ConfigHistory', new Schema({
   by: { type: ObjectId, ref: 'User' }, byName: String, at: { type: Date, default: Date.now },
 }).index({ organizationId: 1, at: -1 }).index({ organizationId: 1, area: 1, at: -1 }));
 
+// The organization's outgoing mail server. The password is stored encrypted and never returned by the API.
+const MailSetting = mongoose.model('MailSetting', new Schema({
+  organizationId: { type: ObjectId, ref: 'Organization', required: true, unique: true },
+  enabled: { type: Boolean, default: false },
+  host: String, port: { type: Number, default: 587 }, secure: { type: Boolean, default: false }, username: String, passwordEnc: String,
+  fromName: String, fromEmail: String, replyTo: String, updatedByName: String,
+}, { timestamps: true }));
+
+// Password and sign-in rules. Upper case, lower case and a symbol are always required; the minimum length can only go up from 9.
+const SecuritySetting = mongoose.model('SecuritySetting', new Schema({
+  organizationId: { type: ObjectId, ref: 'Organization', required: true, unique: true },
+  minLength: { type: Number, default: 9, min: 9, max: 64 }, requireDigit: { type: Boolean, default: false },
+  sessionHours: { type: Number, default: 8, min: 1, max: 24 },
+  maxFailedAttempts: { type: Number, default: 5, min: 3, max: 10 }, lockMinutes: { type: Number, default: 15, min: 5, max: 120 },
+  updatedByName: String,
+}, { timestamps: true }));
+
 // One per onboarding case. The unique case index is what makes a second "Mark as Joined" impossible.
 const OnboardingConversion = mongoose.model('OnboardingConversion', new Schema({
   organizationId: org,
@@ -77,4 +94,4 @@ const OnboardingConversion = mongoose.model('OnboardingConversion', new Schema({
   by: { type: ObjectId, ref: 'User' }, byName: String, completedAt: Date,
 }, { timestamps: true }).index({ organizationId: 1, caseId: 1 }, { unique: true }).index({ organizationId: 1, employeeId: 1 }));
 
-module.exports = { RecruitmentSetting, DocumentCategory, RecruitmentTemplate, TemplateVersion, ConfigHistory, OnboardingConversion, FORMATS, TEMPLATE_KINDS, EMAIL_TYPES };
+module.exports = { SecuritySetting, MailSetting, RecruitmentSetting, DocumentCategory, RecruitmentTemplate, TemplateVersion, ConfigHistory, OnboardingConversion, FORMATS, TEMPLATE_KINDS, EMAIL_TYPES };

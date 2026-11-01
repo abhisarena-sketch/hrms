@@ -5,9 +5,9 @@ const { token, hash } = require('../crypto');
 const { HttpError, bad, COOKIE, SESSION_MS, cookieOpts, readCookie, auth, permissionsFor, audit, platformAudit } = require('../lib');
 const scope = require('../tenantScope');
 
-const MAX_FAILS = 5, LOCK_MS = 15 * 60 * 1000;
 const DUMMY = bcrypt.hashSync('not-a-real-password', 10); // keeps timing similar for unknown emails
-const strong = (p) => typeof p === 'string' && p.length >= 8 && /[A-Za-z]/.test(p) && /\d/.test(p);
+const SEC = require('../security');
+const strong = (p) => !SEC.problem(p, SEC.DEFAULTS); // platform-level accounts use the default policy
 
 const me = async (req) => {
   const [org, emp] = await Promise.all([Organization.findById(req.org).lean(), req.user.employeeId && Employee.findById(req.user.employeeId).lean()]);
@@ -25,12 +25,13 @@ router.post('/login', async (req, res) => {
   const orgId = req.org; // resolved from the hostname; the login form cannot choose an organization
   // only users of THIS organization are candidates (the plugin enforces it too)
   const user = await User.findOne({ organizationId: orgId, email });
+  const pol = await SEC.get(orgId);
   // the attempted email is logged, never the password
   const logFail = (why) => audit({ org: orgId }, 'Failed Login', { user: { _id: user?._id, name: email, organizationId: orgId }, detail: why });
   const fail = async (why) => {
     if (user) {
       user.failedAttempts += 1;
-      if (user.failedAttempts >= MAX_FAILS) { user.lockUntil = new Date(Date.now() + LOCK_MS); user.failedAttempts = 0; }
+      if (user.failedAttempts >= pol.maxFailedAttempts) { user.lockUntil = new Date(Date.now() + pol.lockMinutes * 60000); user.failedAttempts = 0; }
       await user.save();
     }
     await logFail(why);
@@ -54,8 +55,8 @@ router.post('/login', async (req, res) => {
   user.lastLoginAt = new Date();
   await user.save();
   const sid = token();
-  await Session.create({ organizationId: orgId, tokenHash: hash(sid), userId: user._id, mode: 'admin', expiresAt: new Date(Date.now() + SESSION_MS) });
-  res.cookie(COOKIE, sid, cookieOpts());
+  await Session.create({ organizationId: orgId, tokenHash: hash(sid), userId: user._id, mode: 'admin', expiresAt: new Date(Date.now() + pol.sessionHours * 3600e3) });
+  res.cookie(COOKIE, sid, { ...cookieOpts(), maxAge: pol.sessionHours * 3600e3 });
   req.user = user; req.org = user.organizationId; req.realRole = req.role = user.role; req.session = { mode: 'admin' };
   await audit(req, 'Login');
   if (user.role === 'super_admin') await platformAudit('Client Admin Login', { actor: user.name, targetOrgId: orgId });
@@ -103,7 +104,8 @@ router.post('/forgot', async (req, res) => {
 
 router.post('/reset', async (req, res) => {
   const { token: t, password } = req.body;
-  if (!strong(password)) throw bad({ password: 'At least 8 characters with a letter and a number' });
+  const why = SEC.problem(password, await SEC.get(req.org));
+  if (why) throw bad({ password: why });
   const user = t && (await User.findOne({ organizationId: req.org, resetTokenHash: hash(String(t)), resetExpires: { $gt: new Date() } }));
   if (!user) throw new HttpError(400, 'This reset link is invalid or has expired');
   user.passwordHash = await bcrypt.hash(password, 10);

@@ -70,9 +70,9 @@ describe('login', () => {
     const f = await a.post('/api/auth/forgot').send({ email: 'manager@demohrms.com' });
     assert.ok(f.body.devResetToken);
     assert.equal((await a.post('/api/auth/reset').send({ token: f.body.devResetToken, password: 'short' })).status, 400);
-    assert.equal((await a.post('/api/auth/reset').send({ token: f.body.devResetToken, password: 'NewPass123' })).status, 200);
-    assert.equal((await a.post('/api/auth/reset').send({ token: f.body.devResetToken, password: 'NewPass123' })).status, 400); // single use
-    assert.equal((await login('manager@demohrms.com', 'NewPass123')).r.status, 200);
+    assert.equal((await a.post('/api/auth/reset').send({ token: f.body.devResetToken, password: 'NewPass@123' })).status, 200);
+    assert.equal((await a.post('/api/auth/reset').send({ token: f.body.devResetToken, password: 'NewPass@123' })).status, 400); // single use
+    assert.equal((await login('manager@demohrms.com', 'NewPass@123')).r.status, 200);
     const unknown = await a.post('/api/auth/forgot').send({ email: 'ghost@demohrms.com' });
     assert.equal(unknown.status, 200);
     assert.equal(unknown.body.devResetToken, undefined);

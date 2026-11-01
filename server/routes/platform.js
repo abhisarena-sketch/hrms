@@ -72,7 +72,7 @@ router.post('/auth/logout', async (req, res) => {
 // Setup / reset link target for platform admins created by `npm run platform:admin`.
 router.post('/auth/reset', async (req, res) => {
   const { token: t, password } = req.body;
-  if (!strong(password)) throw bad({ password: 'At least 8 characters with a letter and a number' });
+  if (!strong(password)) throw bad({ password: require('../security').problem('', require('../security').DEFAULTS) });
   const admin = t && (await PlatformAdmin.findOne({ resetTokenHash: hash(String(t)), resetExpires: { $gt: new Date() } }));
   if (!admin) throw new HttpError(400, 'This reset link is invalid or has expired');
   admin.passwordHash = await bcrypt.hash(password, 10);

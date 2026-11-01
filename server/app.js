@@ -62,6 +62,7 @@ app.use('/api/payroll/outputs', require('./routes/payrollOutputs')); // before /
 app.use('/api/payroll/fnf', require('./routes/fnf')); // full and final settlement; also before /api/payroll
 app.use('/api/payroll', require('./routes/payroll'));
 app.use('/api/statutory', require('./routes/statutory'));
+app.use('/api/system-settings', require('./routes/systemSettings')); // outgoing mail (Super Admin)
 app.use('/api/hiring-config', require('./routes/hiringConfig')); // Recruitment Phase 4: HR configuration centre
 app.use('/api/conversion', require('./routes/conversion')); // Recruitment Phase 4: Mark as Joined (candidate -> employee)
 app.use('/api/onboarding', require('./routes/onboarding')); // Recruitment Phase 3: HR onboarding administration

@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
-  ArrowLeft, FileText, Link2, PlugZap, Unlink, Upload, Bell, CalendarCheck, CalendarClock, CalendarPlus, CalendarRange, ClipboardList, Scale, SlidersHorizontal, Lock, Repeat, Briefcase, Building2, CalendarDays, ChevronDown, ChevronRight, Clock, Cog, FileBarChart, Grid3x3, IdCard, LayoutDashboard, LogOut, MapPin, Menu,
+  ArrowLeft, Mail, KeyRound, FileText, Link2, PlugZap, Unlink, Upload, Bell, CalendarCheck, CalendarClock, CalendarPlus, CalendarRange, ClipboardList, Scale, SlidersHorizontal, Lock, Repeat, Briefcase, Building2, CalendarDays, ChevronDown, ChevronRight, Clock, Cog, FileBarChart, Grid3x3, IdCard, LayoutDashboard, LogOut, MapPin, Menu,
   Moon, Network, BarChart3, GitBranch, Pin, PinOff, ScrollText, Search, Settings, ShieldAlert, ShieldCheck, Sun, Tags, UserCog, UserRound, Users, Wallet, Layers, X,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
@@ -19,16 +19,6 @@ const NAV: (Item | Group)[] = [
   { label: 'Employee Core', icon: Users, roles: ['super_admin', 'hr_admin', 'manager'], items: [
     { path: 'employees', label: 'Employees', icon: Users },
   ] },
-  { label: 'Organization', icon: Network, roles: ADMIN, items: [
-    { path: 'departments', label: 'Departments', icon: Building2, perm: 'departments' },
-    { path: 'sub-departments', label: 'Sub-departments', icon: Building2, perm: 'departments' },
-    { path: 'designations', label: 'Designations', icon: Briefcase, perm: 'designations' },
-    { path: 'job-levels', label: 'Job Levels', icon: BarChart3, perm: 'jobLevels' },
-    { path: 'business-units', label: 'Business Units', icon: Layers, perm: 'businessUnits' },
-    { path: 'locations', label: 'Locations', icon: MapPin, perm: 'locations' },
-    { path: 'employee-types', label: 'Employee Types', icon: Tags, perm: 'employeeTypes' },
-    { path: 'hierarchy', label: 'Reporting Hierarchy', icon: Network, perm: 'orgStructure' },
-  ] },
   { label: 'Recruitment', icon: Briefcase, roles: ['super_admin', 'hr_admin', 'manager', 'hiring_manager', 'recruiter'], items: [
     { path: 'recruitment', label: 'Requisitions', icon: Briefcase, perm: 'recruitmentView' },
     { path: 'pipeline', label: 'Pipeline', icon: Layers, perm: 'recruitmentCandidates' },
@@ -36,8 +26,6 @@ const NAV: (Item | Group)[] = [
     { path: 'interviews', label: 'Interviews', icon: CalendarCheck, perm: 'interviewManage' },
     { path: 'offers', label: 'Offers', icon: FileText, perm: 'offerManage' },
     { path: 'onboarding', label: 'Onboarding', icon: ClipboardList, perm: 'onboardingView' },
-    { path: 'onboarding-setup', label: 'Onboarding Setup', icon: SlidersHorizontal, perm: 'onboardingManage' },
-    { path: 'hiring-config', label: 'Hiring Configuration', icon: SlidersHorizontal, perm: 'hiringConfig' },
   ] },
   { path: 'my-interviews', label: 'My Interviews', icon: CalendarCheck },
   { path: 'onboarding-tasks', label: 'Onboarding Tasks', icon: ClipboardList },
@@ -46,15 +34,7 @@ const NAV: (Item | Group)[] = [
     { path: 'my-attendance', label: 'My Attendance', icon: Clock },
     { path: 'regularization', label: 'Regularization', icon: Clock },
     { path: 'shift-calendar', label: 'Shift Calendar', icon: CalendarClock },
-    { path: 'shifts', label: 'Shifts', icon: Clock, perm: 'shiftManagement' },
     { path: 'shift-assignment', label: 'Shift Assignment', icon: Repeat, perm: 'shiftManagement' },
-    { path: 'attendance-lock', label: 'Attendance Lock', icon: Lock, perm: 'attendanceLock' },
-    { path: 'integrations', label: 'Integrations', icon: PlugZap, perm: 'attendanceIntegration' },
-    { path: 'integration-logs', label: 'Integration Logs', icon: ScrollText, perm: 'attendanceIntegration' },
-    { path: 'employee-mapping', label: 'Employee Mapping', icon: Link2, perm: 'attendanceIntegration' },
-    { path: 'unmapped-records', label: 'Unmapped Records', icon: Unlink, perm: 'attendanceIntegration' },
-    { path: 'import-attendance', label: 'Import Attendance', icon: Upload, perm: 'attendanceIntegration' },
-    { path: 'attendance-config', label: 'Attendance Configuration', icon: Cog, perm: 'attendanceConfig' },
   ] },
   { label: 'Leave', icon: CalendarDays, items: [
     { path: 'apply-leave', label: 'Apply Leave', icon: CalendarPlus },
@@ -64,13 +44,8 @@ const NAV: (Item | Group)[] = [
     { path: 'holiday-calendar', label: 'Holiday Calendar', icon: CalendarDays },
     { path: 'leave-balance', label: 'Leave Balance', icon: Scale },
     { path: 'leave-manage', label: 'Manage Balances', icon: SlidersHorizontal, perm: 'leaveManage' },
-    { path: 'leave-policies', label: 'Leave Policies', icon: ScrollText, perm: 'leavePolicy' },
-    { path: 'leave-config', label: 'Leave Configuration', icon: Cog, perm: 'leaveConfig' },
   ] },
   { label: 'Compensation', icon: Wallet, roles: ['super_admin'], items: [
-    { path: 'ctc-components', label: 'CTC Components', icon: Layers, perm: 'ctcConfig' },
-    { path: 'minimum-wage', label: 'Minimum Wage', icon: Scale, perm: 'ctcConfig' },
-    { path: 'formula-builder', label: 'Formula Builder', icon: Cog, perm: 'ctcConfig' },
     { path: 'ctc-assignment', label: 'CTC Assignment', icon: Users, perm: 'ctcAssign' },
     { path: 'calculation-preview', label: 'Calculation Preview', icon: Grid3x3, perm: 'ctcCalculate' },
   ] },
@@ -84,8 +59,6 @@ const NAV: (Item | Group)[] = [
     { path: 'payroll-inputs', label: 'Payroll Inputs', icon: Upload, perm: 'payrollView' },
     { path: 'payroll-control', label: 'Payroll Control', icon: ShieldCheck, perm: 'payrollControl' },
     { path: 'year-end', label: 'Year-End Closure', icon: CalendarRange, perm: 'yearEnd' },
-    { path: 'payroll-config', label: 'Payroll Configuration', icon: Cog, perm: 'payrollConfig' },
-    { path: 'statutory-config', label: 'Statutory Configuration', icon: Scale, perm: 'statutoryConfig' },
     { path: 'employee-tax', label: 'Employee Tax Information', icon: Users, perm: 'employeeTax' },
     { path: 'fnf', label: 'Full & Final Settlement', icon: LogOut, perm: 'fnfManage' },
     { path: 'payroll-history', label: 'Payroll History', icon: ScrollText, perm: 'payrollView' },
@@ -97,14 +70,59 @@ const NAV: (Item | Group)[] = [
     { path: 'scheduled-reports', label: 'Scheduled Reports', icon: CalendarClock, perm: 'reportSchedule' },
   ] },
   { label: 'Administration', icon: Settings, roles: ['super_admin', 'hr_admin', 'manager'], items: [
-    { path: 'users', label: 'Users', icon: UserCog, roles: ['super_admin'] },
-    { path: 'org-settings', label: 'Organization Settings', icon: Building2, roles: ADMIN },
     { path: 'day-records', label: 'Day Records', icon: CalendarDays, roles: ['super_admin'] },
-    { path: 'approval-workflows', label: 'Approval Workflows', icon: GitBranch, perm: 'approvalWorkflows' },
     { path: 'audit-logs', label: 'Audit Logs', icon: ScrollText, roles: ADMIN },
     { path: 'system-settings', label: 'System Settings', icon: Settings, roles: ADMIN },
   ] },
 ];
+// Every setup screen, grouped. They live behind System Settings so the menu on the left stays short; the routes and permissions are unchanged.
+export const SETTINGS: { label: string; icon: React.ElementType; hint: string; items: Item[] }[] = [
+  { label: 'Organization', icon: Network, hint: 'Structure, users and approvals', items: [
+    { path: 'departments', label: 'Departments', icon: Building2, perm: 'departments' },
+    { path: 'sub-departments', label: 'Sub-departments', icon: Building2, perm: 'departments' },
+    { path: 'designations', label: 'Designations', icon: Briefcase, perm: 'designations' },
+    { path: 'job-levels', label: 'Job Levels', icon: BarChart3, perm: 'jobLevels' },
+    { path: 'business-units', label: 'Business Units', icon: Layers, perm: 'businessUnits' },
+    { path: 'locations', label: 'Locations', icon: MapPin, perm: 'locations' },
+    { path: 'employee-types', label: 'Employee Types', icon: Tags, perm: 'employeeTypes' },
+    { path: 'hierarchy', label: 'Reporting Hierarchy', icon: Network, perm: 'orgStructure' },
+    { path: 'org-settings', label: 'Organization Settings', icon: Building2, roles: ADMIN },
+    { path: 'users', label: 'Users', icon: UserCog, roles: ['super_admin'] },
+    { path: 'approval-workflows', label: 'Approval Workflows', icon: GitBranch, perm: 'approvalWorkflows' },
+  ] },
+  { label: 'Attendance & Shifts', icon: Clock, hint: 'Rules, shifts, locks and devices', items: [
+    { path: 'attendance-config', label: 'Attendance Configuration', icon: Cog, perm: 'attendanceConfig' },
+    { path: 'shifts', label: 'Shifts', icon: Clock, perm: 'shiftManagement' },
+    { path: 'attendance-lock', label: 'Attendance Lock', icon: Lock, perm: 'attendanceLock' },
+    { path: 'integrations', label: 'Integrations', icon: PlugZap, perm: 'attendanceIntegration' },
+    { path: 'integration-logs', label: 'Integration Logs', icon: ScrollText, perm: 'attendanceIntegration' },
+    { path: 'employee-mapping', label: 'Employee Mapping', icon: Link2, perm: 'attendanceIntegration' },
+    { path: 'unmapped-records', label: 'Unmapped Records', icon: Unlink, perm: 'attendanceIntegration' },
+    { path: 'import-attendance', label: 'Import Attendance', icon: Upload, perm: 'attendanceIntegration' },
+  ] },
+  { label: 'Leave', icon: CalendarDays, hint: 'Leave types and policies', items: [
+    { path: 'leave-config', label: 'Leave Configuration', icon: Cog, perm: 'leaveConfig' },
+    { path: 'leave-policies', label: 'Leave Policies', icon: ScrollText, perm: 'leavePolicy' },
+  ] },
+  { label: 'Compensation & Payroll', icon: Wallet, hint: 'CTC, wages and statutory rules', items: [
+    { path: 'ctc-components', label: 'CTC Components', icon: Layers, perm: 'ctcConfig' },
+    { path: 'minimum-wage', label: 'Minimum Wage', icon: Scale, perm: 'ctcConfig' },
+    { path: 'formula-builder', label: 'Formula Builder', icon: Cog, perm: 'ctcConfig' },
+    { path: 'payroll-config', label: 'Payroll Configuration', icon: Cog, perm: 'payrollConfig' },
+    { path: 'statutory-config', label: 'Statutory Configuration', icon: Scale, perm: 'statutoryConfig' },
+  ] },
+  { label: 'Email & Notifications', icon: Mail, hint: 'Outgoing mail server', items: [
+    { path: 'email-settings', label: 'Email Settings', icon: Mail, roles: ['super_admin'], perm: 'systemSettings' },
+  ] },
+  { label: 'Security & Access', icon: ShieldCheck, hint: 'Passwords, sessions and lockout', items: [
+    { path: 'security-settings', label: 'Password & Sign-in Rules', icon: KeyRound, roles: ['super_admin'], perm: 'systemSettings' },
+  ] },
+  { label: 'Recruitment & Onboarding', icon: Briefcase, hint: 'Forms, pipelines and templates', items: [
+    { path: 'hiring-config', label: 'Hiring Configuration', icon: SlidersHorizontal, perm: 'hiringConfig' },
+    { path: 'onboarding-setup', label: 'Onboarding Setup', icon: SlidersHorizontal, perm: 'onboardingManage' },
+  ] },
+];
+const SETTINGS_PATHS = SETTINGS.flatMap((g) => g.items.map((i) => i.path));
 const isGroup = (x: Item | Group): x is Group => 'items' in x;
 
 // Desktop: a 64px icon rail that expands on hover, or stays open when pinned. Mobile: the drawer, as before.
@@ -117,8 +135,8 @@ export const Sidebar: React.FC<{ route: string; open: boolean; onClose: () => vo
   // Labels are visible in the mobile drawer always, and on desktop only when expanded.
   const label = expanded ? '' : 'lg:hidden';
   const link = (it: Item, nested = false) => (
-    <a key={it.path} href={`#/${it.path}`} onClick={onClose} aria-current={route === it.path ? 'page' : undefined} title={it.label}
-      className={`flex items-center gap-2.5 px-3 py-2 rounded-lg text-sm transition-colors ${nested ? 'pl-9' : ''} ${route === it.path ? 'bg-brand-600 text-white font-medium' : 'text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-slate-900 dark:hover:text-white'}`}>
+    <a key={it.path} href={`#/${it.path}`} onClick={onClose} aria-current={route === it.path || (it.path === 'system-settings' && SETTINGS_PATHS.includes(route)) ? 'page' : undefined} title={it.label}
+      className={`flex items-center gap-2.5 px-3 py-2 rounded-lg text-sm transition-colors ${nested ? 'pl-9' : ''} ${route === it.path || (it.path === 'system-settings' && SETTINGS_PATHS.includes(route)) ? 'bg-brand-600 text-white font-medium' : 'text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-slate-900 dark:hover:text-white'}`}>
       {!nested && <it.icon className="w-4 h-4 shrink-0" />}<span className={label}>{it.label}</span>
     </a>
   );

@@ -1,7 +1,7 @@
 const router = require('express').Router();
 const bcrypt = require('bcryptjs');
 const { Organization, Employee, Master, HolidayCalendar, User, Session, AuditLog, Notification } = require('../models');
-const { strong } = require('./auth');
+const SEC = require('../security');
 const { HttpError, bad, auth, allow, audit, isId, esc, paging } = require('../lib');
 
 router.use(auth);
@@ -69,7 +69,8 @@ router.post('/users', allow('super_admin'), async (req, res) => {
   if (!EMAIL.test(email)) errors.email = 'Invalid email';
   if (!ROLES.includes(role)) errors.role = 'Invalid role';
   if (role === 'super_admin') errors.role = 'There is only one primary Super Admin';
-  if (!strong(password)) errors.password = 'At least 8 characters with a letter and a number';
+  const why = SEC.problem(password, await SEC.get(req.org));
+  if (why) errors.password = why;
   if (req.body.employeeId && !(isId(req.body.employeeId) && (await Employee.exists({ _id: req.body.employeeId, organizationId: req.org })))) errors.employeeId = 'Invalid employee';
   if (Object.keys(errors).length) throw bad(errors);
   if (await User.exists({ organizationId: req.org, email })) throw bad({ email: 'Already in use' });

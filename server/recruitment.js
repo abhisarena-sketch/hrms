@@ -86,7 +86,8 @@ const origin = (req) => `${req.protocol}://${req.get('host')}`;
 // ---------- mail (the same SMTP transport the scheduled reports use) ----------
 // Records the message on the application either way; delivery says whether it left (sent), had nowhere to go (not_configured) or failed.
 const sendMail = async (to, subject, text, extra = {}) => { // extra: attachments / icalEvent for calendar invitations
-  const mail = getMailer();
+  const orgId = require('./tenantScope').tenantOrg();
+  const mail = (orgId && (await require('./mailSettings').mailerFor(orgId))) || getMailer(); // the organization's own mail server first, else the platform default
   if (!mail) { if (process.env.NODE_ENV !== 'production' && process.env.NODE_ENV !== 'test') console.log(`[mail not configured] to ${to}: ${subject}\n${text}`); return 'not_configured'; }
   try { await mail({ to, subject, text, ...extra }); return 'sent'; } catch { return 'failed'; }
 };

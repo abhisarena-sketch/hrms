@@ -515,8 +515,8 @@ describe('Day-1 conversion', () => {
     assert.ok(u); assert.equal(u.role, 'employee'); assert.equal(String(u.employeeId), String(r.body.employee.id));
     for (const to of ['k1@rlc.test', 'k1@example.com']) assert.match(mailTo(to).at(-1).text, /#\/reset\?token=[\w-]+/, `login e-mail to ${to}`);
     const t = /token=([\w-]+)/.exec(mailTo('k1@rlc.test').at(-1).text)[1];
-    assert.equal((await request(app).post('/api/auth/reset').send({ token: t, password: 'NewPass123' })).status, 200);
-    assert.equal((await request(app).post('/api/auth/login').send({ email: 'k1@rlc.test', password: 'NewPass123' })).status, 200);
+    assert.equal((await request(app).post('/api/auth/reset').send({ token: t, password: 'NewPass@123' })).status, 200);
+    assert.equal((await request(app).post('/api/auth/login').send({ email: 'k1@rlc.test', password: 'NewPass@123' })).status, 200);
     const num = (id) => +id.replace(/\D/g, '');
     assert.equal(num(r.body.employee.employeeId), num(before[0].employeeId) + 1, 'the next ID from the existing counter');
     const next = await admin.post('/api/employees').send({ firstName: 'After', lastName: 'Convert', officialEmail: 'after@rlc.test', dateOfJoining: '2026-01-01', departmentId: String(deptLegal) });

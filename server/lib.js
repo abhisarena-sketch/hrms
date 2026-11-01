@@ -90,6 +90,7 @@ PERMISSIONS.onboardingManage = HR; // forms, documents, verification, policies, 
 PERMISSIONS.onboardingSensitive = HR; // reveal Aadhaar / PAN / bank details (audited)
 // Recruitment Phase 4. The configuration centre and the Day-1 conversion are HR's; the salary assignment inside a conversion still needs ctcAssign (Super Admin).
 PERMISSIONS.hiringConfig = HR;
+PERMISSIONS.systemSettings = ['super_admin']; // outgoing mail server and other system-wide settings
 PERMISSIONS.onboardingConvert = HR;
 PERMISSIONS.employeeExport = HR;
 PERMISSIONS.sensitiveExport = ['super_admin']; // Aadhaar/PAN in exports: a separate, narrower permission
