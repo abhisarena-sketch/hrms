@@ -2,7 +2,7 @@
   "installCommand": "npm install && npm --prefix client install",
   "buildCommand": "npm run build",
   "outputDirectory": "client/dist",
-  "functions": { "api/index.js": { "maxDuration": 60 } },
+  "functions": { "api/index.js": { "maxDuration": 60, "includeFiles": "node_modules/pdfkit/js/data/**" } },
   "rewrites": [
     { "source": "/api/(.*)", "destination": "/api/index.js" },
     { "source": "/((?!api/).*)", "destination": "/index.html" }
