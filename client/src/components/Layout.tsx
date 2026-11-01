@@ -96,6 +96,7 @@ export const SETTINGS: { label: string; icon: React.ElementType; hint: string; i
     { path: 'attendance-lock', label: 'Attendance Lock', icon: Lock, perm: 'attendanceLock' },
   ] },
   { label: 'Integrations', icon: PlugZap, hint: 'Attendance devices, imports and sync logs', items: [
+    { path: 'website-feed', label: 'Website Job Feed', icon: Briefcase, perm: 'hiringConfig' },
     { path: 'integrations', label: 'Integrations', icon: PlugZap, perm: 'attendanceIntegration' },
     { path: 'integration-logs', label: 'Integration Logs', icon: ScrollText, perm: 'attendanceIntegration' },
     { path: 'employee-mapping', label: 'Employee Mapping', icon: Link2, perm: 'attendanceIntegration' },

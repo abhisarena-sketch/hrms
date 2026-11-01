@@ -73,6 +73,16 @@ const SecuritySetting = mongoose.model('SecuritySetting', new Schema({
   updatedByName: String,
 }, { timestamps: true }));
 
+// Where open jobs are pushed (the organization's website) and what happened each time
+const WebsiteFeed = mongoose.model('WebsiteFeed', new Schema({
+  organizationId: { type: ObjectId, ref: 'Organization', required: true, unique: true },
+  enabled: { type: Boolean, default: false }, url: String, secretEnc: String,
+  lastStatus: String, lastAt: Date, lastError: String, updatedByName: String,
+}, { timestamps: true }));
+const WebsiteDelivery = mongoose.model('WebsiteDelivery', new Schema({
+  organizationId: org, event: String, jobIds: [ObjectId], jobCount: Number, ok: Boolean, httpStatus: Number, error: String, at: { type: Date, default: Date.now },
+}).index({ organizationId: 1, at: -1 }));
+
 // One per onboarding case. The unique case index is what makes a second "Mark as Joined" impossible.
 const OnboardingConversion = mongoose.model('OnboardingConversion', new Schema({
   organizationId: org,
@@ -94,4 +104,4 @@ const OnboardingConversion = mongoose.model('OnboardingConversion', new Schema({
   by: { type: ObjectId, ref: 'User' }, byName: String, completedAt: Date,
 }, { timestamps: true }).index({ organizationId: 1, caseId: 1 }, { unique: true }).index({ organizationId: 1, employeeId: 1 }));
 
-module.exports = { SecuritySetting, MailSetting, RecruitmentSetting, DocumentCategory, RecruitmentTemplate, TemplateVersion, ConfigHistory, OnboardingConversion, FORMATS, TEMPLATE_KINDS, EMAIL_TYPES };
+module.exports = { WebsiteFeed, WebsiteDelivery, SecuritySetting, MailSetting, RecruitmentSetting, DocumentCategory, RecruitmentTemplate, TemplateVersion, ConfigHistory, OnboardingConversion, FORMATS, TEMPLATE_KINDS, EMAIL_TYPES };

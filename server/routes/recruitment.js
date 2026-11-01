@@ -192,6 +192,7 @@ router.post('/requisitions/:id/publish', can('recruitmentManage'), async (req, r
   r.status = 'published'; r.publishedAt = new Date();
   await r.save();
   await audit(req, 'Job Published', { detail: r.reqId });
+  require('../website').notify(req, r, 'published'); // the organization's website, if it takes pushed jobs
   res.json({ status: r.status });
 });
 router.post('/requisitions/:id/unpublish', can('recruitmentManage'), async (req, res) => {
@@ -199,6 +200,7 @@ router.post('/requisitions/:id/unpublish', can('recruitmentManage'), async (req,
   if (r.status !== 'published') throw new HttpError(409, 'This job is not published');
   r.status = 'approved'; await r.save();
   await audit(req, 'Job Unpublished', { detail: r.reqId });
+  require('../website').notify(req, r, 'unpublished');
   res.json({ status: r.status });
 });
 router.post('/requisitions/:id/close', can('recruitmentManage'), async (req, res) => {
@@ -206,6 +208,7 @@ router.post('/requisitions/:id/close', can('recruitmentManage'), async (req, res
   if (!['approved', 'published'].includes(r.status)) throw new HttpError(409, 'Only an approved or published job can be closed');
   r.status = 'closed'; r.closedAt = new Date(); await r.save();
   await audit(req, 'Job Closed', { detail: r.reqId });
+  require('../website').notify(req, r, 'closed');
   res.json({ status: r.status });
 });
 

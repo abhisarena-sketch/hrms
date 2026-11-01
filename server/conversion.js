@@ -195,7 +195,7 @@ const convert = async (req, c, body) => {
     const j = hit || (await M.JobRequisition.findById(job._id));
     const remaining = Math.max(0, j.vacancies - j.filled);
     let status = j.status;
-    if (remaining === 0 && j.status === 'published') { status = 'closed'; await M.JobRequisition.updateOne({ _id: j._id }, { status, closedAt: new Date() }); } // only when every vacancy is filled
+    if (remaining === 0 && j.status === 'published') { status = 'closed'; await M.JobRequisition.updateOne({ _id: j._id }, { status, closedAt: new Date() }); require('./website').notify(req, { ...j.toObject(), status }, 'closed'); } // only when every vacancy is filled
     conv.requisition = { filled: j.filled, remaining, status };
     return `${j.filled}/${j.vacancies} filled`;
   });

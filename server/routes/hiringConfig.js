@@ -10,6 +10,7 @@ const O = require('../onboardingModels');
 const C = require('../configModels');
 const H = require('../hiringConfig');
 const N = require('../onboarding');
+const R = require('../recruitment');
 const { limiters } = require('../ratelimit');
 const { HttpError, bad, auth, can, isId } = require('../lib');
 
@@ -239,6 +240,41 @@ router.post('/templates/:id/apply', async (req, res) => {
 router.get('/pipeline-for/:departmentId', async (req, res) => {
   if (!isId(req.params.departmentId)) throw bad({ departmentId: 'Invalid' });
   res.json((await H.published(req.org, 'pipeline', { departmentId: req.params.departmentId })) || null);
+});
+
+// ---------- website job feed: push open jobs to the organization's site ----------
+const W = require('../website');
+router.get('/website-feed', async (req, res) => {
+  const [f, log] = await Promise.all([C.WebsiteFeed.findOne({ organizationId: req.org }), C.WebsiteDelivery.find({ organizationId: req.org }).sort({ at: -1 }).limit(20).lean()]);
+  res.json({ ...W.view(f), deliveries: log });
+});
+router.put('/website-feed', async (req, res) => {
+  const b = req.body || {};
+  const url = clip(b.url, 500);
+  if (b.enabled && !url) throw bad({ url: 'Enter the address that should receive the jobs' });
+  if (url) await W.checkUrl(url);
+  const f = (await C.WebsiteFeed.findOne({ organizationId: req.org })) || new C.WebsiteFeed({ organizationId: req.org });
+  const before = W.view(f);
+  let secret;
+  if (!f.secretEnc || b.rotateSecret === true) { secret = W.newSecret(); f.secretEnc = W.encrypt(secret); }
+  f.set({ enabled: !!b.enabled, url, updatedByName: req.user.name });
+  await f.save();
+  await H.record(req, 'Website job feed', b.rotateSecret ? 'Signing secret rotated' : 'Website feed changed', undefined, before, W.view(f));
+  res.json({ ...W.view(f), secret }); // the secret is shown once, here; it is stored encrypted and cannot be read back
+});
+router.post('/website-feed/test', async (req, res) => {
+  const f = await C.WebsiteFeed.findOne({ organizationId: req.org });
+  if (!f?.url || !f.secretEnc) throw bad({ url: 'Save the address first' });
+  const log = await W.deliver(req.org, f, W.EVENTS.test, [], R.origin(req));
+  res.status(log.ok ? 200 : 502).json(log.ok ? { ok: true, httpStatus: log.httpStatus } : { error: log.error });
+});
+// Sends every job that is open right now in one message (first-time setup, or after the website lost its data)
+router.post('/website-feed/sync', async (req, res) => {
+  const f = await C.WebsiteFeed.findOne({ organizationId: req.org });
+  if (!f?.url || !f.secretEnc) throw bad({ url: 'Save the address first' });
+  const jobs = await M.JobRequisition.find({ status: 'published' }).sort({ publishedAt: -1 }).limit(500).lean();
+  const log = await W.deliver(req.org, f, W.EVENTS.sync, jobs, R.origin(req));
+  res.status(log.ok ? 200 : 502).json(log.ok ? { ok: true, jobs: jobs.length } : { error: log.error });
 });
 
 // ---------- history of everything configured here, plus the version trail of offer letters and onboarding forms ----------
