@@ -151,6 +151,28 @@ const FormFields: React.FC<{ r: Row; onSaved: () => void }> = ({ r, onSaved }) =
   );
 };
 
+// Everyone who applied to this job; opening a row gives the same review / move / interview / offer modal as the pipeline.
+const JobCandidates: React.FC<{ reqId: string }> = ({ reqId }) => {
+  const [open, setOpen] = useState('');
+  const apps = useAsync(() => api<Row>(`/recruitment/applications${qs({ requisitionId: reqId, limit: 200 })}`), [reqId]);
+  const stages = useAsync(() => api<Row>('/recruitment/stages'), []);
+  const items: Row[] = apps.data?.items || [];
+  return (
+    <section className={`${card} p-5`}>
+      <div className="flex items-center justify-between mb-3"><h2 className="font-semibold text-sm">Candidates{apps.data ? ` (${apps.data.total})` : ''}</h2>{items.length > 0 && <button className={btnGhost} onClick={() => go(`pipeline?req=${reqId}`)}>Open pipeline</button>}</div>
+      {apps.loading && !apps.data ? <Spinner /> : apps.error ? <ErrorState error={apps.error} onRetry={apps.reload} /> : !items.length ? <p className="text-sm text-slate-500">No applications for this job yet.</p> : (
+        <ul className="divide-y divide-slate-100 dark:divide-slate-800">{items.map((a) => (
+          <li key={a.id} className="py-2 flex flex-wrap items-center gap-2 text-sm">
+            <span className="flex-1 min-w-48 font-medium">{a.name} <span className="font-normal text-xs text-slate-500">{a.email}</span></span>
+            {a.knockoutFailed && <span className="text-rose-600" title="Failed a knockout question">⚑</span>}
+            <Chip s={a.stage} /><span className="text-xs text-slate-500">{fmtDate(a.appliedAt)}</span>
+            <button className={btnGhost} onClick={() => setOpen(a.id)}>Open</button>
+          </li>))}</ul>)}
+      {open && <ApplicationModal id={open} stages={(stages.data?.items || []).map((s: Row) => ({ name: s.name, kind: s.kind }))} onClose={() => setOpen('')} onChanged={apps.reload} />}
+    </section>
+  );
+};
+
 const RequisitionDetail: React.FC<{ id: string }> = ({ id }) => {
   const { can } = useAuth();
   const toast = useToast();
@@ -208,6 +230,7 @@ const RequisitionDetail: React.FC<{ id: string }> = ({ id }) => {
             <li key={x.id} className="py-2 flex flex-wrap items-center gap-2 text-sm"><span className="flex-1 min-w-48">{x.text}</span><Chip s={x.type} tone="bg-slate-100 text-slate-600" />{x.required && <Chip s="mandatory" tone="bg-sky-50 text-sky-700" />}{x.knockout && <Chip s={`knockout: ${x.knockoutAnswers.join('/')}`} tone="bg-rose-50 text-rose-700" />}
               {r!.canManage && !closed && <><button className={btnGhost} onClick={() => setQ(x)}>Edit</button><button className="text-rose-600 cursor-pointer" aria-label="Remove question" onClick={() => delQ(x)}><Trash2 className="w-4 h-4" /></button></>}</li>))}</ul>)}
       </section>
+      {can('recruitmentCandidates') && <JobCandidates reqId={id} />}
       {can('interviewManage') && !closed && ['approved', 'published'].includes(r!.status) && <RoundsSection reqId={id} />}
       {r!.canManage && !closed && <section className={`${card} p-5`}><h2 className="font-semibold text-sm mb-1">Additional application fields</h2><p className="text-xs text-slate-500 mb-3">Name, email, phone, location, resume, education and experience are always on the form.</p><FormFields r={r!} onSaved={reload} /></section>}
 
