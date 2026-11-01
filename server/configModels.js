@@ -104,4 +104,38 @@ const OnboardingConversion = mongoose.model('OnboardingConversion', new Schema({
   by: { type: ObjectId, ref: 'User' }, byName: String, completedAt: Date,
 }, { timestamps: true }).index({ organizationId: 1, caseId: 1 }, { unique: true }).index({ organizationId: 1, employeeId: 1 }));
 
-module.exports = { WebsiteFeed, WebsiteDelivery, SecuritySetting, MailSetting, RecruitmentSetting, DocumentCategory, RecruitmentTemplate, TemplateVersion, ConfigHistory, OnboardingConversion, FORMATS, TEMPLATE_KINDS, EMAIL_TYPES };
+// ---------- Separation settings ----------
+// Reasons an employee leaves. `appliesTo` limits a reason to some separation types; empty = all of them.
+const SEP_TYPES_ALL = ['resignation', 'retirement', 'termination'];
+const SeparationReason = mongoose.model('SeparationReason', new Schema({
+  organizationId: org,
+  name: { type: String, required: true, trim: true },
+  appliesTo: [{ type: String, enum: SEP_TYPES_ALL }],
+  active: { type: Boolean, default: true },
+  order: { type: Number, default: 0 },
+}, { timestamps: true }).index({ organizationId: 1, name: 1 }, { unique: true }));
+
+// A custom separation workflow: its own approval levels, tagged to separation types and/or reasons, and what happens once the
+// separation is approved or rejected. The org-wide 'separation' ApprovalWorkflow stays the default when none matches.
+const NOTIFY = ['employee', 'reporting_manager', 'hr_manager', 'hr_admins'];
+const outcome = { _id: false, notify: [{ type: String, enum: NOTIFY }], message: String };
+const SeparationWorkflow = mongoose.model('SeparationWorkflow', new Schema({
+  organizationId: org,
+  name: { type: String, required: true, trim: true },
+  active: { type: Boolean, default: true },
+  types: [{ type: String, enum: SEP_TYPES_ALL }], reasonIds: [{ type: ObjectId, ref: 'SeparationReason' }],
+  requireApproval: { type: Boolean, default: true }, // false: recorded straight away, as HR-raised retirements are
+  levels: [{ _id: false, sequence: Number, approverType: String, role: String, approverId: { type: ObjectId, ref: 'Employee' }, active: { type: Boolean, default: true } }],
+  onApproved: { ...outcome, clearance: [{ type: String, enum: ['it', 'finance', 'admin', 'hr'] }] }, // clearance: the departments that must sign off (empty = all four)
+  onRejected: outcome,
+}, { timestamps: true }).index({ organizationId: 1, name: 1 }, { unique: true }));
+
+// One row per bulk import run (Import Center), for the history list.
+const ImportLog = mongoose.model('ImportLog', new Schema({
+  organizationId: org,
+  type: { type: String, required: true }, fileName: String,
+  created: Number, skipped: Number, total: Number,
+  byName: String,
+}, { timestamps: true }).index({ organizationId: 1, createdAt: -1 }));
+
+module.exports = { SeparationReason, SeparationWorkflow, ImportLog, NOTIFY, SEP_TYPES_ALL, WebsiteFeed, WebsiteDelivery, SecuritySetting, MailSetting, RecruitmentSetting, DocumentCategory, RecruitmentTemplate, TemplateVersion, ConfigHistory, OnboardingConversion, FORMATS, TEMPLATE_KINDS, EMAIL_TYPES };

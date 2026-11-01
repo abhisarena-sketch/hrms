@@ -356,6 +356,10 @@ const Separation = mongoose.model('Separation', (() => {
     employee: { type: ObjectId, ref: 'Employee', required: true },
     type: { type: String, enum: SEP_TYPES, required: true },
     reason: { type: String, required: true },
+    reasonId: { type: ObjectId, ref: 'SeparationReason' },
+    onBehalf: Boolean, raisedByName: String, // HR resigned or terminated on the employee's behalf
+    customWorkflow: { type: ObjectId, ref: 'SeparationWorkflow' }, customWorkflowName: String,
+    outcomes: Schema.Types.Mixed, // the custom workflow's onApproved / onRejected actions, frozen when the separation was raised
     requestedLwd: { type: Date, required: true }, lastWorkingDay: { type: Date, required: true },
     prevStatus: String, // employment status to restore if the separation is withdrawn
     status: { type: String, enum: ['pending', 'approved', 'rejected', 'withdrawn', 'completed'], default: 'pending' },
@@ -462,7 +466,7 @@ const AttendanceChange = mongoose.model('AttendanceChange', (() => {
     organizationId: org,
     employee: { type: ObjectId, ref: 'Employee', required: true },
     date: { type: Date, required: true },
-    kind: { type: String, enum: ['manual', 'regularization'], required: true },
+    kind: { type: String, enum: ['manual', 'regularization', 'deleted'], required: true },
     changes: [{ _id: false, field: String, from: String, to: String }],
     reason: String,
     by: ObjectId, byName: String, at: { type: Date, default: Date.now },

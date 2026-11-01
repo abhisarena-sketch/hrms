@@ -151,8 +151,9 @@ router.get('/attendance/employees', staff, async (req, res) => {
 });
 
 // HR/Admin correct a day directly. Punch times are superseded, never overwritten; status can be set (e.g. WFH, On Duty) or cleared with "auto".
-router.post('/attendance/manual', allow(...HR), async (req, res) => {
-  const ctx = await A.loadCtx(req.org), b = req.body, errors = {};
+// Shared with the Import Center (bulk attendance import), which passes each row as `b`.
+const manualChange = async (req, b) => {
+  const ctx = await A.loadCtx(req.org), errors = {};
   const emp = isId(b.employeeId) && (await Employee.findOne({ _id: b.employeeId, organizationId: req.org }));
   if (!emp) errors.employeeId = 'Choose an employee';
   if (!A.isYmd(b.date) || b.date > ctx.today) errors.date = 'Enter a valid date that is not in the future';
@@ -179,7 +180,11 @@ router.post('/attendance/manual', allow(...HR), async (req, res) => {
   const [now] = await A.daysFor(ctx, [emp], b.date, b.date);
   await A.logChange(ctx, emp, b.date, 'manual', before, A.snapshot(ctx, att, now.status), { user: req.user, reason });
   await audit(req, 'Manual Attendance Change', { employee: emp, detail: `Date: ${b.date}; Fields: ${['status', 'checkIn', 'checkOut', 'remarks'].filter((k) => b[k]).join(', ')}` });
-  res.json({ ...(await dayDetail(ctx, emp, b.date)), cutoffWarning });
+  return { ctx, emp, cutoffWarning };
+};
+router.post('/attendance/manual', allow(...HR), async (req, res) => {
+  const { ctx, emp, cutoffWarning } = await manualChange(req, req.body);
+  res.json({ ...(await dayDetail(ctx, emp, req.body.date)), cutoffWarning });
 });
 
 // ---------- attendance lock (HR/Admin) ----------
@@ -256,3 +261,4 @@ router.get('/attendance/change-log', can('attendanceManage'), async (req, res) =
 });
 
 module.exports = router;
+module.exports.manualChange = manualChange;

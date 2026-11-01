@@ -466,4 +466,6 @@ router.put('/approval-workflows/:id', can('approvalWorkflows'), async (req, res)
 
 module.exports = router;
 module.exports.chainFor = chainFor;
+module.exports.saveMaster = saveMaster; // the Import Center's org-structure imports
+module.exports.KIND = KIND;
 module.exports.currentRules = currentRules;

@@ -312,3 +312,5 @@ router.get('/my-ctc', async (req, res) => {
 
 module.exports = router;
 module.exports.assignSalary = assignSalary;
+module.exports.saveComponent = saveComponent; // the Import Center's CTC imports
+module.exports.runCalc = runCalc;

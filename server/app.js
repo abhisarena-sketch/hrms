@@ -49,7 +49,9 @@ app.use('/api', require('./routes/dayrecords'));
 app.use('/api', require('./routes/shifts'));
 app.use('/api', require('./routes/attendance'));
 app.use('/api', require('./routes/regularization'));
+app.use('/api', require('./routes/separationConfig')); // separation reasons and custom workflows (settings)
 app.use('/api', require('./routes/separation'));
+app.use('/api/import-center', require('./routes/importCenter')); // bulk imports and bulk employee activation / deactivation
 app.use('/api', require('./routes/leave'));
 app.use('/api', require('./routes/integrations'));
 app.use('/api', require('./routes/reports'));

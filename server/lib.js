@@ -93,6 +93,9 @@ PERMISSIONS.hiringConfig = HR;
 PERMISSIONS.systemSettings = ['super_admin']; // outgoing mail server and other system-wide settings
 PERMISSIONS.onboardingConvert = HR;
 PERMISSIONS.employeeExport = HR;
+PERMISSIONS.separationConfig = HR; // separation reasons and custom separation workflows
+PERMISSIONS.importCenter = HR; // bulk imports; each import type narrows this further (see importCenter.js)
+PERMISSIONS.dayRecordDelete = ['super_admin']; // bulk attendance deletion
 PERMISSIONS.sensitiveExport = ['super_admin']; // Aadhaar/PAN in exports: a separate, narrower permission
 const can = (perm) => (req, _res, next) => {
   if (!PERMISSIONS[perm].includes(req.role)) throw new HttpError(403, 'You do not have permission to do this');

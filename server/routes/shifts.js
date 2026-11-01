@@ -433,3 +433,4 @@ router.get('/my-shift', async (req, res) => {
 });
 
 module.exports = router;
+module.exports.place = place; // the Import Center's shift-assignment import

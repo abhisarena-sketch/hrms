@@ -3,7 +3,8 @@
 // department and completes the exit on/after the last working day, which ends employment and removes the login.
 const express = require('express');
 const router = express.Router();
-const { Employee, Separation, SEP_TYPES, CLEARANCE, FORMER } = require('../models');
+const { Employee, Separation, SEP_TYPES, CLEARANCE, FORMER, Notification } = require('../models');
+const { SeparationReason, SeparationWorkflow } = require('../configModels');
 const { limiters } = require('../ratelimit');
 const { HttpError, bad, auth, audit, onLeaving, isId, paging } = require('../lib');
 const A = require('../attendance');
@@ -23,7 +24,8 @@ const nameOf = (e) => `${e.firstName} ${e.lastName}`;
 const nameMap = async (org, rs) => new Map((await Employee.find({ organizationId: org, _id: { $in: rs.flatMap((r) => r.levels.map((l) => l.approver)).filter(Boolean) } }).select('firstName lastName').lean()).map((e) => [String(e._id), nameOf(e)]));
 
 const view = (req, r, emp, names) => ({
-  id: r._id, type: r.type, typeLabel: TYPE_LABEL[r.type], status: r.status, reason: r.reason,
+  id: r._id, type: r.type, typeLabel: TYPE_LABEL[r.type], status: r.status, reason: r.reason, reasonId: r.reasonId,
+  onBehalf: !!r.onBehalf, raisedBy: r.onBehalf ? r.raisedByName : undefined, workflowName: r.customWorkflowName,
   requestedLwd: A.ymdOf(r.requestedLwd), lastWorkingDay: A.ymdOf(r.lastWorkingDay),
   employee: { id: emp._id, code: emp.employeeId, name: nameOf(emp) },
   levels: r.levels.map((l) => ({ sequence: l.sequence, approverType: l.approverType, role: l.role, approver: names.get(String(l.approver)), status: l.status, actedBy: l.actedByName, actedAt: l.actedAt, comment: l.comment })),
@@ -67,15 +69,38 @@ const load = async (req) => {
 };
 router.get('/separations/:id', async (req, res) => { const { r, emp } = await load(req); await respond(req, res, r, emp); });
 
+// What a custom workflow does once the separation is approved or rejected: notify the people it names, with its own message.
+// {employee}, {type} and {lastWorkingDay} in the message are filled in.
+const fill = (t, r, emp) => t.replace(/\{(employee|type|lastWorkingDay)\}/g, (_, k) => ({ employee: nameOf(emp), type: TYPE_LABEL[r.type].toLowerCase(), lastWorkingDay: A.ymdOf(r.lastWorkingDay) })[k]);
+const tellsEmployee = (r, verdict) => !!r.outcomes?.[verdict]?.notify?.includes('employee'); // the workflow words that message itself
+const applyOutcome = async (req, r, emp, verdict) => {
+  const o = r.outcomes?.[verdict];
+  if (!o) return;
+  const title = `Separation ${verdict}`, text = fill(o.message || `The ${TYPE_LABEL[r.type].toLowerCase()} of {employee} was ${verdict}.`, r, emp);
+  for (const t of o.notify || []) {
+    if (t === 'employee') await notify(req.org, emp._id, title, text);
+    else if (t === 'reporting_manager') await notify(req.org, emp.reportingManagerId, title, text);
+    else if (t === 'hr_manager') await notify(req.org, emp.hrManagerId, title, text);
+    else if (t === 'hr_admins') await Notification.create({ organizationId: req.org, audience: 'admins', title, message: text });
+  }
+};
+// The custom workflow that applies: one tagged to this reason, else one tagged to this type.
+const pickWorkflow = async (org, type, reasonId) => {
+  const ws = await SeparationWorkflow.find({ organizationId: org, active: true }).sort({ name: 1 }).lean();
+  return ws.find((w) => reasonId && w.reasonIds.some((i) => String(i) === String(reasonId)) && (!w.types.length || w.types.includes(type))) || ws.find((w) => !w.reasonIds.length && w.types.includes(type));
+};
+
 // Approval (or HR-raised): the person is now serving notice and the clearance checklist opens.
 const startNotice = async (req, r, emp) => {
   r.status = 'approved';
   r.prevStatus = emp.employmentStatus;
-  r.clearance = CLEARANCE.map((key) => ({ key }));
+  const only = r.outcomes?.approved?.clearance;
+  r.clearance = (only?.length ? only : CLEARANCE).map((key) => ({ key }));
   await r.save();
   emp.employmentStatus = 'notice_period';
   await emp.save();
   await audit(req, 'Separation Approved', { employee: emp, detail: `Type: ${r.type}; Last working day: ${A.ymdOf(r.lastWorkingDay)}` });
+  await applyOutcome(req, r, emp, 'approved');
 };
 
 router.post('/separations', async (req, res) => {
@@ -89,21 +114,35 @@ router.post('/separations', async (req, res) => {
   const own = String(emp._id) === String(req.user.employeeId);
   const type = own ? 'resignation' : b.type; // employees can only resign; HR records the rest
   if (!SEP_TYPES.includes(type)) errors.type = 'Choose a separation type';
-  const reason = String(b.reason || '').trim().slice(0, 500);
+  let reasonDoc;
+  if (b.reasonId) {
+    reasonDoc = isId(String(b.reasonId)) && (await SeparationReason.findOne({ _id: b.reasonId, organizationId: req.org, active: true }));
+    if (!reasonDoc || (reasonDoc.appliesTo.length && !reasonDoc.appliesTo.includes(type))) errors.reasonId = 'Choose a reason that applies to this separation';
+  }
+  const note = String(b.reason || '').trim();
+  const reason = (reasonDoc ? (note ? `${reasonDoc.name}: ${note}` : reasonDoc.name) : note).slice(0, 500); // the reason chosen, plus any detail
   if (!reason) errors.reason = 'A reason is required';
+  let custom = null;
+  if (hr && b.workflowId) { custom = isId(String(b.workflowId)) && (await SeparationWorkflow.findOne({ _id: b.workflowId, organizationId: req.org, active: true }).lean()); if (!custom) errors.workflowId = 'Choose an active workflow'; }
   const lwd = b.lastWorkingDay || addDays(ctx.today, NOTICE_DAYS);
   if (!A.isYmd(lwd) || lwd < ctx.today) errors.lastWorkingDay = 'Choose a date that is not in the past';
   if (Object.keys(errors).length) throw bad(errors);
   if (await Separation.exists({ organizationId: req.org, employee: emp._id, status: { $in: OPEN } })) throw new HttpError(409, 'A separation is already open for this employee');
 
-  const direct = !own && hr; // HR-raised: no approval needed
-  const { workflow, levels } = direct ? { levels: [] } : await AP.buildLevels(req.org, emp, 'separation');
-  const r = await Separation.create({ organizationId: req.org, employee: emp._id, type, reason, requestedLwd: A.dayDate(lwd), lastWorkingDay: A.dayDate(lwd), workflow, levels });
-  await audit(req, 'Separation Requested', { employee: emp, detail: `Type: ${type}; Last working day: ${lwd}` });
+  custom = custom || (await pickWorkflow(req.org, type, reasonDoc?._id));
+  // A custom workflow decides whether approval is needed. Without one: HR-raised is recorded straight away (HR may still send it for approval), an employee's own resignation is approved.
+  const direct = custom ? !custom.requireApproval : !own && hr && b.sendForApproval !== true;
+  const { workflow, levels } = direct ? { levels: [] } : await AP.buildLevels(req.org, emp, 'separation', undefined, custom ? { levels: custom.levels } : undefined);
+  const r = await Separation.create({
+    organizationId: req.org, employee: emp._id, type, reason, reasonId: reasonDoc?._id, requestedLwd: A.dayDate(lwd), lastWorkingDay: A.dayDate(lwd), workflow, levels,
+    onBehalf: !own && hr, raisedByName: !own && hr ? req.user.name : undefined,
+    customWorkflow: custom?._id, customWorkflowName: custom?.name, outcomes: custom ? { approved: custom.onApproved, rejected: custom.onRejected } : undefined,
+  });
+  await audit(req, 'Separation Requested', { employee: emp, detail: `Type: ${type}; Last working day: ${lwd}${!own && hr ? '; On behalf' : ''}` });
   if (direct) {
     await startNotice(req, r, emp);
-    await notify(req.org, emp._id, 'Separation recorded', `Your ${TYPE_LABEL[type].toLowerCase()} has been recorded. Last working day: ${lwd}.`);
-  } else await notify(req.org, current(r).approver, 'Resignation request', `${nameOf(emp)} submitted their resignation (last working day ${lwd}).`);
+    if (!tellsEmployee(r, 'approved')) await notify(req.org, emp._id, 'Separation recorded', `Your ${TYPE_LABEL[type].toLowerCase()} has been recorded. Last working day: ${lwd}.`);
+  } else await AP.notifyLevel(req.org, current(r), `${TYPE_LABEL[type]} request`, `${nameOf(emp)}'s ${TYPE_LABEL[type].toLowerCase()} ${own ? 'was submitted' : 'was recorded on their behalf'} (last working day ${lwd}).`);
   await respond(req, res, r, emp, 201);
 });
 
@@ -122,7 +161,8 @@ const decide = (verdict) => async (req, res) => {
   if (verdict === 'rejected') r.status = 'rejected';
   if (verdict === 'approved' && !next) await startNotice(req, r, emp); else await r.save();
   if (r.status === 'rejected') await audit(req, 'Separation Rejected', { employee: emp, detail: `Type: ${r.type}` });
-  if (r.status !== 'pending') await notify(req.org, emp._id, `Separation ${r.status}`, `Your ${r.type} was ${r.status}${r.status === 'approved' ? `. Last working day: ${A.ymdOf(r.lastWorkingDay)}` : ''}.`);
+  if (r.status === 'rejected') await applyOutcome(req, r, emp, 'rejected'); // approval fires its own inside startNotice
+  if (r.status !== 'pending') { if (!tellsEmployee(r, r.status)) await notify(req.org, emp._id, `Separation ${r.status}`, `Your ${r.type} was ${r.status}${r.status === 'approved' ? `. Last working day: ${A.ymdOf(r.lastWorkingDay)}` : ''}.`); }
   else {
     await audit(req, 'Separation Approved', { employee: emp, detail: `Level ${targets[0].sequence} of ${r.levels.length}` });
     await notify(req.org, next.approver, 'Resignation request', `${nameOf(emp)}'s resignation awaits your approval.`);

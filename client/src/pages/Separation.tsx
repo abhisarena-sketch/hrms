@@ -20,33 +20,46 @@ const Item: React.FC<{ label: string; value: React.ReactNode }> = ({ label, valu
 const TYPES = [{ value: 'resignation', label: 'Resignation' }, { value: 'retirement', label: 'Retirement' }, { value: 'termination', label: 'Termination' }];
 const fail = (x: unknown) => (x instanceof ApiError ? x.message : 'Something went wrong');
 
-const RequestModal: React.FC<{ onClose: () => void; onSaved: () => void }> = ({ onClose, onSaved }) => {
+type Preset = 'self' | 'resignation' | 'termination';
+const RequestModal: React.FC<{ preset: Preset; onClose: () => void; onSaved: () => void }> = ({ preset, onClose, onSaved }) => {
   const toast = useToast();
   const { role } = useAuth();
   const hr = role === 'super_admin' || role === 'hr_admin';
   const people = useAsync(() => (hr ? api<Row[]>('/employees/options') : Promise.resolve([])), [hr]);
-  const [f, setF] = useState({ employeeId: '', type: 'resignation', reason: '', lastWorkingDay: '' });
+  const reasons = useAsync(() => api<Row[]>('/separation-reasons'), []);
+  const workflows = useAsync(() => (hr ? api<Row[]>('/separation-workflows') : Promise.resolve([])), [hr]);
+  const onBehalf = preset !== 'self';
+  const [f, setF] = useState({ employeeId: '', type: preset === 'termination' ? 'termination' : 'resignation', reasonId: '', reason: '', lastWorkingDay: '', sendForApproval: false, workflowId: '' });
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
-  const set = (k: string, v: string) => { setF({ ...f, [k]: v }); setErrors({ ...errors, [k]: '' }); };
+  const set = (k: string, v: string | boolean) => { setF({ ...f, [k]: v }); setErrors({ ...errors, [k]: '' }); };
+  const type = onBehalf ? f.type : 'resignation';
+  const usable = (reasons.data || []).filter((r: Row) => !r.appliesTo.length || r.appliesTo.includes(type));
   const submit = async (e: React.FormEvent) => {
     e.preventDefault(); setBusy(true);
     try {
-      await api('/separations', 'POST', { ...f, employeeId: f.employeeId || undefined, lastWorkingDay: f.lastWorkingDay || undefined });
-      toast(hr && f.employeeId ? 'Separation recorded' : 'Resignation submitted'); onSaved();
+      await api('/separations', 'POST', { ...f, type, employeeId: onBehalf ? f.employeeId : undefined, reasonId: f.reasonId || undefined, lastWorkingDay: f.lastWorkingDay || undefined, workflowId: f.workflowId || undefined, sendForApproval: f.sendForApproval || undefined });
+      toast(preset === 'termination' ? 'Termination recorded' : onBehalf ? 'Resignation recorded' : 'Resignation submitted'); onSaved();
     } catch (x) { if (x instanceof ApiError && x.fields) setErrors(x.fields); else toast(fail(x), 'error'); } finally { setBusy(false); }
   };
+  const title = preset === 'termination' ? 'Terminate employee' : preset === 'resignation' ? 'Resign on behalf of employee' : 'Resign';
   return (
-    <Modal title="Separation" onClose={onClose}>
+    <Modal title={title} onClose={onClose}>
       <form onSubmit={submit} className="space-y-3">
-        {hr && <>
-          <Field label="Employee" hint="Leave blank to submit your own resignation" error={errors.employeeId}>
-            <select className={inputCls} value={f.employeeId} onChange={(e) => set('employeeId', e.target.value)}><option value="">Myself</option>{(people.data || []).map((p: Row) => <option key={p.id} value={p.id}>{p.label}</option>)}</select></Field>
-          {f.employeeId && <Field label="Type" error={errors.type}><select className={inputCls} value={f.type} onChange={(e) => set('type', e.target.value)}>{TYPES.map((t) => <option key={t.value} value={t.value}>{t.label}</option>)}</select></Field>}
+        {onBehalf && <>
+          <Field label="Employee" required error={errors.employeeId}>
+            <select className={inputCls} value={f.employeeId} onChange={(e) => set('employeeId', e.target.value)}><option value="">Choose employee</option>{(people.data || []).map((p: Row) => <option key={p.id} value={p.id}>{p.label}</option>)}</select></Field>
+          <Field label="Type" error={errors.type}><select className={inputCls} value={f.type} onChange={(e) => setF({ ...f, type: e.target.value, reasonId: '' })}>{TYPES.map((t) => <option key={t.value} value={t.value}>{t.label}</option>)}</select></Field>
         </>}
-        <Field label="Last working day" hint="Leave blank for 30 days from today" error={errors.lastWorkingDay}><input type="date" className={inputCls} value={f.lastWorkingDay} onChange={(e) => set('lastWorkingDay', e.target.value)} /></Field>
-        <Field label="Reason" required error={errors.reason}><textarea className={inputCls} rows={3} maxLength={500} value={f.reason} onChange={(e) => set('reason', e.target.value)} /></Field>
-        <div className="flex justify-end gap-2"><button type="button" className={btnGhost} onClick={onClose}>Cancel</button><button className={btnPrimary} disabled={busy}>Submit</button></div>
+        <Field label="Reason" error={errors.reasonId}><select className={inputCls} value={f.reasonId} onChange={(e) => set('reasonId', e.target.value)}><option value="">Choose a reason</option>{usable.map((r: Row) => <option key={r.id} value={r.id}>{r.name}</option>)}</select></Field>
+        <Field label={f.reasonId ? 'Details' : 'Reason details'} required={!f.reasonId} error={errors.reason}><textarea className={inputCls} rows={3} maxLength={500} value={f.reason} onChange={(e) => set('reason', e.target.value)} /></Field>
+        <Field label="Last working day" hint={type === 'termination' ? 'Leave blank for 30 days from today; choose today for an immediate termination' : 'Leave blank for 30 days from today'} error={errors.lastWorkingDay}><input type="date" className={inputCls} value={f.lastWorkingDay} onChange={(e) => set('lastWorkingDay', e.target.value)} /></Field>
+        {onBehalf && !!workflows.data?.filter((w: Row) => w.active).length && (
+          <Field label="Workflow" hint="Leave on automatic to use the one tagged to this type or reason" error={errors.workflowId}>
+            <select className={inputCls} value={f.workflowId} onChange={(e) => set('workflowId', e.target.value)}><option value="">Automatic</option>{workflows.data!.filter((w: Row) => w.active).map((w: Row) => <option key={w.id} value={w.id}>{w.name}</option>)}</select></Field>
+        )}
+        {onBehalf && !f.workflowId && <label className="flex items-start gap-2 text-sm text-slate-700 dark:text-slate-200"><input type="checkbox" className="mt-0.5" checked={f.sendForApproval} onChange={(e) => set('sendForApproval', e.target.checked)} />Send through the approval flow instead of recording it straight away (a matching custom workflow decides this itself)</label>}
+        <div className="flex justify-end gap-2"><button type="button" className={btnGhost} onClick={onClose}>Cancel</button><button className={preset === 'termination' ? btnDanger : btnPrimary} disabled={busy}>{preset === 'termination' ? 'Terminate' : 'Submit'}</button></div>
       </form>
     </Modal>
   );
@@ -76,6 +89,8 @@ const Detail: React.FC<{ id: string; onClose: () => void; onChanged: () => void 
             <Item label="Last working day" value={fmtDate(r.lastWorkingDay)} />
             {r.lastWorkingDay !== r.requestedLwd && <Item label="Requested" value={fmtDate(r.requestedLwd)} />}
             <Item label="Reason" value={r.reason} />
+            {r.onBehalf && <Item label="Recorded by" value={`${r.raisedBy} (on behalf)`} />}
+            {r.workflowName && <Item label="Workflow" value={r.workflowName} />}
           </div>
           {!!r.levels.length && (
             <div>
@@ -122,14 +137,18 @@ export const SeparationPage: React.FC = () => {
   const [scope, setScope] = useState(role === 'employee' ? 'mine' : '');
   const [status, setStatus] = useState('');
   const [page, setPage] = useState(1);
-  const [form, setForm] = useState(false);
+  const [form, setForm] = useState<Preset | null>(null);
   const [open, setOpen] = useState<string | null>(null);
   const list = useAsync(() => api<Row>('/separations' + qs({ scope, status, page })), [scope, status, page, me?.user.mode]);
   const staff = role !== 'employee';
   return (
     <div className="space-y-4">
       <PageHeader title="Separation" subtitle="Resignation, notice period, exit clearance and completion"
-        actions={me?.user.employeeId ? <button className={btnPrimary} onClick={() => setForm(true)}><Plus className="w-4 h-4" />{staff && role !== 'manager' ? 'New separation' : 'Resign'}</button> : undefined} />
+        actions={<>
+          {staff && role !== 'manager' && <button className={btnGhost} onClick={() => setForm('resignation')}><Plus className="w-4 h-4" />Resign on behalf</button>}
+          {staff && role !== 'manager' && <button className={btnDanger} onClick={() => setForm('termination')}><Plus className="w-4 h-4" />Terminate</button>}
+          {me?.user.employeeId && <button className={btnPrimary} onClick={() => setForm('self')}><Plus className="w-4 h-4" />Resign</button>}
+        </>} />
       <section className={card}>
         <div className="p-4 flex flex-wrap items-center gap-2">
           {staff && <div className="flex rounded-lg border border-slate-300 dark:border-slate-700 overflow-hidden text-sm">
@@ -154,7 +173,7 @@ export const SeparationPage: React.FC = () => {
           </>
         )}
       </section>
-      {form && <RequestModal onClose={() => setForm(false)} onSaved={() => { setForm(false); list.reload(); }} />}
+      {form && <RequestModal preset={form} onClose={() => setForm(null)} onSaved={() => { setForm(null); list.reload(); }} />}
       {open && <Detail id={open} onClose={() => setOpen(null)} onChanged={list.reload} />}
     </div>
   );

@@ -53,7 +53,7 @@ const toDate = (v) => {
 };
 
 // -> { rows: [{ row, values }], ignored: [header], fileError }
-const readFile = async (file, { headerOf = HEADER_OF, required = REQUIRED, labels = LABELS, noRows = 'The file has no employee rows', forbidden } = {}) => {
+const readFile = async (file, { headerOf = HEADER_OF, required = REQUIRED, labels = LABELS, noRows = 'The file has no employee rows', forbidden, maxRows = MAX_ROWS, dynamic } = {}) => {
   const buf = typeof file?.data === 'string' ? Buffer.from(file.data, 'base64') : null;
   if (!buf?.length) throw bad({ file: 'Choose a file to import' });
   if (buf.length > MAX_BYTES) throw bad({ file: 'File must be 5 MB or smaller' });
@@ -64,23 +64,24 @@ const readFile = async (file, { headerOf = HEADER_OF, required = REQUIRED, label
   try { ws = isXlsx ? (await wb.xlsx.load(buf), wb.worksheets[0]) : await wb.csv.read(Readable.from(buf), { map: (v) => v }); } catch { throw bad({ file: 'Could not read this file. Is it a valid .xlsx or .csv?' }); }
   if (!ws || ws.rowCount < 1) throw bad({ file: 'The file has no data' });
   const head = ws.getRow(1);
-  const cols = {}, ignored = [];
+  const cols = {}, extraCols = {}, ignored = [];
   for (let c = 1; c <= head.cellCount; c++) {
     const raw = String(cell(head.getCell(c).value)), key = raw.toLowerCase().replace(/[^a-z0-9]/g, '');
     if (!key) continue;
     if (/aadhaar|aadhar/.test(key) || key === 'pan' || key === 'pannumber' || key === 'pancard') throw bad({ file: 'Aadhaar and PAN cannot be imported in bulk. Remove that column; add them on each profile.' });
     if (forbidden?.test(key)) throw bad({ file: `Remove the "${raw}" column: it is never read from a file` });
-    if (headerOf[key] && !cols[headerOf[key]]) cols[headerOf[key]] = c; else ignored.push(raw);
+    if (headerOf[key] && !cols[headerOf[key]]) cols[headerOf[key]] = c; else if (!headerOf[key] && dynamic?.(raw.trim())) extraCols[raw.trim().toUpperCase()] = c; else ignored.push(raw);
   }
   const missing = required.filter((k) => !cols[k]);
   if (missing.length) throw bad({ file: `Missing required column${missing.length > 1 ? 's' : ''}: ${missing.map((k) => labels[k]).join(', ')}` });
   const rows = [];
   for (let r = 2; r <= ws.rowCount; r++) {
     const values = Object.fromEntries(Object.entries(cols).map(([k, c]) => [k, cell(ws.getRow(r).getCell(c).value)]));
-    if (Object.values(values).some((v) => v !== '')) rows.push({ row: r, values });
+    const extras = Object.fromEntries(Object.entries(extraCols).map(([k, c]) => [k, cell(ws.getRow(r).getCell(c).value)]).filter(([, v]) => v !== ""));
+    if (Object.values(values).some((v) => v !== "") || Object.keys(extras).length) rows.push({ row: r, values: Object.keys(extraCols).length ? { ...values, extras } : values });
   }
   if (!rows.length) throw bad({ file: noRows });
-  if (rows.length > MAX_ROWS) throw bad({ file: `At most ${MAX_ROWS} rows per import (this file has ${rows.length})` });
+  if (rows.length > maxRows) throw bad({ file: `At most ${maxRows} rows per import (this file has ${rows.length})` });
   return { rows, ignored };
 };
 
