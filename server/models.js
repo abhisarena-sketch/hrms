@@ -27,7 +27,7 @@ const User = mongoose.model('User', new Schema({
   email: { type: String, required: true, lowercase: true, trim: true }, // unique per organization (index below), not globally
   name: { type: String, required: true },
   passwordHash: { type: String, required: true },
-  role: { type: String, enum: ['super_admin', 'hr_admin', 'manager', 'employee'], required: true },
+  role: { type: String, enum: ['super_admin', 'hr_admin', 'manager', 'employee', 'hiring_manager', 'recruiter'], required: true },
   status: { type: String, enum: ['active', 'inactive'], default: 'active' },
   isPrimary: { type: Boolean, default: false },
   employeeId: { type: ObjectId, ref: 'Employee' },
@@ -162,7 +162,7 @@ const ApprovalWorkflow = mongoose.model('ApprovalWorkflow', (() => {
   const s = new Schema({
     organizationId: org,
     name: { type: String, required: true, trim: true },
-    requestType: { type: String, required: true, enum: ['leave', 'attendance_regularization', 'employee_request', 'payroll', 'separation', 'other'] },
+    requestType: { type: String, required: true, enum: ['leave', 'attendance_regularization', 'employee_request', 'payroll', 'separation', 'job_requisition', 'other'] },
     active: { type: Boolean, default: true },
     levels: [{
       sequence: { type: Number, required: true },

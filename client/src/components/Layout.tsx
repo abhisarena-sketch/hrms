@@ -29,6 +29,11 @@ const NAV: (Item | Group)[] = [
     { path: 'employee-types', label: 'Employee Types', icon: Tags, perm: 'employeeTypes' },
     { path: 'hierarchy', label: 'Reporting Hierarchy', icon: Network, perm: 'orgStructure' },
   ] },
+  { label: 'Recruitment', icon: Briefcase, roles: ['super_admin', 'hr_admin', 'manager', 'hiring_manager', 'recruiter'], items: [
+    { path: 'recruitment', label: 'Requisitions', icon: Briefcase, perm: 'recruitmentView' },
+    { path: 'pipeline', label: 'Pipeline', icon: Layers, perm: 'recruitmentCandidates' },
+    { path: 'candidates', label: 'Candidates', icon: Users, perm: 'recruitmentCandidates' },
+  ] },
   { label: 'Attendance', icon: Clock, items: [
     { path: 'attendance-dashboard', label: 'Attendance Dashboard', icon: Clock, roles: ['super_admin', 'hr_admin', 'manager'] },
     { path: 'my-attendance', label: 'My Attendance', icon: Clock },

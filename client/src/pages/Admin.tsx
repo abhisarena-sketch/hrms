@@ -126,7 +126,7 @@ const UserModal: React.FC<{ type: 'add' | 'edit' | 'role'; user?: any; onClose: 
       toast('User saved'); onSaved(); onClose();
     } catch (x) { if (x instanceof ApiError && x.fields) setErrors(x.fields); else toast(x instanceof ApiError ? x.message : 'Save failed', 'error'); }
   };
-  const roles = ['hr_admin', 'manager', 'employee'];
+  const roles = ['hr_admin', 'manager', 'employee', 'hiring_manager', 'recruiter'];
   return (
     <Modal title={type === 'add' ? 'Add user' : type === 'edit' ? 'Edit user' : `Change role: ${user.name}`} onClose={onClose} size="sm">
       <form onSubmit={submit} className="space-y-3" noValidate>

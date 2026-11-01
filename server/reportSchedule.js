@@ -154,4 +154,4 @@ const startSchedule = () => {
   setTimeout(tick, 15_000).unref();
 };
 
-module.exports = { PERIODS, parseSchedule, nextRun, resolvePeriod, queryFor, scheduleView, runView, runSchedule, runDue, startSchedule, setMailer };
+module.exports = { PERIODS, parseSchedule, nextRun, resolvePeriod, queryFor, scheduleView, runView, runSchedule, runDue, startSchedule, setMailer, getMailer };

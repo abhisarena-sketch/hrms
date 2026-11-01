@@ -45,7 +45,7 @@ export const readFile = (f: File, maxMb = 5) => new Promise<{ name: string; data
 });
 export const fmtSize = (n: number) => (n > 1048576 ? `${(n / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`);
 
-export const ROLE_LABEL: Record<string, string> = { super_admin: 'Super Admin', hr_admin: 'HR Admin', manager: 'Manager', employee: 'Employee' };
+export const ROLE_LABEL: Record<string, string> = { super_admin: 'Super Admin', hr_admin: 'HR Admin', manager: 'Manager', employee: 'Employee', hiring_manager: 'Hiring Manager', recruiter: 'Recruiter' };
 export const STATUS_LABEL: Record<string, string> = { active: 'Active', probation: 'Probation', notice_period: 'Notice Period', on_hold: 'On Hold', resigned: 'Resigned', terminated: 'Terminated', inactive: 'Inactive' };
 
 export interface Me {

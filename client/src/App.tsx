@@ -36,6 +36,8 @@ import { YearEndPage } from './pages/YearEnd';
 import { PayrollInputsPage } from './pages/PayrollInputs';
 import { PayrollDashboardPage, PayrollHistoryPage, PayrollPeriodsPage, PayrollProcessPage, PayrollReportsPage } from './pages/Payroll';
 import { FnfCasePage, FnfPage, MyFnfPage } from './pages/Fnf';
+import { CareersApp } from './pages/Careers';
+import { CandidatesPage, PipelinePage, RequisitionsPage } from './pages/Recruitment';
 import { EmployeeMappingPage, ImportAttendancePage, IntegrationLogsPage, IntegrationsPage, UnmappedRecordsPage } from './pages/Integrations';
 
 const useHash = () => {
@@ -53,7 +55,7 @@ const SOON: Record<string, string> = {
 const PERM_ROUTES: Record<string, string> = { hierarchy: 'orgStructure', 'attendance-config': 'attendanceConfig', 'leave-config': 'leaveConfig', 'approval-workflows': 'approvalWorkflows', shifts: 'shiftManagement', 'shift-assignment': 'shiftManagement', 'attendance-lock': 'attendanceLock', 'leave-policies': 'leavePolicy', 'leave-manage': 'leaveManage',
   integrations: 'attendanceIntegration', 'integration-logs': 'attendanceIntegration', 'employee-mapping': 'attendanceIntegration', 'unmapped-records': 'attendanceIntegration', 'import-attendance': 'attendanceIntegration', 'scheduled-reports': 'reportSchedule',
   'ctc-components': 'ctcConfig', 'minimum-wage': 'ctcConfig', 'formula-builder': 'ctcConfig', 'calculation-preview': 'ctcCalculate', 'ctc-assignment': 'ctcAssign',
-  payroll: 'payrollView', 'payroll-periods': 'payrollView', 'payroll-process': 'payrollView', 'payroll-inputs': 'payrollView', 'payroll-history': 'payrollView', 'payroll-reports': 'payrollView', 'payroll-config': 'payrollConfig', 'payroll-control': 'payrollControl', 'year-end': 'yearEnd', 'statutory-config': 'statutoryConfig', 'employee-tax': 'employeeTax', fnf: 'fnfManage' };
+  recruitment: 'recruitmentView', pipeline: 'recruitmentCandidates', candidates: 'recruitmentCandidates', payroll: 'payrollView', 'payroll-periods': 'payrollView', 'payroll-process': 'payrollView', 'payroll-inputs': 'payrollView', 'payroll-history': 'payrollView', 'payroll-reports': 'payrollView', 'payroll-config': 'payrollConfig', 'payroll-control': 'payrollControl', 'year-end': 'yearEnd', 'statutory-config': 'statutoryConfig', 'employee-tax': 'employeeTax', fnf: 'fnfManage' };
 const ADMIN_ONLY = ['org-settings', 'audit-logs', 'employees/new', 'employees/import', 'system-settings'];
 const NO_EMPLOYEE = ['employees', 'attendance-dashboard', 'leave-approvals', 'reports-dashboard', 'muster-roll', 'scheduled-reports', 'users', 'org-settings', 'day-records', 'approval-workflows', 'audit-logs', 'system-settings', 'ctc-components', 'minimum-wage', 'formula-builder', 'calculation-preview', 'ctc-assignment', 'payroll', 'payroll-periods', 'payroll-process', 'payroll-inputs', 'payroll-history', 'payroll-reports', 'payroll-config', 'payroll-control', 'year-end', 'statutory-config', 'employee-tax', 'fnf'];
 
@@ -122,6 +124,9 @@ const Shell: React.FC = () => {
   else if (key === 'year-end') page = <YearEndPage />;
   else if (key === 'statutory-config') page = <StatutoryConfigPage />;
   else if (key === 'employee-tax') page = <EmployeeTaxPage />;
+  else if (key === 'recruitment') page = <RequisitionsPage id={seg[1]} />;
+  else if (key === 'pipeline') page = <PipelinePage key={query} initialReq={new URLSearchParams(query).get('req') || ''} />;
+  else if (key === 'candidates') page = <CandidatesPage />;
   else if (key === 'separation') page = <SeparationPage />;
   else if (key === 'regularization') page = <RegularizationPage key={query} initialDate={new URLSearchParams(query).get('date') || undefined} />;
   else if (key === 'users') page = <UsersPage />;
@@ -171,6 +176,7 @@ export default function App() {
         {error ? <div className="min-h-screen bg-slate-50 dark:bg-slate-950 flex items-center justify-center p-4"><ErrorState error={error} /></div>
           : !t ? <div className="min-h-screen bg-slate-50 dark:bg-slate-950"><Spinner /></div>
           : t.kind === 'platform' ? <PlatformApp />
+          : location.pathname === '/careers' || location.pathname.startsWith('/careers/') ? <TenantProvider tenant={t}><CareersApp /></TenantProvider> // public career site: no staff sign-in
           : <TenantProvider tenant={t}><AuthProvider><Gate /></AuthProvider></TenantProvider>}
       </UiProvider>
     </ThemeProvider>

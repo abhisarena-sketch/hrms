@@ -1,0 +1,289 @@
+import React, { useEffect, useState } from 'react';
+import { ArrowLeft, Briefcase, CheckCircle2, MapPin, Moon, Plus, Sun, Trash2 } from 'lucide-react';
+import { api, ApiError, fmtDate, fmtDateTime, fmtSize, qs, readFile } from '../api';
+import { useTheme } from '../context/ThemeContext';
+import { useTenant } from '../context/TenantContext';
+import { btnGhost, btnPrimary, card, EmptyState, ErrorState, Field, inputCls, Pagination, Spinner, useAsync } from '../components/ui';
+
+// The public career site, served under /careers on the organization's own host. Plain paths (not the staff app's #/ routes) so links in emails stay short.
+type Row = Record<string, any>;
+const go = (path: string) => { history.pushState(null, '', path); window.dispatchEvent(new Event('careers-nav')); window.scrollTo(0, 0); };
+const usePath = () => {
+  const [p, setP] = useState(location.pathname + location.search);
+  useEffect(() => { const f = () => setP(location.pathname + location.search); window.addEventListener('popstate', f); window.addEventListener('careers-nav', f); return () => { window.removeEventListener('popstate', f); window.removeEventListener('careers-nav', f); }; }, []);
+  return p;
+};
+const L = (s: string) => s.replace(/_/g, ' ').replace(/^./, (c) => c.toUpperCase());
+const fail = (x: unknown) => (x instanceof ApiError ? x.message : 'Something went wrong');
+
+const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+  const { theme, toggleTheme } = useTheme();
+  const t = useTenant();
+  return (
+    <div className="min-h-screen bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100">
+      <header className="bg-white dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800">
+        <div className="max-w-5xl mx-auto px-4 h-14 flex items-center gap-3">
+          <button onClick={() => go('/careers')} className="flex items-center gap-2 cursor-pointer">
+            <span className="w-8 h-8 rounded-lg bg-brand-600 text-white font-bold flex items-center justify-center">{t?.code?.[0] || 'R'}</span>
+            <span className="font-semibold text-sm sm:text-base">{t?.name} <span className="text-slate-400 font-normal">Careers</span></span>
+          </button>
+          <div className="ml-auto flex items-center gap-1">
+            <button className={btnGhost} onClick={() => go('/careers/portal')}>My applications</button>
+            <button onClick={toggleTheme} className="p-2 rounded-lg text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer" aria-label="Toggle theme">{theme === 'light' ? <Moon className="w-4 h-4" /> : <Sun className="w-4 h-4" />}</button>
+          </div>
+        </div>
+      </header>
+      <main className="max-w-5xl mx-auto px-4 py-6 sm:py-8">{children}</main>
+    </div>
+  );
+};
+
+// ---------- job list ----------
+const JobList: React.FC = () => {
+  const [f, setF] = useState({ q: '', departmentId: '', locationId: '', workMode: '', employmentType: '' });
+  const [page, setPage] = useState(1);
+  const [dq, setDq] = useState('');
+  useEffect(() => { const t = setTimeout(() => { setDq(f.q); setPage(1); }, 300); return () => clearTimeout(t); }, [f.q]);
+  const filters = useAsync(() => api<Row>('/careers/filters'), []);
+  const jobs = useAsync(() => api<Row>('/careers/jobs' + qs({ ...f, q: dq, page })), [dq, f.departmentId, f.locationId, f.workMode, f.employmentType, page]);
+  const sel = (k: keyof typeof f, label: string, opts: { value: string; label: string }[]) => (
+    <select aria-label={label} className={inputCls} value={f[k]} onChange={(e) => { setF({ ...f, [k]: e.target.value }); setPage(1); }}><option value="">{label}</option>{opts.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}</select>
+  );
+  const fd = filters.data;
+  return (
+    <div className="space-y-5">
+      <div><h1 className="text-2xl font-semibold tracking-tight">Join our team</h1><p className="text-sm text-slate-500 dark:text-slate-400 mt-1">Browse our open positions and apply in minutes.</p></div>
+      <div className={`${card} p-3 grid gap-2 sm:grid-cols-2 lg:grid-cols-5`}>
+        <input aria-label="Search jobs" className={`${inputCls} lg:col-span-1`} placeholder="Search title or keyword" value={f.q} onChange={(e) => setF({ ...f, q: e.target.value })} />
+        {sel('departmentId', 'All departments', fd?.departments || [])}
+        {sel('locationId', 'All locations', fd?.locations || [])}
+        {sel('workMode', 'Any work mode', (fd?.workModes || []).map((v: string) => ({ value: v, label: L(v) })))}
+        {sel('employmentType', 'Any job type', (fd?.employmentTypes || []).map((v: string) => ({ value: v, label: L(v) })))}
+      </div>
+      {jobs.loading && !jobs.data ? <Spinner /> : jobs.error ? <ErrorState error={jobs.error} onRetry={jobs.reload} /> : !jobs.data!.items.length ? <EmptyState title="No open positions match" hint="Try clearing a filter." /> : (
+        <div className={card}>
+          <ul className="divide-y divide-slate-100 dark:divide-slate-800">
+            {jobs.data!.items.map((j: Row) => (
+              <li key={j.id}><button className="w-full text-left p-4 hover:bg-slate-50 dark:hover:bg-slate-800/50 cursor-pointer" onClick={() => go(`/careers/jobs/${j.id}`)}>
+                <div className="font-medium text-slate-900 dark:text-white">{j.title}</div>
+                <div className="flex flex-wrap gap-x-4 gap-y-1 mt-1 text-xs text-slate-500 dark:text-slate-400">
+                  {j.department && <span className="inline-flex items-center gap-1"><Briefcase className="w-3.5 h-3.5" />{j.department}</span>}
+                  {j.location && <span className="inline-flex items-center gap-1"><MapPin className="w-3.5 h-3.5" />{j.location}</span>}
+                  <span>{L(j.workMode)}</span><span>{L(j.employmentType)}</span><span>Posted {fmtDate(j.publishedAt)}</span>
+                </div>
+              </button></li>
+            ))}
+          </ul>
+          <Pagination page={jobs.data!.page} pages={jobs.data!.pages} total={jobs.data!.total} onPage={setPage} />
+        </div>
+      )}
+    </div>
+  );
+};
+
+// ---------- sign-in by emailed link ----------
+const EmailGate: React.FC<{ jobId?: string; title: string }> = ({ jobId, title }) => {
+  const [email, setEmail] = useState('');
+  const [state, setState] = useState<{ busy?: boolean; sent?: boolean; error?: string }>({});
+  const send = async (e: React.FormEvent) => {
+    e.preventDefault(); setState({ busy: true });
+    try { await api('/careers/access', 'POST', { email, jobId }); setState({ sent: true }); } catch (x) { setState({ error: x instanceof ApiError && x.fields?.email ? x.fields.email : fail(x) }); }
+  };
+  if (state.sent) return <div className={`${card} p-5 text-sm`}><CheckCircle2 className="w-5 h-5 text-emerald-600 mb-2" /><b>Check your email.</b> If <b>{email}</b> is valid, a secure link is on its way. It works once and expires in 24 hours.</div>;
+  return (
+    <form onSubmit={send} className={`${card} p-5 space-y-3`}>
+      <div><h2 className="font-semibold">{title}</h2><p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">No password needed. We email you a secure, single-use link.</p></div>
+      <Field label="Email address" error={state.error} required><input type="email" className={inputCls} value={email} onChange={(e) => setEmail(e.target.value)} autoComplete="email" /></Field>
+      <button className={btnPrimary} disabled={state.busy}>Email me a secure link</button>
+    </form>
+  );
+};
+
+// ---------- job + application ----------
+const blankEdu = { degree: '', institution: '', year: '' }, blankExp = { company: '', title: '', from: '', to: '', summary: '' };
+const Repeater: React.FC<{ label: string; rows: Row[]; blank: Row; onChange: (r: Row[]) => void; fields: { k: string; label: string; type?: string; wide?: boolean }[] }> = ({ label, rows, blank, onChange, fields }) => (
+  <div className="space-y-2">
+    <div className="flex items-center justify-between"><span className="text-xs font-medium text-slate-700 dark:text-slate-300">{label}</span><button type="button" className={btnGhost} onClick={() => onChange([...rows, { ...blank }])}><Plus className="w-4 h-4" />Add</button></div>
+    {rows.map((r, i) => (
+      <div key={i} className="grid gap-2 sm:grid-cols-6 p-3 rounded-lg border border-slate-200 dark:border-slate-800">
+        {fields.map((f) => <input key={f.k} aria-label={f.label} placeholder={f.label} type={f.type || 'text'} className={`${inputCls} ${f.wide ? 'sm:col-span-6' : 'sm:col-span-2'}`} value={r[f.k] ?? ''} onChange={(e) => onChange(rows.map((x, j) => (j === i ? { ...x, [f.k]: e.target.value } : x)))} />)}
+        <button type="button" className="text-xs text-rose-600 inline-flex items-center gap-1 cursor-pointer sm:col-span-6 justify-self-end" onClick={() => onChange(rows.filter((_, j) => j !== i))}><Trash2 className="w-3.5 h-3.5" />Remove</button>
+      </div>
+    ))}
+  </div>
+);
+const EDU = [{ k: 'degree', label: 'Degree' }, { k: 'institution', label: 'Institution' }, { k: 'year', label: 'Year', type: 'number' }];
+const EXP = [{ k: 'company', label: 'Company' }, { k: 'title', label: 'Job title' }, { k: 'from', label: 'From (YYYY-MM)' }, { k: 'to', label: 'To (YYYY-MM)' }, { k: 'summary', label: 'What you did', wide: true }];
+
+const ApplyForm: React.FC<{ job: Row; email: string }> = ({ job, email }) => {
+  const [v, setV] = useState<Row>({ name: '', phone: '', location: '', portfolioUrl: '', coverNote: '', education: [{ ...blankEdu }], experience: [], answers: {}, additional: {} });
+  const [file, setFile] = useState<{ name: string; data: string; size: number } | null>(null);
+  const [errors, setErrors] = useState<Record<string, string>>({});
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState('');
+  const set = (k: string, val: unknown) => { setV({ ...v, [k]: val }); setErrors({ ...errors, [k]: '' }); };
+  const pick = async (f?: File) => { if (!f) return; try { const r = await readFile(f); setFile({ ...r, size: f.size }); setErrors({ ...errors, resume: '' }); } catch (x) { setErrors({ ...errors, resume: fail(x) }); } };
+  const submit = async (e: React.FormEvent) => {
+    e.preventDefault(); setBusy(true); setMsg('');
+    try {
+      const r = await api<Row>(`/careers/jobs/${job.id}/apply`, 'POST', { ...v, resume: file ? { name: file.name, data: file.data } : undefined });
+      go(`/careers/portal/${r.id}?submitted=1`);
+    } catch (x) { if (x instanceof ApiError && x.fields) { setErrors(x.fields); setMsg('Please fix the highlighted fields.'); } else setMsg(fail(x)); } finally { setBusy(false); }
+  };
+  return (
+    <form onSubmit={submit} className={`${card} p-5 space-y-4`}>
+      <div><h2 className="font-semibold">Apply for this job</h2><p className="text-xs text-slate-500 dark:text-slate-400">Signed in as {email}</p></div>
+      <div className="grid gap-3 sm:grid-cols-2">
+        <Field label="Full name" required error={errors.name}><input className={inputCls} value={v.name} onChange={(e) => set('name', e.target.value)} autoComplete="name" /></Field>
+        <Field label="Phone number" required error={errors.phone}><input type="tel" className={inputCls} value={v.phone} onChange={(e) => set('phone', e.target.value)} autoComplete="tel" /></Field>
+        <Field label="Current location" required error={errors.location}><input className={inputCls} value={v.location} onChange={(e) => set('location', e.target.value)} /></Field>
+        <Field label="Portfolio link" error={errors.portfolioUrl}><input className={inputCls} placeholder="https://" value={v.portfolioUrl} onChange={(e) => set('portfolioUrl', e.target.value)} /></Field>
+      </div>
+      <Field label="Resume (PDF, Word or image, up to 5 MB)" error={errors.resume} hint={file ? `${file.name} · ${fmtSize(file.size)}` : 'Required unless you add a portfolio link'}><input type="file" accept=".pdf,.docx,.png,.jpg,.jpeg" className={inputCls} onChange={(e) => pick(e.target.files?.[0])} /></Field>
+      <Repeater label="Education" rows={v.education} blank={blankEdu} onChange={(r) => set('education', r)} fields={EDU} />
+      <Repeater label="Work experience" rows={v.experience} blank={blankExp} onChange={(r) => set('experience', r)} fields={EXP} />
+      {job.questions.length > 0 && <div className="space-y-3 pt-1"><h3 className="text-sm font-semibold">Screening questions</h3>
+        {job.questions.map((q: Row) => (
+          <Field key={q.id} label={q.text} required={q.required} error={errors[`q_${q.id}`]}>
+            {q.type === 'text' ? <textarea className={inputCls} rows={2} maxLength={2000} value={v.answers[q.id] || ''} onChange={(e) => set('answers', { ...v.answers, [q.id]: e.target.value })} />
+              : <select className={inputCls} value={v.answers[q.id] || ''} onChange={(e) => set('answers', { ...v.answers, [q.id]: e.target.value })}><option value="">Select…</option>{q.options.map((o: string) => <option key={o}>{o}</option>)}</select>}
+          </Field>
+        ))}</div>}
+      {job.additionalFields.length > 0 && <div className="grid gap-3 sm:grid-cols-2">
+        {job.additionalFields.map((f: Row) => (
+          <Field key={f.key} label={f.label} required={f.required} error={errors[`f_${f.key}`]}>
+            {f.type === 'select' ? <select className={inputCls} value={v.additional[f.key] || ''} onChange={(e) => set('additional', { ...v.additional, [f.key]: e.target.value })}><option value="">Select…</option>{f.options.map((o: string) => <option key={o}>{o}</option>)}</select>
+              : f.type === 'textarea' ? <textarea className={inputCls} rows={2} value={v.additional[f.key] || ''} onChange={(e) => set('additional', { ...v.additional, [f.key]: e.target.value })} />
+              : <input type={f.type === 'number' ? 'number' : f.type === 'date' ? 'date' : 'text'} className={inputCls} value={v.additional[f.key] || ''} onChange={(e) => set('additional', { ...v.additional, [f.key]: e.target.value })} />}
+          </Field>))}
+      </div>}
+      <Field label="Anything else you'd like us to know?"><textarea className={inputCls} rows={3} maxLength={2000} value={v.coverNote} onChange={(e) => set('coverNote', e.target.value)} /></Field>
+      {msg && <p className="text-sm text-rose-600" role="alert">{msg}</p>}
+      <button className={btnPrimary} disabled={busy}>{busy ? 'Submitting…' : 'Submit application'}</button>
+    </form>
+  );
+};
+
+const JobPage: React.FC<{ id: string; apply: boolean }> = ({ id, apply }) => {
+  const job = useAsync(() => api<Row>(`/careers/jobs/${id}`), [id]);
+  const me = useAsync(() => api<Row>('/careers/me').catch(() => null), []);
+  if (job.loading || me.loading) return <Spinner />;
+  if (job.error) return <div className="space-y-3"><ErrorState error={job.error} /><button className={btnGhost} onClick={() => go('/careers')}>Back to all jobs</button></div>;
+  const j = job.data!;
+  const applied = me.data?.applications?.find((a: Row) => a.job === j.title);
+  return (
+    <div className="space-y-5">
+      <button className="text-sm text-brand-600 inline-flex items-center gap-1 cursor-pointer" onClick={() => go('/careers')}><ArrowLeft className="w-4 h-4" />All jobs</button>
+      <div className={`${card} p-5 space-y-4`}>
+        <div><h1 className="text-2xl font-semibold tracking-tight">{j.title}</h1>
+          <div className="flex flex-wrap gap-x-4 gap-y-1 mt-1.5 text-sm text-slate-500 dark:text-slate-400">{[j.department, j.location, L(j.workMode), L(j.employmentType), j.expMin != null || j.expMax != null ? `${j.expMin ?? 0}${j.expMax != null ? `–${j.expMax}` : '+'} yrs experience` : ''].filter(Boolean).map((x) => <span key={x}>{x}</span>)}</div></div>
+        <section><h2 className="text-sm font-semibold mb-1">About the role</h2><p className="text-sm whitespace-pre-line text-slate-700 dark:text-slate-300">{j.description}</p></section>
+        {j.qualifications && <section><h2 className="text-sm font-semibold mb-1">Qualifications</h2><p className="text-sm whitespace-pre-line text-slate-700 dark:text-slate-300">{j.qualifications}</p></section>}
+        {j.skills.length > 0 && <section><h2 className="text-sm font-semibold mb-1.5">Skills</h2><div className="flex flex-wrap gap-1.5">{j.skills.map((s: string) => <span key={s} className="px-2 py-0.5 rounded-full text-xs bg-brand-50 text-brand-700 dark:bg-brand-500/10 dark:text-brand-300">{s}</span>)}</div></section>}
+      </div>
+      {applied ? <div className={`${card} p-5 text-sm`}>You applied on {fmtDate(applied.appliedAt)}. <button className="text-brand-600 underline cursor-pointer" onClick={() => go(`/careers/portal/${applied.id}`)}>Track your application</button></div>
+        : me.data ? <ApplyForm job={j} email={me.data.email} />
+        : <EmailGate jobId={id} title={apply ? 'Your link has expired — get a new one' : 'Apply for this job'} />}
+    </div>
+  );
+};
+
+// ---------- opened from the emailed link ----------
+const redeemed = new Map<string, Promise<Row>>(); // a link works once, so React's double-mount must share one request
+const Access: React.FC<{ token: string }> = ({ token }) => {
+  const [err, setErr] = useState('');
+  useEffect(() => {
+    let live = true;
+    if (!redeemed.has(token)) redeemed.set(token, api<Row>('/careers/access/verify', 'POST', { token }));
+    redeemed.get(token)!.then((r) => { if (live) { history.replaceState(null, '', '/careers'); go(r.jobId ? `/careers/jobs/${r.jobId}` : '/careers/portal'); } }, (x) => live && setErr(fail(x)));
+    return () => { live = false; };
+  }, [token]);
+  return err ? <div className="space-y-4 max-w-md"><ErrorState error={err} /><EmailGate title="Get a new secure link" /></div> : <Spinner label="Signing you in…" />;
+};
+
+// ---------- the candidate's own portal ----------
+const Portal: React.FC<{ id?: string; submitted: boolean }> = ({ id, submitted }) => {
+  const me = useAsync(() => api<Row>('/careers/me').catch((x) => { if (x instanceof ApiError && x.status === 401) return null; throw x; }), [id]);
+  if (me.loading) return <Spinner />;
+  if (me.error) return <ErrorState error={me.error} onRetry={me.reload} />;
+  if (!me.data) return <div className="max-w-md space-y-3"><h1 className="text-xl font-semibold">My applications</h1><EmailGate title="Sign in with your email" /></div>;
+  const out = async () => { await api('/careers/access/logout', 'POST').catch(() => {}); go('/careers'); };
+  return (
+    <div className="space-y-5">
+      <div className="flex items-center justify-between gap-3"><div><h1 className="text-xl font-semibold">My applications</h1><p className="text-xs text-slate-500 dark:text-slate-400">{me.data.email}</p></div><button className={btnGhost} onClick={out}>Sign out</button></div>
+      {submitted && <div className="p-3 rounded-lg bg-emerald-50 dark:bg-emerald-500/10 text-emerald-800 dark:text-emerald-300 text-sm">Thanks! Your application was submitted. We emailed you a confirmation.</div>}
+      {id ? <ApplicationView id={id} /> : !me.data.applications.length ? <EmptyState title="No applications yet" action={<button className={btnPrimary} onClick={() => go('/careers')}>Browse jobs</button>} /> : (
+        <div className={card}><ul className="divide-y divide-slate-100 dark:divide-slate-800">{me.data.applications.map((a: Row) => (
+          <li key={a.id}><button className="w-full text-left p-4 flex items-center justify-between gap-3 hover:bg-slate-50 dark:hover:bg-slate-800/50 cursor-pointer" onClick={() => go(`/careers/portal/${a.id}`)}>
+            <span><span className="block font-medium">{a.job}</span><span className="text-xs text-slate-500">Applied {fmtDate(a.appliedAt)}</span></span><StageChip s={a.stage} /></button></li>))}</ul></div>
+      )}
+    </div>
+  );
+};
+const StageChip: React.FC<{ s: string }> = ({ s }) => <span className={`px-2 py-0.5 rounded-full text-xs font-medium whitespace-nowrap ${s === 'Rejected' ? 'bg-rose-50 text-rose-700' : s === 'Hired' || s === 'Offered' ? 'bg-emerald-50 text-emerald-700' : 'bg-brand-50 text-brand-700'}`}>{s}</span>;
+
+const ApplicationView: React.FC<{ id: string }> = ({ id }) => {
+  const a = useAsync(() => api<Row>(`/careers/me/applications/${id}`), [id]);
+  const [edit, setEdit] = useState<Row | null>(null);
+  const [errors, setErrors] = useState<Record<string, string>>({});
+  const [msg, setMsg] = useState('');
+  if (a.loading && !a.data) return <Spinner />;
+  if (a.error) return <ErrorState error={a.error} onRetry={a.reload} />;
+  const d = a.data!;
+  const save = async (e: React.FormEvent) => {
+    e.preventDefault(); setMsg('');
+    try { await api(`/careers/me/applications/${id}`, 'PUT', { name: edit!.name, phone: edit!.phone, location: edit!.location, portfolioUrl: edit!.portfolioUrl, education: edit!.education, experience: edit!.experience, resume: edit!.resume }); setEdit(null); setErrors({}); a.reload(); }
+    catch (x) { if (x instanceof ApiError && x.fields) setErrors(x.fields); else setMsg(fail(x)); }
+  };
+  return (
+    <div className="space-y-4">
+      <button className="text-sm text-brand-600 inline-flex items-center gap-1 cursor-pointer" onClick={() => go('/careers/portal')}><ArrowLeft className="w-4 h-4" />All applications</button>
+      <div className={`${card} p-5`}>
+        <div className="flex items-start justify-between gap-3"><div><h2 className="text-lg font-semibold">{d.job}</h2><p className="text-xs text-slate-500">{[d.department, d.location].filter(Boolean).join(' · ')} · Applied {fmtDate(d.appliedAt)}</p></div><StageChip s={d.stage} /></div>
+        <ol className="mt-4 space-y-2 border-l-2 border-slate-200 dark:border-slate-700 pl-4">{d.timeline.map((t: Row, i: number) => <li key={i} className="text-sm"><span className="font-medium">{t.stage}</span> <span className="text-xs text-slate-500">{fmtDateTime(t.at)}</span></li>)}</ol>
+      </div>
+      <div className={`${card} p-5 space-y-3`}>
+        <div className="flex items-center justify-between"><h3 className="font-semibold text-sm">Your details</h3>{d.editable && !edit && <button className={btnGhost} onClick={() => setEdit({ name: d.profile.name, phone: d.profile.phone, location: d.profile.location, portfolioUrl: d.portfolioUrl || '', education: d.education.map((x: Row) => ({ ...x })), experience: d.experience.map((x: Row) => ({ ...x })) })}>Edit</button>}</div>
+        {!edit ? (
+          <dl className="grid gap-x-6 gap-y-2 sm:grid-cols-2 text-sm">
+            {([['Name', d.profile.name], ['Email', d.profile.email], ['Phone', d.profile.phone], ['Location', d.profile.location], ['Portfolio', d.portfolioUrl], ['Resume', d.resume ? `${d.resume.name} (${fmtSize(d.resume.size)})` : '—']] as [string, string][]).map(([k, val]) => <div key={k}><dt className="text-xs text-slate-500">{k}</dt><dd className="break-words">{val || '—'}</dd></div>)}
+            {d.education.length > 0 && <div className="sm:col-span-2"><dt className="text-xs text-slate-500">Education</dt>{d.education.map((e: Row, i: number) => <dd key={i}>{[e.degree, e.institution, e.year].filter(Boolean).join(', ')}</dd>)}</div>}
+            {d.experience.length > 0 && <div className="sm:col-span-2"><dt className="text-xs text-slate-500">Experience</dt>{d.experience.map((e: Row, i: number) => <dd key={i}>{[e.title, e.company, [e.from, e.to].filter(Boolean).join(' – ')].filter(Boolean).join(', ')}</dd>)}</div>}
+          </dl>
+        ) : (
+          <form onSubmit={save} className="space-y-3">
+            <div className="grid gap-3 sm:grid-cols-2">
+              <Field label="Full name" error={errors.name}><input className={inputCls} value={edit.name} onChange={(e) => setEdit({ ...edit, name: e.target.value })} /></Field>
+              <Field label="Phone" error={errors.phone}><input className={inputCls} value={edit.phone} onChange={(e) => setEdit({ ...edit, phone: e.target.value })} /></Field>
+              <Field label="Location" error={errors.location}><input className={inputCls} value={edit.location} onChange={(e) => setEdit({ ...edit, location: e.target.value })} /></Field>
+              <Field label="Portfolio link" error={errors.portfolioUrl}><input className={inputCls} value={edit.portfolioUrl} onChange={(e) => setEdit({ ...edit, portfolioUrl: e.target.value })} /></Field>
+            </div>
+            <Field label="Replace resume" error={errors.resume}><input type="file" accept=".pdf,.docx,.png,.jpg,.jpeg" className={inputCls} onChange={async (e) => { const f = e.target.files?.[0]; if (f) try { setEdit({ ...edit, resume: await readFile(f) }); } catch (x) { setErrors({ resume: fail(x) }); } }} /></Field>
+            <Repeater label="Education" rows={edit.education} blank={blankEdu} onChange={(r) => setEdit({ ...edit, education: r })} fields={EDU} />
+            <Repeater label="Work experience" rows={edit.experience} blank={blankExp} onChange={(r) => setEdit({ ...edit, experience: r })} fields={EXP} />
+            {msg && <p className="text-sm text-rose-600" role="alert">{msg}</p>}
+            <div className="flex gap-2"><button className={btnPrimary}>Save changes</button><button type="button" className={btnGhost} onClick={() => { setEdit(null); setErrors({}); }}>Cancel</button></div>
+          </form>
+        )}
+        {!d.editable && <p className="text-xs text-slate-500">This application is closed, so it can no longer be edited.</p>}
+      </div>
+      <div className={`${card} p-5`}>
+        <h3 className="font-semibold text-sm mb-2">Messages</h3>
+        {!d.messages.length ? <p className="text-sm text-slate-500">No messages yet.</p> : <ul className="space-y-3">{[...d.messages].reverse().map((m: Row, i: number) => <li key={i} className="text-sm"><div className="font-medium">{m.subject} <span className="text-xs font-normal text-slate-500">{fmtDateTime(m.at)}</span></div><p className="whitespace-pre-line text-slate-600 dark:text-slate-400 mt-0.5">{m.body}</p></li>)}</ul>}
+      </div>
+    </div>
+  );
+};
+
+export const CareersApp: React.FC = () => {
+  const p = usePath();
+  const [path, query = ''] = p.split('?');
+  const sp = new URLSearchParams(query);
+  const seg = path.split('/').filter(Boolean).slice(1); // after "careers"
+  let page: React.ReactNode;
+  if (seg[0] === 'access') page = <Access token={sp.get('token') || ''} />;
+  else if (seg[0] === 'jobs' && seg[1]) page = <JobPage key={seg[1]} id={seg[1]} apply={sp.has('apply')} />;
+  else if (seg[0] === 'portal') page = <Portal id={seg[1]} submitted={sp.has('submitted')} />;
+  else page = <JobList />;
+  return <Layout>{page}</Layout>;
+};

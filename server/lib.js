@@ -75,6 +75,11 @@ PERMISSIONS.payrollConfig = ['super_admin']; // Payroll Phase 6: Payroll Configu
 PERMISSIONS.payrollControl = ['super_admin']; // Payroll Phase 8: control dashboard, reconciliation, exceptions, comparison, reports. Super Admin only, checked on the server
 PERMISSIONS.yearEnd = ['super_admin']; // Payroll Phase 10: year-end reconciliation, tax records, adjustments, closure, reopening and the restricted tax reports. Super Admin only, checked on the server
 PERMISSIONS.fnfManage = ['super_admin']; // Payroll Phase 5: full and final settlement. Super Admin only, checked on the server
+// Recruitment Phase 1. Hiring Managers and Recruiters are further limited to their own requisitions/candidates in routes/recruitment.js.
+PERMISSIONS.recruitmentView = [...HR, 'hiring_manager', 'recruiter', 'manager']; // requisitions and approvals (managers: only ones they must approve)
+PERMISSIONS.recruitmentCandidates = [...HR, 'hiring_manager', 'recruiter']; // candidate database and pipeline (read)
+PERMISSIONS.requisitionCreate = [...HR, 'hiring_manager'];
+PERMISSIONS.recruitmentManage = [...HR, 'recruiter']; // publish, screening questions, move candidates between stages
 PERMISSIONS.employeeExport = HR;
 PERMISSIONS.sensitiveExport = ['super_admin']; // Aadhaar/PAN in exports: a separate, narrower permission
 const can = (perm) => (req, _res, next) => {

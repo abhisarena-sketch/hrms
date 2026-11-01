@@ -128,7 +128,7 @@ describe('permissions', () => {
     const perms = async (e) => (await (await as(e)).get('/api/auth/me')).body.permissions;
     assert.equal((await perms('admin@demohrms.com')).length, 21); // Phase 6 added leavePolicy and leaveManage; Phase 7 added attendanceIntegration; Phase 8 added reportSchedule and musterLock
     assert.ok((await perms('hr@demohrms.com')).includes('holidayCalendar'));
-    assert.deepEqual(await perms('manager@demohrms.com'), []);
+    assert.deepEqual(await perms('manager@demohrms.com'), ['recruitmentView']); // Recruitment Phase 1: managers can open and approve requisitions routed to them
     assert.deepEqual(await perms('employee@demohrms.com'), []);
   });
   test('Super Admin in Employee Mode loses configuration access; holiday calendars stay readable', async () => {

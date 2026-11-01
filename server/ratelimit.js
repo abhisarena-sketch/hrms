@@ -33,6 +33,8 @@ const limiters = {
   login: rateLimit({ name: 'login', windowMs: 15 * MIN, max: 20 }),            // per IP, on top of the 5-failure account lock
   forgot: rateLimit({ name: 'forgot', windowMs: 60 * MIN, max: 5 }),           // per IP
   reset: rateLimit({ name: 'reset', windowMs: 60 * MIN, max: 10 }),            // per IP: stops reset-token guessing
+  careersAccess: rateLimit({ name: 'careersAccess', windowMs: 60 * MIN, max: 20 }), // per IP: candidate access-link requests and redemptions
+  careersApply: rateLimit({ name: 'careersApply', windowMs: 60 * MIN, max: 30 }),   // per IP: public application submissions
   reveal: rateLimit({ name: 'reveal', windowMs: 10 * MIN, max: 30, key: (req) => String(req.user?._id || req.ip) }), // per user
   reportExport: rateLimit({ name: 'reportExport', windowMs: MIN, max: 12, key: (req) => String(req.user?._id || req.ip) }), // per user: exports are heavy
   write: rateLimit({ name: 'write', windowMs: MIN, max: 60, key: (req) => String(req.user?._id || req.ip) }),         // per user, mutating calls

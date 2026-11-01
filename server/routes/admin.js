@@ -50,7 +50,7 @@ router.put('/org', allow('super_admin'), async (req, res) => {
 
 // ---------- users ----------
 const userView = (u) => ({ id: u._id, name: u.name, email: u.email, role: u.role, status: u.status, isPrimary: u.isPrimary, lastLoginAt: u.lastLoginAt, employeeId: u.employeeId });
-const ROLES = ['super_admin', 'hr_admin', 'manager', 'employee'];
+const ROLES = ['super_admin', 'hr_admin', 'manager', 'employee', 'hiring_manager', 'recruiter'];
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 router.get('/users', allow('super_admin'), async (req, res) => {
