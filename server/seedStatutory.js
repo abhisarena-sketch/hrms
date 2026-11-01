@@ -14,8 +14,10 @@ async function seedStatutoryFor(orgId) {
   if (!(await PfConfig.exists({ organizationId: orgId }))) {
     // PF wage = Basic. An organization without a BASIC component keeps the list blank (all earnings) until it picks one.
     const hasBasic = await CtcComponent.exists({ organizationId: orgId, code: 'BASIC' });
-    await PfConfig.create({ organizationId: orgId, name: 'EPF', employeeRate: 12, employerRate: 12, wageCeiling: 25000, epsRate: 8.33, epsWageCeiling: 25000,
-      applicableComponents: hasBasic ? ['BASIC'] : [], effectiveFrom: EFFECTIVE_FROM, status: 'active', ...CHARGES, ...SYSTEM }); created++;
+    // The PF / EPS wage ceiling is 15,000 until 16 Sep 2026 and 25,000 from 17 Sep 2026: two dated configurations, so a payroll month uses the ceiling in force then
+    const base = { organizationId: orgId, name: 'EPF', employeeRate: 12, employerRate: 12, epsRate: 8.33, applicableComponents: hasBasic ? ['BASIC'] : [], status: 'active', ...CHARGES, ...SYSTEM };
+    await PfConfig.create({ ...base, wageCeiling: 15000, epsWageCeiling: 15000, effectiveFrom: EFFECTIVE_FROM, effectiveTo: new Date('2026-09-16') });
+    await PfConfig.create({ ...base, wageCeiling: 25000, epsWageCeiling: 25000, effectiveFrom: new Date('2026-09-17') }); created += 2;
   } else {
     // A configuration this seeder created earlier has no charges yet: fill them in. One the user made or edited is never touched.
     const r = await PfConfig.updateOne({ organizationId: orgId, createdByName: 'System', adminChargeRate: { $exists: false }, edliRate: { $exists: false } }, { $set: CHARGES });

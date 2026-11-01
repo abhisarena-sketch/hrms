@@ -45,12 +45,13 @@ const NAV: (Item | Group)[] = [
     { path: 'leave-balance', label: 'Leave Balance', icon: Scale },
     { path: 'leave-manage', label: 'Manage Balances', icon: SlidersHorizontal, perm: 'leaveManage' },
   ] },
-  { label: 'Compensation', icon: Wallet, roles: ['super_admin'], items: [
-    { path: 'ctc-assignment', label: 'CTC Assignment', icon: Users, perm: 'ctcAssign' },
-    { path: 'calculation-preview', label: 'Calculation Preview', icon: Grid3x3, perm: 'ctcCalculate' },
+  { label: 'Compensation', icon: Wallet, items: [ // everyone sees their own CTC and payslips; the setup and assignment screens are Super Admin only
+    { path: 'my-ctc', label: 'My CTC', icon: Wallet },
+    { path: 'my-payslips', label: 'My Payslips', icon: FileText },
+    { path: 'ctc-assignment', label: 'CTC Assignment', icon: Users, roles: ['super_admin'], perm: 'ctcAssign' },
+    { path: 'calculation-preview', label: 'Calculation Preview', icon: Grid3x3, roles: ['super_admin'], perm: 'ctcCalculate' },
   ] },
   { path: 'separation', label: 'Separation', icon: LogOut },
-  { path: 'my-ctc', label: 'My CTC', icon: Wallet },
   { path: 'my-fnf', label: 'My FnF', icon: LogOut, roles: ['employee'] },
   { label: 'Payroll', icon: Wallet, roles: ['super_admin'], items: [
     { path: 'payroll', label: 'Payroll Dashboard', icon: Grid3x3, perm: 'payrollView' },
@@ -190,6 +191,38 @@ export const ModeBanner: React.FC = () => {
   );
 };
 
+// The bell: unread dot, the latest alerts, mark all read, and a link to the full list
+const Bell_: React.FC = () => {
+  const [items, setItems] = useState<{ _id: string; title: string; message: string; read: boolean; at: string }[]>([]);
+  const [open, setOpen] = useState(false);
+  const ref = useRef<HTMLDivElement>(null);
+  const load = () => api<typeof items>('/notifications').then(setItems).catch(() => {});
+  useEffect(() => { load(); const t = setInterval(load, 60000); return () => clearInterval(t); }, []);
+  useEffect(() => {
+    const h = (e: MouseEvent) => ref.current && !ref.current.contains(e.target as Node) && setOpen(false);
+    document.addEventListener('mousedown', h);
+    return () => document.removeEventListener('mousedown', h);
+  }, []);
+  const unread = items.filter((n) => !n.read).length;
+  const readAll = async () => { await api('/notifications/read-all', 'POST', {}).catch(() => {}); load(); };
+  return (
+    <div className="relative" ref={ref}>
+      <button onClick={() => { setOpen(!open); if (!open) load(); }} className="relative p-2 rounded-lg text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer" aria-haspopup="true" aria-expanded={open} aria-label={`Notifications${unread ? `, ${unread} unread` : ''}`}>
+        <Bell className="w-5 h-5" />{unread > 0 && <span className="absolute top-1.5 right-1.5 w-2.5 h-2.5 rounded-full bg-rose-500 ring-2 ring-white dark:ring-slate-900" />}
+      </button>
+      {open && (
+        <div className="absolute right-0 mt-2 w-80 max-w-[90vw] bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl shadow-lg z-50">
+          <div className="flex items-center justify-between px-4 py-3 border-b border-slate-100 dark:border-slate-800"><span className="text-sm font-semibold text-slate-900 dark:text-white">Notifications{unread > 0 ? ` (${unread})` : ''}</span>{unread > 0 && <button onClick={readAll} className="text-xs text-brand-600 cursor-pointer">Mark all read</button>}</div>
+          <ul className="max-h-80 overflow-y-auto divide-y divide-slate-100 dark:divide-slate-800">
+            {!items.length ? <li className="px-4 py-6 text-sm text-slate-500 text-center">You're all caught up.</li> : items.slice(0, 8).map((n) => (
+              <li key={n._id} className="px-4 py-3 flex gap-2"><span className={`mt-1.5 w-2 h-2 rounded-full shrink-0 ${n.read ? 'bg-transparent' : 'bg-brand-600'}`} /><div className="min-w-0"><div className="text-sm font-medium text-slate-800 dark:text-slate-100">{n.title}</div><div className="text-xs text-slate-500 line-clamp-2">{n.message}</div><div className="text-[11px] text-slate-400 mt-0.5">{new Date(n.at).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}</div></div></li>))}
+          </ul>
+          <a href="#/notifications" onClick={() => setOpen(false)} className="block text-center text-sm text-brand-600 py-2.5 border-t border-slate-100 dark:border-slate-800">View all</a>
+        </div>)}
+    </div>
+  );
+};
+
 export const Navbar: React.FC = () => {
   const { me, role, logout, setMode } = useAuth();
   const { theme, toggleTheme } = useTheme();
@@ -221,6 +254,7 @@ export const Navbar: React.FC = () => {
         </form>
       )}
       <div className="flex-1" />
+      <Bell_ />
       <button onClick={toggleTheme} className="p-2 rounded-lg text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer" aria-label={theme === 'light' ? 'Switch to dark mode' : 'Switch to light mode'}>
         {theme === 'light' ? <Moon className="w-4 h-4" /> : <Sun className="w-4 h-4" />}
       </button>

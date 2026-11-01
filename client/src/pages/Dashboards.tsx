@@ -1,5 +1,5 @@
 import React from 'react';
-import { ArrowUpRight, Bell } from 'lucide-react';
+import { ArrowRight, Bell, Briefcase, CalendarDays, Users, Wallet } from 'lucide-react';
 import { api, fmtDate, fmtDateTime } from '../api';
 import { useAuth } from '../context/AuthContext';
 import { Avatar, card, ErrorState, PageHeader, Spinner, useAsync } from '../components/ui';
@@ -29,25 +29,6 @@ export const Dashboard: React.FC = () => {
 };
 
 
-// Each app is a tile; opening it shows that app's own menu on the left. Wide tiles carry a little context.
-const WIDE: Record<string, string> = { 'Employee Core': 'sm:col-span-2', Payroll: 'sm:col-span-2', Recruitment: 'sm:col-span-2' };
-const AppTiles: React.FC<{ extra?: Record<string, React.ReactNode> }> = ({ extra = {} }) => {
-  const { role, can } = useAuth();
-  return (
-    <>{visibleApps(role, can).map((a) => (
-      <a key={a.label} href={`#/${a.items[0].path}`} className={`${card} group p-5 flex flex-col justify-between gap-4 hover:border-brand-400 hover:shadow-sm transition ${WIDE[a.label] || ''}`}>
-        <div className="flex items-start justify-between">
-          <span className="w-10 h-10 rounded-xl bg-brand-50 dark:bg-slate-800 text-brand-700 dark:text-brand-300 flex items-center justify-center"><a.icon className="w-5 h-5" /></span>
-          <ArrowUpRight className="w-4 h-4 text-slate-300 group-hover:text-brand-600 transition-colors" />
-        </div>
-        <div className="space-y-2">
-          <div><div className="font-semibold text-slate-900 dark:text-white">{a.label}</div>
-            <div className="text-xs text-slate-500 mt-0.5 line-clamp-1">{a.items.slice(0, 3).map((i) => i.label).join(' · ')}{a.items.length > 3 ? ` · +${a.items.length - 3}` : ''}</div></div>
-          {extra[a.label]}
-        </div>
-      </a>))}</>
-  );
-};
 const greeting = () => { const h = new Date().getHours(); return h < 12 ? 'Good morning' : h < 17 ? 'Good afternoon' : 'Good evening'; };
 const BENTO = 'grid gap-4 sm:grid-cols-2 lg:grid-cols-4 lg:auto-rows-[minmax(150px,auto)] grid-flow-dense';
 
@@ -122,5 +103,51 @@ const EmployeeDashboard: React.FC<{ d: any }> = ({ d }) => (
   </div>
 );
 
-// Home: only the app tiles. The workforce overview and notifications live in settings (Dashboard & Notifications).
-export const Home: React.FC = () => <div className={BENTO}><AppTiles /></div>;
+// ---------- Home: headline numbers and one tile per app ----------
+const COPY: Record<string, { text: string; tint: string; ink: string }> = {
+  'Employee Core': { text: 'Manage employee records, org structure and workforce data.', tint: 'from-violet-100/80 via-violet-50 to-white dark:from-violet-950/40 dark:via-slate-900 dark:to-slate-900', ink: 'text-violet-300 dark:text-violet-800' },
+  Recruitment: { text: 'Requisitions, pipelines, candidates and hiring workflows.', tint: 'from-indigo-100/80 via-indigo-50 to-white dark:from-indigo-950/40 dark:via-slate-900 dark:to-slate-900', ink: 'text-indigo-300 dark:text-indigo-800' },
+  Attendance: { text: 'Track attendance, regularize and view dashboards.', tint: 'from-emerald-100/70 via-emerald-50 to-white dark:from-emerald-950/30 dark:via-slate-900 dark:to-slate-900', ink: 'text-emerald-300 dark:text-emerald-800' },
+  Leave: { text: 'Apply, approve and manage leave requests.', tint: 'from-rose-100/70 via-rose-50 to-white dark:from-rose-950/30 dark:via-slate-900 dark:to-slate-900', ink: 'text-rose-300 dark:text-rose-800' },
+  Compensation: { text: 'Manage CTC, salary structures and compensation changes.', tint: 'from-amber-100/70 via-amber-50 to-white dark:from-amber-950/30 dark:via-slate-900 dark:to-slate-900', ink: 'text-amber-300 dark:text-amber-800' },
+  Reports: { text: 'Access workforce, payroll and statutory reports.', tint: 'from-sky-100/70 via-sky-50 to-white dark:from-sky-950/30 dark:via-slate-900 dark:to-slate-900', ink: 'text-sky-300 dark:text-sky-800' },
+  Payroll: { text: 'Run payroll, manage periods, and ensure statutory compliance.', tint: 'from-blue-100/70 via-blue-50 to-white dark:from-blue-950/30 dark:via-slate-900 dark:to-slate-900', ink: 'text-blue-300 dark:text-blue-800' },
+  Administration: { text: 'Manage system settings, day records and audit logs.', tint: 'from-purple-100/70 via-purple-50 to-white dark:from-purple-950/30 dark:via-slate-900 dark:to-slate-900', ink: 'text-purple-300 dark:text-purple-800' },
+  'My Space': { text: 'Your interviews, onboarding tasks and action items.', tint: 'from-fuchsia-100/60 via-violet-50 to-white dark:from-fuchsia-950/30 dark:via-slate-900 dark:to-slate-900', ink: 'text-fuchsia-300 dark:text-fuchsia-800' },
+};
+const SPAN: Record<string, string> = { 'Employee Core': 'lg:col-span-6', Recruitment: 'lg:col-span-6', Attendance: 'lg:col-span-3', Leave: 'lg:col-span-3', Compensation: 'lg:col-span-3', Reports: 'lg:col-span-3', Payroll: 'lg:col-span-4', Administration: 'lg:col-span-4', 'My Space': 'lg:col-span-4' };
+
+export const Home: React.FC = () => {
+  const { me, role, can } = useAuth();
+  const ORDER = Object.keys(COPY);
+  const apps = visibleApps(role, can).sort((a, b) => ORDER.indexOf(a.label) - ORDER.indexOf(b.label)); // the order of the design, whatever the menu order
+  const bespoke = apps.length === 9;
+  const first = (me?.user.name || '').split(' ')[0];
+  return (
+    <div className="relative rounded-3xl p-5 sm:p-8 -mt-2 overflow-hidden bg-linear-to-br from-violet-100/70 via-indigo-50/60 to-white dark:from-slate-900 dark:via-slate-900 dark:to-slate-900 border border-white/60 dark:border-slate-800">
+      <div aria-hidden className="pointer-events-none absolute -top-24 -right-16 w-96 h-96 rounded-full bg-orange-200/40 blur-3xl dark:hidden" />
+      <div aria-hidden className="pointer-events-none absolute -top-10 right-40 w-72 h-72 rounded-full bg-violet-300/30 blur-3xl dark:hidden" />
+      <div className="relative space-y-6">
+        <header>
+          <h1 className="text-3xl font-semibold text-slate-900 dark:text-white">{greeting()}, <span className="text-brand-600">{first}</span></h1>
+          <p className="text-slate-500 mt-1">{role === 'employee' ? "Here's what you can do today." : "Here's what's happening across your workforce today."}</p>
+        </header>
+        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-12">
+          {apps.map((a) => {
+            const c = COPY[a.label] || COPY['My Space'];
+            return (
+              <a key={a.label} href={`#/${a.items[0].path}`} className={`group relative overflow-hidden rounded-2xl border border-white/70 dark:border-slate-800 bg-linear-to-br ${c.tint} p-6 min-h-40 flex flex-col justify-between shadow-xs hover:shadow-md hover:-translate-y-0.5 transition ${bespoke ? SPAN[a.label] : apps.length <= 3 ? 'lg:col-span-4' : 'lg:col-span-3'}`}>
+                <a.icon aria-hidden className={`absolute right-5 top-4 w-20 h-20 ${c.ink} opacity-40 group-hover:scale-110 transition-transform`} strokeWidth={1.2} />
+                <div className="relative">
+                  <span className="w-10 h-10 rounded-xl bg-white/90 dark:bg-slate-800 text-brand-700 dark:text-brand-300 flex items-center justify-center shadow-xs"><a.icon className="w-5 h-5" /></span>
+                  <div className="mt-4 text-lg font-semibold text-slate-900 dark:text-white">{a.label}</div>
+                  <p className="text-sm text-slate-600 dark:text-slate-400 mt-1 max-w-xs">{c.text}</p>
+                </div>
+                <span className="relative self-end w-9 h-9 rounded-full bg-white dark:bg-slate-800 text-brand-700 flex items-center justify-center shadow-xs group-hover:bg-brand-600 group-hover:text-white transition-colors"><ArrowRight className="w-4 h-4" /></span>
+              </a>);
+          })}
+        </div>
+      </div>
+    </div>
+  );
+};

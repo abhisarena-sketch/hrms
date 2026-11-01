@@ -11,7 +11,7 @@ const seed = require('../seed');
 const app = require('../app');
 const C = require('../ctc');
 const I = require('../importWages');
-const { Organization, User, AuditLog, CtcComponent, WageRule } = require('../models');
+const { Organization, User, AuditLog, CtcComponent, WageRule, PfConfig } = require('../models');
 
 const PW = process.env.SEED_PASSWORD || 'Demo@12345';
 const ok = (r, s = 200) => { assert.equal(r.status, s, JSON.stringify(r.body)); return r.body; };
@@ -24,6 +24,7 @@ before(async () => {
   await mongoose.connect(process.env.MONGODB_URI, { dbName: 'hrms_test' });
   await seed({ reset: true });
   await Promise.all([CtcComponent.init(), WageRule.init()]);
+  await PfConfig.deleteMany({}); // the default EPF configurations seeded for every organization; these tests build their own
   [admin, hrAdmin, manager, employee] = await Promise.all(['admin', 'hr', 'manager', 'employee'].map((n) => as(`${n}@demohrms.com`)));
   const org = await Organization.create({ name: 'Acme', code: 'ACM', subdomain: 'acme' });
   await User.create({ organizationId: org._id, email: 'hr@acme.test', name: 'Acme HR', role: 'super_admin', passwordHash: await bcrypt.hash('Acme@12345', 4) });

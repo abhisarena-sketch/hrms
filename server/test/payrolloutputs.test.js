@@ -9,7 +9,7 @@ const request = require('supertest');
 const bcrypt = require('bcryptjs');
 const seed = require('../seed');
 const app = require('../app');
-const { Organization, User, Employee, Attendance, CtcComponent, PayrollPeriod, PayrollRecord, PayrollStatutoryRecord, PayrollOutput, BankDisbursement, AuditLog } = require('../models');
+const { Organization, User, Employee, Attendance, CtcComponent, PfConfig, StatutoryRule, PayrollPeriod, PayrollRecord, PayrollStatutoryRecord, PayrollOutput, BankDisbursement, AuditLog } = require('../models');
 
 const PW = process.env.SEED_PASSWORD || 'Demo@12345';
 const ok = (r, s = 200) => { assert.equal(r.status, s, JSON.stringify(r.body)); return r.body; };
@@ -42,7 +42,10 @@ before(async () => {
     comp({ name: 'PF Employee', code: 'PFEE', type: 'deduction', calculationType: 'statutory', statutory: { kind: 'pf', side: 'employee' }, displayOrder: 3 }),
     comp({ name: 'PF Employer', code: 'PFER', type: 'employer_contribution', calculationType: 'statutory', statutory: { kind: 'pf', side: 'employer' }, displayOrder: 4 }),
   ]) ok(await sa.post(`${CT}/ctc-components`).send(c), 201);
-  ok(await sa.post(`${CT}/pf-configs`).send({ employeeRate: 12, employerRate: 12, applicableComponents: ['BASIC'], effectiveFrom: '2026-01-01', status: 'active' }), 201);
+  await StatutoryRule.updateMany({ organizationId: orgId, ruleType: 'tds' }, { status: 'inactive' }); // the seeded TDS rules would demand PAN and a tax regime for these test employees
+  await PfConfig.deleteMany({ organizationId: orgId }); // the default EPF configuration (seeded for every organization) would overlap this test's own
+  ok(await sa.post(`${CT}/pf-configs`).send({ employeeRate: 12, employerRate: 12, wageCeiling: 15000, epsWageCeiling: 15000, applicableComponents: ['BASIC'], effectiveFrom: '2026-01-01', effectiveTo: '2026-09-16', status: 'active' }), 201); // ceiling 15,000 until 16 Sep 2026 ...
+  ok(await sa.post(`${CT}/pf-configs`).send({ employeeRate: 12, employerRate: 12, wageCeiling: 25000, epsWageCeiling: 25000, applicableComponents: ['BASIC'], effectiveFrom: '2026-09-17', status: 'active' }), 201); // ... and 25,000 from 17 Sep 2026
 
   await Employee.updateMany({ organizationId: orgId }, { payrollEligible: false });
   const tmpl = await Employee.findOne({ organizationId: orgId, employeeId: 'RLC0004' });
@@ -115,6 +118,7 @@ describe('access to payslips', () => {
   test('HR Admin, unauthenticated users and another organization are refused', async () => {
     assert.equal((await payslip(hr, 'steady')).status, 403);
     assert.ok((await request(app).get(`${OUT}/payslips/periods/${june.id}/employees/${E.steady._id}/download`)).status >= 400, 'no session, no payslip');
+    assert.equal((await hr.get(`${OUT}/payslips/summary?employeeId=${E.steady._id}`)).body.history?.length ?? 0, 0, 'HR Admin gets their own summary, never the one asked for');
     const cross = await payslip(acme, 'steady');
     assert.ok([403, 404].includes(cross.status));
   });
@@ -296,5 +300,15 @@ describe('reopening', () => {
     assert.ok(h.items.length >= 2, 'every calculation version is kept');
     const hist = JSON.stringify(ok(await sa.get(`${OUT}/history`)));
     assert.ok(!/netPay|grossEarnings/.test(hist));
+  });
+});
+
+describe('PF wage ceiling by date', () => {
+  test('15,000 up to 16 Sep 2026 and 25,000 from 17 Sep 2026', async () => {
+    const C = require('../ctc');
+    const pfs = await PfConfig.find({ organizationId: orgId, status: 'active' }).lean();
+    const at = (d) => C.pickPf(pfs, { asOf: new Date(d) })?.wageCeiling;
+    assert.equal(at('2026-06-15'), 15000); assert.equal(at('2026-09-16'), 15000);
+    assert.equal(at('2026-09-17'), 25000); assert.equal(at('2026-11-01'), 25000);
   });
 });

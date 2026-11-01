@@ -28,13 +28,13 @@ const fileReply = (res, name, text) => {
 };
 const problemsOf = (ctx) => ctx.problems.map(({ code, message, employeeCode }) => ({ code, message, employeeCode }));
 
-// Payslips: Super Admin for any employee; an employee for their own record only (req.user.employeeId). No other role has a payslip.
+// Payslips: Super Admin for any employee; every other role (employee, manager, HR Admin...) for their own record only (req.user.employeeId).
 const payslipAccess = (req, _res, next) => {
-  if (!['super_admin', 'employee'].includes(req.role)) throw new HttpError(403, 'You do not have permission to do this');
+  if (req.role !== 'super_admin' && !req.user.employeeId) throw new HttpError(403, 'You do not have permission to do this');
   next();
 };
 const selfOnly = (req, employeeId) => {
-  if (req.role === 'employee' && String(req.user.employeeId || '') !== String(employeeId)) throw new HttpError(403, 'You can only access your own payroll information');
+  if (req.role !== 'super_admin' && String(req.user.employeeId || '') !== String(employeeId)) throw new HttpError(403, 'You can only access your own payroll information');
 };
 
 // ---------------------------------------------------------------- configuration (formats and account codes; Super Admin)
@@ -99,7 +99,7 @@ router.get('/periods/:id/reconciliation', manage, async (req, res) => {
 
 // ---------------------------------------------------------------- payslips (generated on request; never stored)
 router.get('/payslips/summary', payslipAccess, async (req, res) => {
-  const employeeId = String((req.role === 'employee' ? req.user.employeeId : req.query.employeeId) ?? ''); // an ObjectId, as a string for isId
+  const employeeId = String((req.role !== 'super_admin' ? req.user.employeeId : req.query.employeeId) ?? ''); // an ObjectId, as a string for isId
   if (!isId(employeeId)) throw bad({ employeeId: 'An employee is required' });
   selfOnly(req, employeeId);
   let fy = str(req.query.financialYear, 9);

@@ -42,6 +42,7 @@ import { InterviewsPage } from './pages/Interviews';
 import { OffersPage } from './pages/Offers';
 import { OnboardingDashboardPage, OnboardingSetupPage, OnboardingTasksPage } from './pages/Onboarding';
 import { HiringConfigPage } from './pages/HiringConfig';
+import { MyPayslipsPage } from './pages/MyPayslips';
 import { SystemSettingsPage } from './pages/SystemSettings';
 import { EmailSettingsPage } from './pages/EmailSettings';
 import { SecuritySettingsPage } from './pages/SecuritySettings';
@@ -115,6 +116,7 @@ const Shell: React.FC = () => {
   else if (key === 'calculation-preview') page = <CalculationPreviewPage />;
   else if (key === 'ctc-assignment') page = <CtcAssignmentPage />;
   else if (key === 'my-ctc') page = <MyCtcPage />;
+  else if (key === 'my-payslips') page = <MyPayslipsPage />;
   else if (key === 'payroll') page = <PayrollDashboardPage />;
   else if (key === 'payroll-periods') page = <PayrollPeriodsPage />;
   else if (key === 'payroll-process') page = <PayrollProcessPage key={query} />;
