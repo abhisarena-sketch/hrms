@@ -5,9 +5,9 @@ import { api } from './api';
 import { PlatformApp } from './pages/Platform';
 import { ThemeProvider } from './context/ThemeContext';
 import { ComingSoon, ErrorState, Spinner, UiProvider } from './components/ui';
-import { ModeBanner, Navbar, SettingsBack, Sidebar } from './components/Layout';
+import { AppBar, ModeBanner, Navbar, SettingsBack } from './components/Layout';
 import { ForgotPage, LoginPage, ResetPage } from './pages/AuthPages';
-import { Dashboard } from './pages/Dashboards';
+import { Dashboard, Home } from './pages/Dashboards';
 import { EmployeeList } from './pages/Employees';
 import { EmployeeForm } from './pages/EmployeeForm';
 import { EmployeeProfile } from './pages/EmployeeProfile';
@@ -69,10 +69,6 @@ const NO_EMPLOYEE = ['employees', 'attendance-dashboard', 'leave-approvals', 're
 const Shell: React.FC = () => {
   const { me, role, can } = useAuth();
   const hash = useHash();
-  const [menu, setMenu] = useState(false);
-  // Pinned = the desktop sidebar stays open and pushes the content; unpinned = a hover-to-expand icon rail
-  const [pinned, setPinned] = useState(() => { try { return localStorage.getItem('sidebarPinned') === '1'; } catch { return false; } });
-  useEffect(() => { try { localStorage.setItem('sidebarPinned', pinned ? '1' : '0'); } catch { /* storage unavailable: pin lasts this session only */ } }, [pinned]);
   const [path, query = ''] = hash.split('?');
   const seg = path.split('/').filter(Boolean);
   const key = seg[0] || 'dashboard';
@@ -81,7 +77,8 @@ const Shell: React.FC = () => {
   let page: React.ReactNode;
   const denied = (['super_admin', 'hr_admin'].includes(role) ? [] : ADMIN_ONLY).includes(path.replace(/\/$/, '') || key) || (role === 'employee' && NO_EMPLOYEE.includes(path.replace(/\/$/, ''))) || (role !== 'super_admin' && (key === 'users' || key === 'day-records')) || (MASTER_KINDS[key] ? !can(MASTER_KINDS[key].perm) : PERM_ROUTES[key] ? !can(PERM_ROUTES[key]) : false);
   if (denied) page = <ErrorState error="You do not have access to this page." />;
-  else if (key === 'dashboard') page = <Dashboard />;
+  else if (key === 'dashboard') page = <Home />;
+  else if (key === 'overview') page = <Dashboard />;
   else if (key === 'employees' && seg[1] === 'new') page = <EmployeeForm />;
   else if (key === 'employees' && seg[1] === 'import') page = <ImportEmployees />;
   else if (key === 'employees' && seg[1] && seg[2] === 'edit') page = <EmployeeForm key={seg[1]} code={seg[1]} />;
@@ -156,14 +153,14 @@ const Shell: React.FC = () => {
   else if (key === 'muster-roll') page = <MusterRollPage />;
   else if (key === 'scheduled-reports') page = <ScheduledReportsPage />;
   else if (SOON[key]) page = <ComingSoon title={SOON[key]} />;
-  else page = <Dashboard />;
+  else page = <Home />;
 
   return (
     <div className="min-h-screen bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 flex flex-col">
       <ModeBanner />
-      <Sidebar route={route} open={menu} onClose={() => setMenu(false)} pinned={pinned} onTogglePin={() => setPinned((p) => !p)} />
-      <Navbar onMenu={() => setMenu(true)} pinned={pinned} />
-      <main className={`flex-1 transition-[padding] duration-200 ${pinned ? 'lg:pl-64' : 'lg:pl-16'}`}><div className="p-4 sm:p-6 lg:p-8 max-w-7xl mx-auto" key={`${me!.user.mode}`}><SettingsBack route={route} />{page}</div></main>
+      <Navbar />
+      <AppBar route={route} />
+      <main className="flex-1"><div className="p-4 sm:p-6 lg:p-8 max-w-7xl mx-auto" key={`${me!.user.mode}`}><SettingsBack route={route} />{page}</div></main>
     </div>
   );
 };

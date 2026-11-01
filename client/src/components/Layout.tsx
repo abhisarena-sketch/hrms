@@ -114,6 +114,10 @@ export const SETTINGS: { label: string; icon: React.ElementType; hint: string; i
     { path: 'payroll-config', label: 'Payroll Configuration', icon: Cog, perm: 'payrollConfig' },
     { path: 'statutory-config', label: 'Statutory Configuration', icon: Scale, perm: 'statutoryConfig' },
   ] },
+  { label: 'Dashboard & Notifications', icon: Bell, hint: 'Workforce overview and alerts', items: [
+    { path: 'overview', label: 'Workforce Overview', icon: LayoutDashboard },
+    { path: 'notifications', label: 'Notifications', icon: Bell },
+  ] },
   { label: 'Email & Notifications', icon: Mail, hint: 'Outgoing mail server', items: [
     { path: 'email-settings', label: 'Email Settings', icon: Mail, roles: ['super_admin'], perm: 'systemSettings' },
   ] },
@@ -129,7 +133,8 @@ const SETTINGS_PATHS = SETTINGS.flatMap((g) => g.items.map((i) => i.path));
 export const settingsSlug = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
 // Shown above any setup screen: back to the area it belongs to (its tiles), and to System Settings
 export const SettingsBack: React.FC<{ route: string }> = ({ route }) => {
-  const g = SETTINGS.find((x) => x.items.some((i) => i.path === route));
+  const { role } = useAuth();
+  const g = !ADMIN.includes(role) ? undefined : SETTINGS.find((x) => x.items.some((i) => i.path === route));
   if (!g) return null;
   return (
     <nav aria-label="Settings" className="mb-4 flex flex-wrap items-center gap-2 text-sm">
@@ -139,63 +144,36 @@ export const SettingsBack: React.FC<{ route: string }> = ({ route }) => {
   );
 };
 const isGroup = (x: Item | Group): x is Group => 'items' in x;
+// The home screen shows each group as an app tile; everything personal that sat loose in the menu becomes "My Space".
+export const APPS: Group[] = [
+  ...NAV.filter(isGroup),
+  { label: 'My Space', icon: UserRound, items: [
+    { path: 'overview', label: 'Overview', icon: LayoutDashboard, roles: ['manager', 'employee', 'hiring_manager', 'recruiter'] },
+    { path: 'notifications', label: 'Notifications', icon: Bell, roles: ['manager', 'employee', 'hiring_manager', 'recruiter'] },
+    ...NAV.filter((x): x is Item => !isGroup(x) && x.path !== 'dashboard'),
+  ] },
+];
+export const itemAllowed = (role: string, can: (p: string) => boolean, it: { roles?: string[]; perm?: string }) => (!it.roles || it.roles.includes(role)) && (!it.perm || can(it.perm));
+export const visibleApps = (role: string, can: (p: string) => boolean) => APPS
+  .map((a) => ({ ...a, items: a.items.filter((i) => itemAllowed(role, can, i)) }))
+  .filter((a) => a.items.length && (!a.roles || a.roles.includes(role)));
+// The app a screen belongs to. Setup screens live under System Settings, which belongs to Administration.
+export const appOf = (route: string) => APPS.find((a) => a.items.some((i) => i.path === route)) || (SETTINGS_PATHS.includes(route) ? APPS.find((a) => a.label === 'Administration') : undefined);
 
-// Desktop: a 64px icon rail that expands on hover, or stays open when pinned. Mobile: the drawer, as before.
-export const Sidebar: React.FC<{ route: string; open: boolean; onClose: () => void; pinned: boolean; onTogglePin: () => void }> = ({ route, open, onClose, pinned, onTogglePin }) => {
-  const { role, me, can } = useAuth();
-  const allowed = (r?: string[], perm?: string) => (!r || r.includes(role)) && (!perm || can(perm));
-  const [collapsed, setCollapsed] = useState<Record<string, boolean>>({});
-  const [hover, setHover] = useState(false);
-  const expanded = pinned || hover;
-  // Labels are visible in the mobile drawer always, and on desktop only when expanded.
-  const label = expanded ? '' : 'lg:hidden';
-  const link = (it: Item, nested = false) => (
-    <a key={it.path} href={`#/${it.path}`} onClick={onClose} aria-current={route === it.path || (it.path === 'system-settings' && SETTINGS_PATHS.includes(route)) ? 'page' : undefined} title={it.label}
-      className={`flex items-center gap-2.5 px-3 py-2 rounded-lg text-sm transition-colors ${nested ? 'pl-9' : ''} ${route === it.path || (it.path === 'system-settings' && SETTINGS_PATHS.includes(route)) ? 'bg-brand-600 text-white font-medium' : 'text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-slate-900 dark:hover:text-white'}`}>
-      {!nested && <it.icon className="w-4 h-4 shrink-0" />}<span className={label}>{it.label}</span>
-    </a>
-  );
+// The open app's submenu, along the top. Home shows only the app tiles, so there is nothing here on Home.
+export const AppBar: React.FC<{ route: string }> = ({ route }) => {
+  const { role, can } = useAuth();
+  const app = visibleApps(role, can).find((a) => a.label === appOf(route)?.label);
+  if (!app) return null;
   return (
-    <>
-      {open && <div onClick={onClose} className="fixed inset-0 bg-slate-900/50 z-40 lg:hidden" />}
-      <aside onMouseEnter={() => setHover(true)} onMouseLeave={() => setHover(false)}
-        className={`fixed top-0 bottom-0 left-0 z-40 w-64 bg-slate-50 dark:bg-slate-900 border-r border-slate-200 dark:border-slate-800 flex flex-col transition-[width,transform] duration-200 lg:translate-x-0 ${expanded ? 'lg:w-64' : 'lg:w-16'} ${!pinned && hover ? 'lg:shadow-xl' : ''} ${open ? 'translate-x-0' : '-translate-x-full'}`}>
-        <div className="h-16 px-4 flex items-center justify-between border-b border-slate-200 dark:border-slate-800">
-          <div className="flex items-center gap-2.5 min-w-0">
-            {me?.org.logo ? <img src={me.org.logo} alt="" className="w-8 h-8 rounded-lg object-contain shrink-0" /> : <div className="w-8 h-8 rounded-lg bg-brand-600 flex items-center justify-center font-bold text-white text-sm shrink-0">{me?.org.code?.[0] || 'R'}</div>}
-            <div className={`min-w-0 ${label}`}>
-              <div className="font-semibold text-slate-900 dark:text-white text-sm truncate">{me?.org.name}</div>
-              <div className="text-[11px] text-slate-500 dark:text-slate-400">HRMS · {me?.org.code}</div>
-            </div>
-          </div>
-          <button onClick={onClose} className="p-1 text-slate-400 lg:hidden" aria-label="Close menu"><X className="w-5 h-5" /></button>
-        </div>
-        <nav className="flex-1 overflow-y-auto overflow-x-hidden p-3 space-y-1" aria-label="Main">
-          {NAV.map((n) => {
-            if (!isGroup(n)) return allowed(n.roles, n.perm) ? link(n) : null;
-            const items = n.items.filter((i) => allowed(i.roles, i.perm));
-            if (!allowed(n.roles) || !items.length) return null;
-            const isOpen = !collapsed[n.label];
-            return (
-              <div key={n.label}>
-                <button onClick={() => setCollapsed((c) => ({ ...c, [n.label]: isOpen }))} aria-expanded={isOpen} title={n.label}
-                  className="w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-sm text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer">
-                  {n.icon && <n.icon className="w-4 h-4 shrink-0" />}<span className={`flex-1 text-left ${label}`}>{n.label}</span>
-                  <span className={label}>{isOpen ? <ChevronDown className="w-3.5 h-3.5" /> : <ChevronRight className="w-3.5 h-3.5" />}</span>
-                </button>
-                {isOpen && <div className={`space-y-0.5 mt-0.5 ${label}`}>{items.map((i) => link(i, true))}</div>}
-              </div>
-            );
-          })}
-        </nav>
-        <div className="hidden lg:block p-3 border-t border-slate-200 dark:border-slate-800">
-          <button onClick={onTogglePin} aria-pressed={pinned} title={pinned ? 'Unpin sidebar' : 'Pin sidebar open'}
-            className="w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-sm text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer">
-            {pinned ? <PinOff className="w-4 h-4 shrink-0" /> : <Pin className="w-4 h-4 shrink-0" />}<span className={label}>{pinned ? 'Unpin sidebar' : 'Pin sidebar'}</span>
-          </button>
-        </div>
-      </aside>
-    </>
+    <nav aria-label={app.label} className="bg-white dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 px-4 sm:px-6 lg:px-8">
+      <div className="max-w-7xl mx-auto flex items-center gap-1 overflow-x-auto py-2">
+        <span className="flex items-center gap-2 pr-3 mr-2 border-r border-slate-200 dark:border-slate-800 text-sm font-semibold text-slate-900 dark:text-white shrink-0"><app.icon className="w-4 h-4 text-brand-600" />{app.label}</span>
+        {app.items.map((i) => (
+          <a key={i.path} href={`#/${i.path}`} aria-current={route === i.path ? 'page' : undefined}
+            className={`shrink-0 px-3 py-1.5 rounded-lg text-sm transition-colors ${route === i.path ? 'bg-brand-600 text-white font-medium' : 'text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-slate-900 dark:hover:text-white'}`}>{i.label}</a>))}
+      </div>
+    </nav>
   );
 };
 
@@ -212,17 +190,15 @@ export const ModeBanner: React.FC = () => {
   );
 };
 
-export const Navbar: React.FC<{ onMenu: () => void; pinned: boolean }> = ({ onMenu, pinned }) => {
+export const Navbar: React.FC = () => {
   const { me, role, logout, setMode } = useAuth();
   const { theme, toggleTheme } = useTheme();
   const [menu, setMenu] = useState(false);
   const [q, setQ] = useState('');
-  const [unread, setUnread] = useState(0);
   const ref = useRef<HTMLDivElement>(null);
   const canSearch = role !== 'employee';
   const u = me!.user;
 
-  useEffect(() => { api<{ read: boolean }[]>('/notifications').then((n) => setUnread(n.filter((x) => !x.read).length)).catch(() => {}); }, [u.mode]);
   useEffect(() => {
     const h = (e: MouseEvent) => ref.current && !ref.current.contains(e.target as Node) && setMenu(false);
     document.addEventListener('mousedown', h);
@@ -232,8 +208,11 @@ export const Navbar: React.FC<{ onMenu: () => void; pinned: boolean }> = ({ onMe
   const item = 'w-full flex items-center gap-2 px-3 py-2 text-sm text-left text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer';
   const nav = (p: string) => { setMenu(false); go(p); };
   return (
-    <header className={`h-16 shrink-0 bg-white dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 flex items-center gap-3 px-4 transition-[padding] duration-200 ${pinned ? 'lg:pl-72' : 'lg:pl-24'}`}>
-      <button onClick={onMenu} className="p-2 -ml-2 text-slate-500 lg:hidden" aria-label="Open menu"><Menu className="w-5 h-5" /></button>
+    <header className="h-16 shrink-0 bg-white dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 flex items-center gap-3 px-4 sm:px-6 lg:px-8">
+      <a href="#/dashboard" className="flex items-center gap-2.5 min-w-0 mr-2" aria-label="Home">
+        {me?.org.logo ? <img src={me.org.logo} alt="" className="w-8 h-8 rounded-lg object-contain shrink-0" /> : <span className="w-8 h-8 rounded-lg bg-brand-600 flex items-center justify-center font-bold text-white shrink-0">{me?.org.name?.[0]}</span>}
+        <span className="hidden sm:block min-w-0"><span className="block font-semibold text-sm text-slate-900 dark:text-white truncate">{me?.org.name}</span><span className="block text-[11px] text-slate-500">Home</span></span>
+      </a>
       {canSearch && (
         <form className="relative flex-1 max-w-md" onSubmit={(e) => { e.preventDefault(); go('employees' + (q ? `?q=${encodeURIComponent(q)}` : '')); setQ(''); }} role="search">
           <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
@@ -245,9 +224,6 @@ export const Navbar: React.FC<{ onMenu: () => void; pinned: boolean }> = ({ onMe
       <button onClick={toggleTheme} className="p-2 rounded-lg text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer" aria-label={theme === 'light' ? 'Switch to dark mode' : 'Switch to light mode'}>
         {theme === 'light' ? <Moon className="w-4 h-4" /> : <Sun className="w-4 h-4" />}
       </button>
-      <a href="#/notifications" className="relative p-2 rounded-lg text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800" aria-label={`Notifications${unread ? `, ${unread} unread` : ''}`}>
-        <Bell className="w-4 h-4" />{unread > 0 && <span className="absolute top-1 right-1 min-w-4 h-4 px-1 rounded-full bg-rose-500 text-white text-[10px] flex items-center justify-center">{unread}</span>}
-      </a>
       <div className="relative" ref={ref}>
         <button onClick={() => setMenu(!menu)} className="flex items-center gap-2 p-1 pr-2 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer" aria-haspopup="menu" aria-expanded={menu}>
           <Avatar name={u.name} src={u.avatar} size={32} />

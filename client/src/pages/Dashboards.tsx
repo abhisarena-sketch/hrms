@@ -1,9 +1,9 @@
 import React from 'react';
-import { Bell } from 'lucide-react';
+import { ArrowUpRight, Bell } from 'lucide-react';
 import { api, fmtDate, fmtDateTime } from '../api';
 import { useAuth } from '../context/AuthContext';
 import { Avatar, card, ErrorState, PageHeader, Spinner, useAsync } from '../components/ui';
-import { go } from '../components/Layout';
+import { go, visibleApps } from '../components/Layout';
 import { TodayPunch } from './Attendance';
 
 const Panel: React.FC<{ title: string; children: React.ReactNode }> = ({ title, children }) => (
@@ -28,6 +28,29 @@ export const Dashboard: React.FC = () => {
   return data.kind === 'employee' ? <EmployeeDashboard d={data} /> : <AdminDashboard d={data} />;
 };
 
+
+// Each app is a tile; opening it shows that app's own menu on the left. Wide tiles carry a little context.
+const WIDE: Record<string, string> = { 'Employee Core': 'sm:col-span-2', Payroll: 'sm:col-span-2', Recruitment: 'sm:col-span-2' };
+const AppTiles: React.FC<{ extra?: Record<string, React.ReactNode> }> = ({ extra = {} }) => {
+  const { role, can } = useAuth();
+  return (
+    <>{visibleApps(role, can).map((a) => (
+      <a key={a.label} href={`#/${a.items[0].path}`} className={`${card} group p-5 flex flex-col justify-between gap-4 hover:border-brand-400 hover:shadow-sm transition ${WIDE[a.label] || ''}`}>
+        <div className="flex items-start justify-between">
+          <span className="w-10 h-10 rounded-xl bg-brand-50 dark:bg-slate-800 text-brand-700 dark:text-brand-300 flex items-center justify-center"><a.icon className="w-5 h-5" /></span>
+          <ArrowUpRight className="w-4 h-4 text-slate-300 group-hover:text-brand-600 transition-colors" />
+        </div>
+        <div className="space-y-2">
+          <div><div className="font-semibold text-slate-900 dark:text-white">{a.label}</div>
+            <div className="text-xs text-slate-500 mt-0.5 line-clamp-1">{a.items.slice(0, 3).map((i) => i.label).join(' · ')}{a.items.length > 3 ? ` · +${a.items.length - 3}` : ''}</div></div>
+          {extra[a.label]}
+        </div>
+      </a>))}</>
+  );
+};
+const greeting = () => { const h = new Date().getHours(); return h < 12 ? 'Good morning' : h < 17 ? 'Good afternoon' : 'Good evening'; };
+const BENTO = 'grid gap-4 sm:grid-cols-2 lg:grid-cols-4 lg:auto-rows-[minmax(150px,auto)] grid-flow-dense';
+
 const Kpi: React.FC<{ label: string; value: React.ReactNode; hint?: string; tone?: string }> = ({ label, value, hint, tone = 'text-slate-500 dark:text-slate-400' }) => (
   <div className={`${card} p-5`}>
     <div className="text-xs font-medium text-slate-500 dark:text-slate-400">{label}</div>
@@ -41,44 +64,21 @@ const AdminDashboard: React.FC<{ d: any }> = ({ d }) => {
   const max = Math.max(1, ...d.byDepartment.map((x: any) => x.count));
   const active = d.byStatus.active || 0;
   const pending = pendingReq.data ? (pendingReq.data.total ?? pendingReq.data.items?.length ?? 0) : '…';
+  const { me } = useAuth();
   return (
-    <div className="space-y-6">
-      <PageHeader title="Dashboard" subtitle="Workforce overview" />
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-        <Kpi label="Total Employees" value={d.total} />
-        <Kpi label="Active" value={active} hint={d.total ? `${Math.round((active / d.total) * 1000) / 10}% of workforce` : undefined} tone="text-teal-700 dark:text-teal-400" />
-        <Kpi label="On Probation / Notice" value={(d.byStatus.probation || 0) + (d.byStatus.notice_period || 0)} tone="text-amber-700 dark:text-amber-400" />
-        <Kpi label="Pending Approvals" value={pending} hint={pending === 0 ? 'Nothing waiting' : 'Awaiting approval'} tone="text-amber-700 dark:text-amber-400" />
-      </div>
-      <div className="grid lg:grid-cols-12 gap-4">
-        <div className="lg:col-span-5">
-          <Panel title="Employees by Department">
-            <ul className="space-y-3">{d.byDepartment.map((x: any) => (
-              <li key={x.name} className="text-sm"><div className="flex justify-between text-slate-700 dark:text-slate-200"><span>{x.name}</span><span className="tabular-nums">{x.count}</span></div>
-                <div className="h-1.5 rounded-full bg-slate-100 dark:bg-slate-800 mt-1"><div className="h-full rounded-full bg-brand-600" style={{ width: `${(x.count / max) * 100}%` }} /></div></li>
-            ))}</ul>
-          </Panel>
-        </div>
-        <div className="lg:col-span-7">
-          <Panel title="Recent Employees">
-            <ul className="space-y-3">{d.recentEmployees.map((e: any) => (
-              <li key={e.id}><a href={`#/employees/${e.employeeId}`} className="flex items-center gap-3 hover:opacity-80">
-                <Avatar name={e.name} src={e.profilePicture} /><div className="text-sm"><div className="font-medium text-slate-800 dark:text-slate-100">{e.name} <span className="text-xs text-slate-400 tabular-nums">{e.employeeId}</span></div><div className="text-xs text-slate-500">{e.department || '—'} · Joined {fmtDate(e.dateOfJoining)}</div></div>
-              </a></li>
-            ))}</ul>
-          </Panel>
-        </div>
-      </div>
-      <div className="grid md:grid-cols-2 gap-4">
-        {d.recentActivity.length > 0 && (
-          <Panel title="Recent Activity">
-            <ul className="space-y-2">{d.recentActivity.map((a: any) => (
-              <li key={a.id} className="text-sm text-slate-700 dark:text-slate-200"><span className="font-medium">{a.action}</span>{a.employee && <span className="text-slate-400"> · {a.employee}</span>}<div className="text-xs text-slate-500">{a.user} · {fmtDateTime(a.at)}</div></li>
-            ))}</ul>
-          </Panel>
-        )}
-        <Notifs items={d.notifications} />
-      </div>
+    <div className={BENTO}>
+      <section className={`${card} p-6 sm:col-span-2 flex flex-col justify-between`}>
+        <div className="text-xs text-slate-500">{new Date().toLocaleDateString('en-IN', { weekday: 'long', day: 'numeric', month: 'long' })}</div>
+        <div><div className="text-2xl font-semibold text-slate-900 dark:text-white">{greeting()}, {me?.user.name.split(' ')[0]}</div><div className="text-sm text-slate-500 mt-1">Here is your workforce at a glance.</div></div>
+      </section>
+      <Kpi label="Employees" value={d.total} hint={`${active} active`} tone="text-teal-700 dark:text-teal-400" />
+      <Kpi label="Pending approvals" value={pending} hint={pending === 0 ? 'Nothing waiting' : 'Need a decision'} tone="text-amber-700 dark:text-amber-400" />
+      <div className="sm:col-span-2"><Notifs items={d.notifications} /></div>
+      {d.recentActivity.length > 0 && (
+        <div className="sm:col-span-2"><Panel title="Recent activity">
+          <ul className="space-y-2">{d.recentActivity.slice(0, 5).map((x: any) => (
+            <li key={x.id} className="text-sm text-slate-700 dark:text-slate-200"><span className="font-medium">{x.action}</span>{x.employee && <span className="text-slate-400"> · {x.employee}</span>}</li>))}</ul>
+        </Panel></div>)}
     </div>
   );
 };
@@ -110,21 +110,17 @@ const EmployeeSummary: React.FC = () => {
   );
 };
 
-const EmployeeDashboard: React.FC<{ d: any }> = ({ d }) => {
-  const actions = [['Apply Leave', 'apply-leave'], ['View Attendance', 'my-attendance'], ['Regularize Attendance', 'regularization']];
-  return (
-    <div className="space-y-6">
-      <PageHeader title={`Welcome, ${d.name}`} subtitle={d.employeeId ? `Employee ID ${d.employeeId}` : undefined} />
-      <div className="flex flex-wrap gap-2">
-        {actions.map(([label, path]) => (
-          <button key={path} onClick={() => go(path)} className="px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 text-sm text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer">{label}</button>
-        ))}
-      </div>
-      <TodayPunch />
-      <EmployeeSummary />
-      <div className="grid md:grid-cols-2 gap-4">
-        <Notifs items={d.notifications} />
-      </div>
-    </div>
-  );
-};
+const EmployeeDashboard: React.FC<{ d: any }> = ({ d }) => (
+  <div className={BENTO}>
+    <section className={`${card} p-6 sm:col-span-2 flex flex-col justify-between`}>
+      <div className="text-xs text-slate-500">{new Date().toLocaleDateString('en-IN', { weekday: 'long', day: 'numeric', month: 'long' })}</div>
+      <div><div className="text-2xl font-semibold text-slate-900 dark:text-white">{greeting()}, {String(d.name).split(' ')[0]}</div>{d.employeeId && <div className="text-sm text-slate-500 mt-1">Employee ID {d.employeeId}</div>}</div>
+    </section>
+    <div className="sm:col-span-2"><TodayPunch /></div>
+    <div className="sm:col-span-2 lg:col-span-4"><EmployeeSummary /></div>
+    <div className="sm:col-span-2"><Notifs items={d.notifications} /></div>
+  </div>
+);
+
+// Home: only the app tiles. The workforce overview and notifications live in settings (Dashboard & Notifications).
+export const Home: React.FC = () => <div className={BENTO}><AppTiles /></div>;
