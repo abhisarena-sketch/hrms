@@ -35,8 +35,11 @@ const NAV: (Item | Group)[] = [
     { path: 'candidates', label: 'Candidates', icon: Users, perm: 'recruitmentCandidates' },
     { path: 'interviews', label: 'Interviews', icon: CalendarCheck, perm: 'interviewManage' },
     { path: 'offers', label: 'Offers', icon: FileText, perm: 'offerManage' },
+    { path: 'onboarding', label: 'Onboarding', icon: ClipboardList, perm: 'onboardingView' },
+    { path: 'onboarding-setup', label: 'Onboarding Setup', icon: SlidersHorizontal, perm: 'onboardingManage' },
   ] },
   { path: 'my-interviews', label: 'My Interviews', icon: CalendarCheck },
+  { path: 'onboarding-tasks', label: 'Onboarding Tasks', icon: ClipboardList },
   { label: 'Attendance', icon: Clock, items: [
     { path: 'attendance-dashboard', label: 'Attendance Dashboard', icon: Clock, roles: ['super_admin', 'hr_admin', 'manager'] },
     { path: 'my-attendance', label: 'My Attendance', icon: Clock },

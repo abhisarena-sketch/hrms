@@ -178,4 +178,4 @@ const expireOffers = async (orgId, req) => {
 };
 
 module.exports = { clip, L, esc, log, setLinkProvider, resolveLink, ics, sendInvites, busy, conflictError, book, release, freeSlots, settle, advanceToInterviewing,
-  render, offerVars, budgetOf, offerChain, offerLog, letterPdf, notifyOwner, expireOffers, URL_RE, money };
+  render, offerVars, budgetOf, offerChain, offerLog, letterPdf, notifyOwner, expireOffers, asRequest, URL_RE, money };

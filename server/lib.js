@@ -84,6 +84,10 @@ PERMISSIONS.recruitmentManage = [...HR, 'recruiter']; // publish, screening ques
 PERMISSIONS.interviewManage = [...HR, 'recruiter']; // rounds, scheduling, consolidated feedback, selection decisions
 PERMISSIONS.offerManage = [...HR, 'recruiter']; // offer templates, drafting, revising, submitting for approval, withdrawing
 PERMISSIONS.offerSend = HR; // only these can dispatch an approved offer
+// Recruitment Phase 3. Recruiters see onboarding progress only; forms, documents and sensitive values are HR's.
+PERMISSIONS.onboardingView = [...HR, 'recruiter']; // dashboard, statuses, readiness
+PERMISSIONS.onboardingManage = HR; // forms, documents, verification, policies, task templates, welcome guides
+PERMISSIONS.onboardingSensitive = HR; // reveal Aadhaar / PAN / bank details (audited)
 PERMISSIONS.employeeExport = HR;
 PERMISSIONS.sensitiveExport = ['super_admin']; // Aadhaar/PAN in exports: a separate, narrower permission
 const can = (perm) => (req, _res, next) => {

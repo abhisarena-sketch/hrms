@@ -3,6 +3,7 @@ import { ArrowLeft, Briefcase, CheckCircle2, MapPin, Moon, Plus, Sun, Trash2 } f
 import { api, ApiError, fmtDate, fmtDateTime, fmtSize, qs, readFile } from '../api';
 import { useTheme } from '../context/ThemeContext';
 import { useTenant } from '../context/TenantContext';
+import { OnboardingHub } from './OnboardingHub';
 import { btnGhost, btnPrimary, card, EmptyState, ErrorState, Field, inputCls, Pagination, Spinner, useAsync } from '../components/ui';
 
 // The public career site, served under /careers on the organization's own host. Plain paths (not the staff app's #/ routes) so links in emails stay short.
@@ -212,6 +213,7 @@ const Portal: React.FC<{ id?: string; submitted: boolean }> = ({ id, submitted }
     <div className="space-y-5">
       <div className="flex items-center justify-between gap-3"><div><h1 className="text-xl font-semibold">My applications</h1><p className="text-xs text-slate-500 dark:text-slate-400">{me.data.email}</p></div><button className={btnGhost} onClick={out}>Sign out</button></div>
       {submitted && <div className="p-3 rounded-lg bg-emerald-50 dark:bg-emerald-500/10 text-emerald-800 dark:text-emerald-300 text-sm">Thanks! Your application was submitted. We emailed you a confirmation.</div>}
+      {!id && <OnboardingHub />}
       {!id && <PortalExtras />}
       {id ? <ApplicationView id={id} /> : !me.data.applications.length ? <EmptyState title="No applications yet" action={<button className={btnPrimary} onClick={() => go('/careers')}>Browse jobs</button>} /> : (
         <div className={card}><ul className="divide-y divide-slate-100 dark:divide-slate-800">{me.data.applications.map((a: Row) => (

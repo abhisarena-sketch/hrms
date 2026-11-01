@@ -362,6 +362,7 @@ router.post('/me/offers/:id/accept', candidate, async (req, res) => {
   await R.moveStage(req.org, app, 'Hired', { note: 'Offer accepted by the candidate' });
   await R.emailCandidate(req, app, p, 'offer_accepted', `Offer accepted: ${o.details.jobTitle}`, [`Thank you. We have recorded your acceptance of the offer for ${o.details.jobTitle} (version ${o.version}). A copy of the signed letter is available in your portal.`]);
   await I.notifyOwner(hit, 'Offer accepted', `${p.name} accepted the offer for ${o.details.jobTitle}.`);
+  try { await require('../onboarding').startOnboarding(req, hit); } catch (e) { console.error('onboarding start failed:', e.message); } // never undoes the acceptance; it is retried when the candidate opens the hub
   res.json(await candOffer(hit));
 });
 router.post('/me/offers/:id/decline', candidate, async (req, res) => {
@@ -395,4 +396,5 @@ router.post('/me/offers/:id/negotiate', candidate, async (req, res) => {
   res.json(await candOffer(hit));
 });
 
+router.candidate = candidate; // reused by the onboarding hub, which mounts beside this router
 module.exports = router;

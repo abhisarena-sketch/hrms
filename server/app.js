@@ -9,7 +9,7 @@ const app = express();
 app.disable('x-powered-by');
 if (process.env.TRUST_PROXY) app.set('trust proxy', process.env.TRUST_PROXY); // set when behind a load balancer so req.ip is the real client
 // Document uploads and bulk imports carry files as base64; those routes parse their own (larger) bodies after authentication.
-const BIG_BODY = /^\/api\/(employees\/(import|[^/]+\/documents)|regularizations|leave\/requests|attendance\/(import|employee-mappings\/bulk)|payroll-inputs\/imports\/validate|careers\/(jobs\/[^/]+\/apply|me\/applications))/;
+const BIG_BODY = /^\/api\/(employees\/(import|[^/]+\/documents)|regularizations|leave\/requests|attendance\/(import|employee-mappings\/bulk)|payroll-inputs\/imports\/validate|careers\/(jobs\/[^/]+\/apply|me\/(applications|onboarding))|onboarding\/policies)/;
 const json = express.json({ limit: '1mb' });
 app.use((req, res, next) => (BIG_BODY.test(req.path) ? next() : json(req, res, next)));
 
@@ -36,6 +36,7 @@ app.use('/api/platform', platformOnly, require('./routes/platform'));
 // Everything below is a client HRMS route and only exists on a client host.
 app.use('/api', tenantOnly);
 app.use('/api/careers', require('./routes/careers')); // Recruitment: public career portal and passwordless candidate access (no staff login)
+app.use('/api/careers/me/onboarding', require('./routes/onboardingPortal')); // Recruitment Phase 3: the new-hire onboarding hub (candidate session, signed offer required)
 app.use('/api/auth/login', limiters.login);
 app.use('/api/auth/forgot', limiters.forgot);
 app.use('/api/auth/reset', limiters.reset);
@@ -61,6 +62,7 @@ app.use('/api/payroll/outputs', require('./routes/payrollOutputs')); // before /
 app.use('/api/payroll/fnf', require('./routes/fnf')); // full and final settlement; also before /api/payroll
 app.use('/api/payroll', require('./routes/payroll'));
 app.use('/api/statutory', require('./routes/statutory'));
+app.use('/api/onboarding', require('./routes/onboarding')); // Recruitment Phase 3: HR onboarding administration
 app.use('/api/interviews', require('./routes/interviews')); // Recruitment Phase 2: interview rounds, scheduling, scorecards
 app.use('/api/offers', require('./routes/offers')); // Recruitment Phase 2: offer templates, approval, dispatch
 app.use('/api/recruitment', require('./routes/recruitment')); // Recruitment Phase 1: requisitions, approvals, candidates, pipeline
