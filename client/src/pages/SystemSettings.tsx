@@ -4,7 +4,7 @@ import { useAuth } from '../context/AuthContext';
 import { SETTINGS } from '../components/Layout';
 import { card, EmptyState, inputCls, PageHeader } from '../components/ui';
 
-const slug = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+import { settingsSlug as slug } from '../components/Layout';
 
 // Level 1: one tile per area. Level 2 (#/system-settings/<area>): that area's settings as tiles. Each opens the existing screen, which keeps its own permission checks.
 export const SystemSettingsPage: React.FC<{ group?: string }> = ({ group }) => {

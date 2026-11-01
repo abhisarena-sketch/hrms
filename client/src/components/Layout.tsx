@@ -123,6 +123,18 @@ export const SETTINGS: { label: string; icon: React.ElementType; hint: string; i
   ] },
 ];
 const SETTINGS_PATHS = SETTINGS.flatMap((g) => g.items.map((i) => i.path));
+export const settingsSlug = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+// Shown above any setup screen: back to the area it belongs to (its tiles), and to System Settings
+export const SettingsBack: React.FC<{ route: string }> = ({ route }) => {
+  const g = SETTINGS.find((x) => x.items.some((i) => i.path === route));
+  if (!g) return null;
+  return (
+    <nav aria-label="Settings" className="mb-4 flex flex-wrap items-center gap-2 text-sm">
+      <a href={`#/system-settings/${settingsSlug(g.label)}`} className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800"><ArrowLeft className="w-4 h-4" />Back to {g.label}</a>
+      <a href="#/system-settings" className="text-slate-500 hover:underline">All settings</a>
+    </nav>
+  );
+};
 const isGroup = (x: Item | Group): x is Group => 'items' in x;
 
 // Desktop: a 64px icon rail that expands on hover, or stays open when pinned. Mobile: the drawer, as before.

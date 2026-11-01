@@ -25,7 +25,6 @@ export const EmailSettingsPage: React.FC = () => {
   const test = async () => { try { await api('/system-settings/email/test', 'POST', { to }); toast('Test email sent'); } catch (x) { toast(msg(x), 'error'); } };
   return (
     <div className="space-y-4 max-w-2xl">
-      <a href="#/system-settings/email-notifications" className="text-sm text-slate-500 hover:underline">← Email &amp; Notifications</a>
       <PageHeader title="Email Settings" subtitle="The mail server used for login links, offers, interview invitations and onboarding emails" />
       <div className={`${card} p-5 space-y-4`}>
         <label className="flex items-center gap-2 text-sm font-medium"><input type="checkbox" checked={v.enabled} onChange={(e) => set('enabled', e.target.checked)} />Send emails through this server</label>

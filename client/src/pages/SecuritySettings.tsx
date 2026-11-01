@@ -20,7 +20,6 @@ export const SecuritySettingsPage: React.FC = () => {
   };
   return (
     <div className="space-y-4 max-w-2xl">
-      <a href="#/system-settings/security-access" className="text-sm text-slate-500 hover:underline">← Security &amp; Access</a>
       <PageHeader title="Password & Sign-in Rules" subtitle="Applies to new passwords and new sign-ins. Existing passwords and sessions are not affected." />
       <div className={`${card} p-5 space-y-4`}>
         <p className="text-sm">Every password must contain an <b>upper case letter</b>, a <b>lower case letter</b> and a <b>symbol</b>, and be at least 9 characters. You can make the rules stricter, not looser.</p>

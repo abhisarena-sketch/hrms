@@ -5,7 +5,7 @@ import { api } from './api';
 import { PlatformApp } from './pages/Platform';
 import { ThemeProvider } from './context/ThemeContext';
 import { ComingSoon, ErrorState, Spinner, UiProvider } from './components/ui';
-import { ModeBanner, Navbar, Sidebar } from './components/Layout';
+import { ModeBanner, Navbar, SettingsBack, Sidebar } from './components/Layout';
 import { ForgotPage, LoginPage, ResetPage } from './pages/AuthPages';
 import { Dashboard } from './pages/Dashboards';
 import { EmployeeList } from './pages/Employees';
@@ -161,7 +161,7 @@ const Shell: React.FC = () => {
       <ModeBanner />
       <Sidebar route={route} open={menu} onClose={() => setMenu(false)} pinned={pinned} onTogglePin={() => setPinned((p) => !p)} />
       <Navbar onMenu={() => setMenu(true)} pinned={pinned} />
-      <main className={`flex-1 transition-[padding] duration-200 ${pinned ? 'lg:pl-64' : 'lg:pl-16'}`}><div className="p-4 sm:p-6 lg:p-8 max-w-7xl mx-auto" key={`${me!.user.mode}`}>{page}</div></main>
+      <main className={`flex-1 transition-[padding] duration-200 ${pinned ? 'lg:pl-64' : 'lg:pl-16'}`}><div className="p-4 sm:p-6 lg:p-8 max-w-7xl mx-auto" key={`${me!.user.mode}`}><SettingsBack route={route} />{page}</div></main>
     </div>
   );
 };
