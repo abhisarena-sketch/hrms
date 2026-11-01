@@ -99,7 +99,7 @@ router.get('/periods/:id/reconciliation', manage, async (req, res) => {
 
 // ---------------------------------------------------------------- payslips (generated on request; never stored)
 router.get('/payslips/summary', payslipAccess, async (req, res) => {
-  const employeeId = String((req.role !== 'super_admin' ? req.user.employeeId : req.query.employeeId) ?? ''); // an ObjectId, as a string for isId
+  const employeeId = String((req.role !== 'super_admin' ? req.user.employeeId : req.query.employeeId || req.user.employeeId) ?? ''); // an ObjectId, as a string for isId
   if (!isId(employeeId)) throw bad({ employeeId: 'An employee is required' });
   selfOnly(req, employeeId);
   let fy = str(req.query.financialYear, 9);
