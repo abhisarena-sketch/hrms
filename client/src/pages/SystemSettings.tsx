@@ -33,6 +33,6 @@ export const SystemSettingsPage: React.FC<{ group?: string }> = ({ group }) => {
       <PageHeader title="System Settings" subtitle="Pick an area to open its settings" />
       <div className="relative max-w-md"><Search className="w-4 h-4 absolute left-3 top-3 text-slate-400" /><input aria-label="Search settings" placeholder="Search all settings" className={`${inputCls} pl-9`} value={q} onChange={(e) => setQ(e.target.value)} /></div>
       {term ? (!hits.length ? <EmptyState title="No settings match" hint="Try a different word." /> : <div className={grid}>{hits.map((i) => tile(i.path, `#/${i.path}`, i.icon, i.label, i.area))}</div>)
-        : <div className={grid}>{areas.map((g) => tile(g.label, `#/system-settings/${slug(g.label)}`, g.icon, g.label, g.hint))}</div>}
+        : <div className={grid}>{areas.map((g) => (g.items.length === 1 ? tile(g.label, `#/${g.items[0].path}`, g.icon, g.label, g.hint) : tile(g.label, `#/system-settings/${slug(g.label)}`, g.icon, g.label, g.hint)))}</div>}
     </div>);
 };

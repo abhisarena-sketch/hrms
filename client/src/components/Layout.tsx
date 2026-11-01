@@ -18,7 +18,6 @@ const NAV: (Item | Group)[] = [
   { path: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
   { label: 'Employee Core', icon: Users, roles: ['super_admin', 'hr_admin', 'manager'], items: [
     { path: 'employees', label: 'Employees', icon: Users },
-    { path: 'import-center', label: 'Import Center', icon: Upload, perm: 'importCenter' },
   ] },
   { label: 'Recruitment', icon: Briefcase, roles: ['super_admin', 'hr_admin', 'manager', 'hiring_manager', 'recruiter'], items: [
     { path: 'recruitment', label: 'Requisitions', icon: Briefcase, perm: 'recruitmentView' },
@@ -104,6 +103,9 @@ export const SETTINGS: { label: string; icon: React.ElementType; hint: string; i
     { path: 'employee-mapping', label: 'Employee Mapping', icon: Link2, perm: 'attendanceIntegration' },
     { path: 'unmapped-records', label: 'Unmapped Records', icon: Unlink, perm: 'attendanceIntegration' },
     { path: 'import-attendance', label: 'Import Attendance', icon: Upload, perm: 'attendanceIntegration' },
+  ] },
+  { label: 'Import Center', icon: Upload, hint: 'Employees, org structure, attendance, leave, CTC, bulk activation', items: [
+    { path: 'import-center', label: 'Import Center', icon: Upload, perm: 'importCenter' },
   ] },
   { label: 'Separation', icon: LogOut, hint: 'Exit reasons, approval flow and workflows', items: [
     { path: 'separation-reasons', label: 'Separation Reasons', icon: Tags, perm: 'separationConfig' },
