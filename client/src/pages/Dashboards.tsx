@@ -123,15 +123,24 @@ const PAYROLL_STATUS: Record<string, [string, string]> = {
 };
 const TONES: Record<string, string> = { slate: 'bg-slate-100 text-slate-700', amber: 'bg-amber-100 text-amber-800', sky: 'bg-sky-100 text-sky-800', emerald: 'bg-emerald-100 text-emerald-800', rose: 'bg-rose-100 text-rose-800', brand: 'bg-white/80 text-slate-700' };
 const monthLabel = (m: string) => new Date(`${m}-01T00:00:00`).toLocaleDateString('en-IN', { month: 'short', year: 'numeric' });
-// What is worth knowing at a glance, per app. Empty when there is nothing to say.
-const indicators = (label: string, s: Record<string, any>, role: string): [string, string][] => {
-  const n = (v: any, one: string, many = `${one}s`) => `${v} ${v === 1 ? one : many}`;
-  if (label === 'Employee Core') return s.employees != null ? [[`${s.employees} active`, 'brand']] : [];
-  if (label === 'Recruitment') return [...(s.requisitionsOpen ? [[`${n(s.requisitionsOpen, 'open requisition')}`, 'brand'] as [string, string]] : []), ...(s.requisitionsAwaiting ? [[`${s.requisitionsAwaiting} awaiting approval`, 'amber'] as [string, string]] : [])];
-  if (label === 'Leave') return s.leavePending ? [[role === 'employee' ? `${n(s.leavePending, 'pending request')}` : `${s.leavePending} to approve`, 'amber']] : [];
-  if (label === 'Payroll') { const p = s.payroll; if (!p) return []; const [t, tone] = PAYROLL_STATUS[p.status] || [p.status, 'slate']; return [[`${monthLabel(p.month)} · ${t}`, tone]]; }
-  if (label === 'My Space') return s.myTasks ? [[n(s.myTasks, 'open task'), 'amber']] : [];
-  return [];
+// The one number that matters on each tile, and the things that need the person's attention. Both come from the same summary call.
+type Metric = { value: string | number; caption: string; tone?: string };
+const metricOf = (label: string, s: Record<string, any>, role: string): Metric | null => {
+  if (label === 'Employee Core') return s.employees != null ? { value: s.employees, caption: 'active employees' } : null;
+  if (label === 'Recruitment') return s.requisitionsOpen != null ? { value: s.requisitionsOpen, caption: s.requisitionsOpen === 1 ? 'open requisition' : 'open requisitions' } : null;
+  if (label === 'Leave') return s.leavePending != null ? { value: s.leavePending, caption: role === 'employee' ? 'pending requests' : 'to approve', tone: s.leavePending ? 'amber' : undefined } : null;
+  if (label === 'Payroll') { const p = s.payroll; if (!p) return null; const [t, tone] = PAYROLL_STATUS[p.status] || [p.status, 'slate']; return { value: t, caption: monthLabel(p.month), tone }; }
+  if (label === 'My Space') return s.myTasks != null ? { value: s.myTasks, caption: s.myTasks === 1 ? 'open task' : 'open tasks', tone: s.myTasks ? 'amber' : undefined } : null;
+  return null;
+};
+const NUM_TONE: Record<string, string> = { amber: 'text-amber-600', emerald: 'text-emerald-600', rose: 'text-rose-600', sky: 'text-sky-600', slate: 'text-slate-500' };
+const attention = (s: Record<string, any>, role: string): { text: string; href: string }[] => {
+  const out: { text: string; href: string }[] = [];
+  if (s.leavePending && role !== 'employee') out.push({ text: `${s.leavePending} leave ${s.leavePending === 1 ? 'request' : 'requests'} to approve`, href: '#/leave-approvals' });
+  if (s.requisitionsAwaiting) out.push({ text: `${s.requisitionsAwaiting} ${s.requisitionsAwaiting === 1 ? 'requisition' : 'requisitions'} awaiting approval`, href: '#/recruitment' });
+  if (s.myTasks) out.push({ text: `${s.myTasks} onboarding ${s.myTasks === 1 ? 'task' : 'tasks'} assigned to you`, href: '#/onboarding-tasks' });
+  if (s.payroll && !['finalized', 'locked', 'draft'].includes(s.payroll.status)) out.push({ text: `Payroll ${monthLabel(s.payroll.month)}: ${(PAYROLL_STATUS[s.payroll.status] || [s.payroll.status])[0].toLowerCase()}`, href: '#/payroll' });
+  return out;
 };
 
 export const Home: React.FC = () => {
@@ -141,6 +150,7 @@ export const Home: React.FC = () => {
   const apps = visibleApps(role, can).sort((a, b) => ORDER.indexOf(a.label) - ORDER.indexOf(b.label)); // the order of the design, whatever the menu order
   const bespoke = apps.length === 9;
   const first = (me?.user.name || '').split(' ')[0];
+  const todo = attention(sum.data || {}, role);
   return (
     <div className="relative rounded-3xl p-5 sm:p-8 -mt-2 overflow-hidden bg-linear-to-br from-violet-100/50 via-indigo-50/40 to-white dark:from-slate-900 dark:via-slate-900 dark:to-slate-900 border border-white/60 dark:border-slate-800">
       <div aria-hidden className="pointer-events-none absolute -top-24 -right-16 w-96 h-96 rounded-full bg-orange-200/[0.28] blur-3xl dark:hidden" />
@@ -151,19 +161,25 @@ export const Home: React.FC = () => {
           <p className="text-slate-500 mt-1">{role === 'employee' ? "Here's what you can do today." : "Here's what's happening across your workforce today."}</p>
         </header>
         {me?.user.employeeId && <TodayPunch />}
+        {todo.length > 0 && (
+          <section aria-label="Needs your attention" className="flex flex-wrap items-center gap-2">
+            <span className="text-xs font-semibold uppercase tracking-wide text-slate-500 mr-1">Needs your attention</span>
+            {todo.map((t) => <a key={t.text} href={t.href} className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-white dark:bg-slate-900 border border-amber-200 dark:border-amber-900 text-sm text-slate-800 dark:text-slate-100 shadow-[0_1px_2px_rgba(15,23,42,0.04)] hover:-translate-y-0.5 hover:shadow-[0_6px_14px_rgba(15,23,42,0.07)] transition-all"><span className="w-2 h-2 rounded-full bg-amber-500" />{t.text}</a>)}
+          </section>)}
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-12">
           {apps.map((a) => {
             const c = COPY[a.label] || COPY['My Space'];
+            const m = metricOf(a.label, sum.data || {}, role);
             return (
-              <a key={a.label} href={`#/${a.items[0].path}`} className={`group relative overflow-hidden rounded-2xl border border-white/70 dark:border-slate-800 bg-linear-to-br ${c.tint} p-6 min-h-40 flex flex-col justify-between shadow-[0_1px_2px_rgba(15,23,42,0.04)] hover:shadow-[0_8px_20px_rgba(15,23,42,0.07)] hover:-translate-y-1 transition-all duration-200 ${bespoke ? SPAN[a.label] : apps.length <= 3 ? 'lg:col-span-4' : 'lg:col-span-3'}`}>
-                <a.icon aria-hidden className={`absolute right-5 top-4 w-20 h-20 ${c.ink} opacity-40 group-hover:scale-110 transition-transform`} strokeWidth={1.2} />
-                <div className="relative">
+              <a key={a.label} href={`#/${a.items[0].path}`} className={`group relative overflow-hidden rounded-2xl border border-white/70 dark:border-slate-800 bg-linear-to-br ${c.tint} p-6 min-h-44 flex flex-col justify-between shadow-[0_1px_2px_rgba(15,23,42,0.04)] hover:shadow-[0_8px_20px_rgba(15,23,42,0.07)] hover:-translate-y-1 transition-all duration-200 ${bespoke ? SPAN[a.label] : apps.length <= 3 ? 'lg:col-span-4' : 'lg:col-span-3'}`}>
+                <div className="flex items-start justify-between gap-3">
                   <span className="w-10 h-10 rounded-xl bg-white/90 dark:bg-slate-800 text-brand-700 dark:text-brand-300 flex items-center justify-center shadow-xs"><a.icon className="w-5 h-5" /></span>
-                  <div className="mt-4 text-lg font-semibold text-slate-900 dark:text-white">{a.label}</div>
-                  <p className="text-sm text-slate-600 dark:text-slate-400 mt-1 max-w-xs">{c.text}</p>
-                  <div className="flex flex-wrap gap-1.5 mt-3 min-h-6">{indicators(a.label, sum.data || {}, role).map(([t, tone]) => <span key={t} className={`px-2 py-0.5 rounded-full text-xs font-medium ${TONES[tone]}`}>{t}</span>)}</div>
+                  {m && <div className="text-right leading-tight"><div className={`text-3xl font-semibold tabular-nums ${NUM_TONE[m.tone || ''] || 'text-slate-900 dark:text-white'}`}>{m.value}</div><div className="text-xs text-slate-500 mt-0.5">{m.caption}</div></div>}
                 </div>
-                <span className="relative self-end w-9 h-9 rounded-full bg-white dark:bg-slate-800 text-brand-700 flex items-center justify-center shadow-xs group-hover:bg-brand-600 group-hover:text-white transition-colors"><ArrowRight className="w-4 h-4" /></span>
+                <div className="flex items-end justify-between gap-3 mt-4">
+                  <div><div className="text-lg font-semibold text-slate-900 dark:text-white">{a.label}</div><p className="text-sm text-slate-600 dark:text-slate-400 mt-1 max-w-xs">{c.text}</p></div>
+                  <span className="shrink-0 w-9 h-9 rounded-full bg-white dark:bg-slate-800 text-brand-700 flex items-center justify-center shadow-xs group-hover:bg-brand-600 group-hover:text-white transition-colors"><ArrowRight className="w-4 h-4" /></span>
+                </div>
               </a>);
           })}
         </div>
