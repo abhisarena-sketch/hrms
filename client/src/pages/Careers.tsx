@@ -116,8 +116,26 @@ const Repeater: React.FC<{ label: string; rows: Row[]; blank: Row; onChange: (r:
 const EDU = [{ k: 'degree', label: 'Degree' }, { k: 'institution', label: 'Institution' }, { k: 'year', label: 'Year', type: 'number' }];
 const EXP = [{ k: 'company', label: 'Company' }, { k: 'title', label: 'Job title' }, { k: 'from', label: 'From (YYYY-MM)' }, { k: 'to', label: 'To (YYYY-MM)' }, { k: 'summary', label: 'What you did', wide: true }];
 
+// The department's published application form: a field shows only when its condition (if any) holds, mirroring the server
+const formShown = (f: Row, a: Row) => {
+  const s = f.showIf; if (!s?.field) return true;
+  const x = a[s.field]; const filled = Array.isArray(x) ? x.length > 0 : x === true || (x !== '' && x != null && x !== false);
+  if (s.op === 'filled') return filled;
+  const eq = Array.isArray(x) ? x.map(String).includes(String(s.value)) : String(x ?? '') === String(s.value);
+  return s.op === 'ne' ? !eq : eq;
+};
+const FormFieldInput: React.FC<{ f: Row; value: any; onChange: (v: any) => void }> = ({ f, value, onChange }) => {
+  if (f.type === 'textarea') return <textarea className={inputCls} rows={3} value={value || ''} onChange={(e) => onChange(e.target.value)} />;
+  if (f.type === 'select') return <select className={inputCls} value={value || ''} onChange={(e) => onChange(e.target.value)}><option value="">Select…</option>{f.options.map((o: string) => <option key={o}>{o}</option>)}</select>;
+  if (f.type === 'radio') return <div className="flex flex-wrap gap-4">{f.options.map((o: string) => <label key={o} className="text-sm flex items-center gap-1"><input type="radio" name={f.key} checked={value === o} onChange={() => onChange(o)} />{o}</label>)}</div>;
+  if (f.type === 'checkbox') return <label className="text-sm flex items-center gap-2"><input type="checkbox" checked={value === true} onChange={(e) => onChange(e.target.checked)} />Yes</label>;
+  if (f.type === 'multiselect') return <div className="flex flex-wrap gap-4">{f.options.map((o: string) => <label key={o} className="text-sm flex items-center gap-1"><input type="checkbox" checked={(value || []).includes(o)} onChange={(e) => onChange(e.target.checked ? [...(value || []), o] : (value || []).filter((x: string) => x !== o))} />{o}</label>)}</div>;
+  if (f.type === 'file') return <input type="file" accept=".pdf,.docx,.png,.jpg,.jpeg,.webp" className={inputCls} onChange={async (e) => { const file = e.target.files?.[0]; if (file) onChange(await readFile(file)); }} />;
+  return <input type={f.type === 'number' ? 'number' : f.type === 'date' ? 'date' : 'text'} className={inputCls} value={value ?? ''} onChange={(e) => onChange(e.target.value)} />;
+};
+
 const ApplyForm: React.FC<{ job: Row; email: string }> = ({ job, email }) => {
-  const [v, setV] = useState<Row>({ name: '', phone: '', location: '', portfolioUrl: '', coverNote: '', education: [{ ...blankEdu }], experience: [], answers: {}, additional: {} });
+  const [v, setV] = useState<Row>({ name: '', phone: '', location: '', portfolioUrl: '', coverNote: '', education: [{ ...blankEdu }], experience: [], answers: {}, additional: {}, formAnswers: {} });
   const [file, setFile] = useState<{ name: string; data: string; size: number } | null>(null);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
@@ -158,6 +176,9 @@ const ApplyForm: React.FC<{ job: Row; email: string }> = ({ job, email }) => {
               : <input type={f.type === 'number' ? 'number' : f.type === 'date' ? 'date' : 'text'} className={inputCls} value={v.additional[f.key] || ''} onChange={(e) => set('additional', { ...v.additional, [f.key]: e.target.value })} />}
           </Field>))}
       </div>}
+      {job.applicationForm && <div className="space-y-3 pt-1"><h3 className="text-sm font-semibold">More about you</h3>
+        <div className="grid gap-3 sm:grid-cols-2">{job.applicationForm.fields.filter((f: Row) => formShown(f, v.formAnswers)).map((f: Row) => (
+          <Field key={f.key} label={f.label} required={f.required} hint={f.help} error={errors[`f_${f.key}`]}><FormFieldInput f={f} value={v.formAnswers[f.key]} onChange={(val) => set('formAnswers', { ...v.formAnswers, [f.key]: val })} /></Field>))}</div></div>}
       <Field label="Anything else you'd like us to know?"><textarea className={inputCls} rows={3} maxLength={2000} value={v.coverNote} onChange={(e) => set('coverNote', e.target.value)} /></Field>
       {msg && <p className="text-sm text-rose-600" role="alert">{msg}</p>}
       <button className={btnPrimary} disabled={busy}>{busy ? 'Submitting…' : 'Submit application'}</button>

@@ -8,6 +8,7 @@ const X = require('../interviewModels');
 const O = require('../onboardingModels');
 const N = require('../onboarding');
 const R = require('../recruitment');
+const H = require('../hiringConfig');
 const storage = require('../storage');
 const { limiters } = require('../ratelimit');
 const { HttpError, bad, auth, can, audit, isId, PERMISSIONS } = require('../lib');
@@ -33,6 +34,7 @@ const parseField = (f, nested) => {
   const options = ['select', 'radio', 'multiselect'].includes(type) ? [...new Set((f.options || []).map((o) => clip(o, 100)).filter(Boolean))] : [];
   if (['select', 'radio', 'multiselect'].includes(type) && options.length < 2) throw bad({ sections: `"${label}" needs at least two options` });
   const out = { key, label, type, required: !!f.required, options, help: clip(f.help, 300) };
+  if (!nested) { out.rules = H.parseRules(f.rules, type); if (f.showIf?.field) out.showIf = { field: slug(f.showIf.field), op: f.showIf.op, value: f.showIf.value }; } // validated against the whole form below
   if (!nested && O.SENSITIVE.includes(f.sensitive || '')) { if (f.sensitive && type !== 'text') throw bad({ sections: 'Only text fields can be marked sensitive' }); out.sensitive = f.sensitive || ''; }
   if (type === 'file') out.category = slug(f.category) || 'other';
   if (type === 'repeat') { out.fields = (f.fields || []).slice(0, 12).map((c) => parseField(c, true)); if (!out.fields.length) throw bad({ sections: `"${label}" needs at least one column` }); }
@@ -50,6 +52,8 @@ const parseForm = (b) => {
       if (d.kind === 'documents' && p.type !== 'file') throw bad({ sections: 'A document checklist can only contain file fields' });
       return p; }) }));
     if (!d.sections.some((s) => s.fields.length)) e.sections = 'Add at least one field';
+    const keys = d.sections.flatMap((s) => s.fields.map((f) => f.key));
+    for (const s of d.sections) for (const f of s.fields) f.showIf = H.parseShowIf(f.showIf, keys, f.key);
   } catch (x) { if (x.fields) Object.assign(e, x.fields); else throw x; }
   if (b.autoAssign !== undefined) d.autoAssign = !!b.autoAssign;
   if (b.active !== undefined) d.active = !!b.active;
@@ -58,13 +62,17 @@ const parseForm = (b) => {
 };
 router.get('/forms', can('onboardingManage'), async (req, res) => { await N.ensureDefaults(req.org); res.json({ items: await O.OnboardingForm.find().sort({ order: 1, name: 1 }).lean() }); });
 router.post('/forms', can('onboardingManage'), async (req, res) => {
-  try { res.status(201).json(await O.OnboardingForm.create({ ...parseForm(req.body), order: await O.OnboardingForm.countDocuments() })); } catch (e) { if (e.code === 11000) throw bad({ name: 'A form with this name already exists' }); throw e; }
+  try {
+    const f = await O.OnboardingForm.create({ ...parseForm(req.body), order: await O.OnboardingForm.countDocuments() });
+    await H.logVersion(req.org, 'onboarding_form', String(f._id), f.version, f.name, f.toObject(), req);
+    res.status(201).json(f);
+  } catch (e) { if (e.code === 11000) throw bad({ name: 'A form with this name already exists' }); throw e; }
 });
 router.put('/forms/:id', can('onboardingManage'), async (req, res) => {
   const f = isId(req.params.id) && (await O.OnboardingForm.findById(req.params.id));
   if (!f) throw new HttpError(404, 'Form not found');
-  f.set(parseForm(req.body)); // joiners who already have this form keep the version they were given
-  try { await f.save(); } catch (e) { if (e.code === 11000) throw bad({ name: 'A form with this name already exists' }); throw e; }
+  f.set(parseForm(req.body)); f.version += 1; // joiners who already have this form keep the version they were given
+  try { await f.save(); await H.logVersion(req.org, 'onboarding_form', String(f._id), f.version, f.name, f.toObject(), req); } catch (e) { if (e.code === 11000) throw bad({ name: 'A form with this name already exists' }); throw e; }
   res.json(f);
 });
 
@@ -134,6 +142,15 @@ const parseTemplate = async (b, current) => {
   if (d.dependsOn.includes(key)) e.dependsOn = 'A task cannot depend on itself';
   else if (d.dependsOn.length && (await O.OnboardingTaskTemplate.countDocuments({ key: { $in: d.dependsOn } })) !== d.dependsOn.length) e.dependsOn = 'Choose existing tasks';
   if (b.active !== undefined) d.active = !!b.active;
+  if (b.mandatory !== undefined) d.mandatory = !!b.mandatory;
+  d.assignedRoles = [...new Set((b.assignedRoles || []).map(String))];
+  if (d.assignedRoles.some((r) => !H.ROLES.includes(r) && r !== 'employee')) e.assignedRoles = 'Choose valid roles';
+  for (const k of ['departmentIds', 'locationIds']) {
+    const ids = [...new Set((b[k] || []).map(String))];
+    if (ids.some((i) => !isId(i)) || (ids.length && (await Master.countDocuments({ _id: { $in: ids }, kind: k === 'departmentIds' ? 'department' : 'location' })) !== ids.length)) e[k] = k === 'departmentIds' ? 'Choose departments' : 'Choose locations'; else d[k] = ids;
+  }
+  d.workModes = [...new Set((b.workModes || []).map(String))];
+  if (d.workModes.some((m) => !M.WORK_MODES.includes(m))) e.workModes = 'Choose valid work modes';
   if (Object.keys(e).length) throw bad(e);
   return { d, key };
 };

@@ -93,10 +93,12 @@ const sendMail = async (to, subject, text, extra = {}) => { // extra: attachment
 const orgName = async (orgId) => (await Organization.findById(orgId).select('name').lean())?.name || 'the organization';
 // Emails the candidate and keeps a copy on the application (what they see under "Messages" in the portal).
 const emailCandidate = async (req, app, profile, kind, subject, lines, extra) => {
+  const tpl = await require('./hiringConfig').emailTemplate(req.org, kind, app, profile); // a published e-mail template (Recruitment Phase 4) replaces the built-in wording
+  if (tpl) { subject = tpl.subject; lines = tpl.lines; }
   const link = `${origin(req)}/careers/access?token=${await issueLink(req.org, profile.email, { ms: NOTIFY_LINK_MS })}`;
   const body = `Hello ${profile.name},\n\n${lines.join('\n\n')}\n\nView your application: ${link}\n(This secure link works once and expires in 3 days. You can always request a new one on the career page.)\n\n${await orgName(req.org)}`;
   const delivery = await sendMail(profile.email, subject, body, extra);
-  await app.constructor.updateOne({ _id: app._id }, { $push: { communications: { kind, subject, body: body.replace(link, '[secure link]'), delivery } } });
+  await app.constructor.updateOne({ _id: app._id }, { $push: { communications: { kind, template: tpl?.ref, subject, body: body.replace(link, '[secure link]'), delivery } } });
   return delivery;
 };
 

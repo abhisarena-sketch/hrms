@@ -106,7 +106,7 @@ const offerVars = (o, orgName) => {
   const d = o.details;
   return { candidateName: d.candidateName, jobTitle: d.jobTitle, designation: d.designation || d.jobTitle, department: d.department, location: d.location, employmentType: L(d.employmentType), reportingManager: d.reportingManager,
     joiningDate: d.joiningDate ? new Date(d.joiningDate).toLocaleDateString('en-IN', { day: '2-digit', month: 'long', year: 'numeric' }) : '', fixedPay: money(d.fixedPay), variablePay: money(d.variablePay), totalPay: money(o.totalPay),
-    benefits: (d.benefits || []).join(', '), organization: orgName, validUntil: o.expiresAt ? new Date(o.expiresAt).toLocaleDateString('en-IN', { day: '2-digit', month: 'long', year: 'numeric' }) : '',
+    benefits: (d.benefits || []).join(', '), organization: orgName, organizationName: orgName, validUntil: o.expiresAt ? new Date(o.expiresAt).toLocaleDateString('en-IN', { day: '2-digit', month: 'long', year: 'numeric' }) : '',
     ...Object.fromEntries((d.terms || []).map((t) => [t.key, t.value])) };
 };
 // Total pay against the requisition's approved budget. A requisition with no budget cannot be checked, so it counts as over budget (Finance decides).

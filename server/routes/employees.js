@@ -202,6 +202,24 @@ const nextEmployeeId = async (org) => {
   return `${org.code}${String(seq).padStart(4, '0')}`;
 };
 
+// The one place an employee record is created: next ID from the counter (retried if two requests collide), encrypted Aadhaar / PAN, unique-field errors.
+// Used by POST / below and by the candidate -> employee conversion (Recruitment Phase 4).
+const createEmployee = async (orgId, data, sensitive = {}) => {
+  const org = await Organization.findById(orgId);
+  for (let attempt = 0; ; attempt++) {
+    try {
+      const emp = new Employee({ ...data, organizationId: orgId, employeeId: await nextEmployeeId(org) }); // never taken from the request
+      applySensitive(emp, sensitive);
+      await emp.save();
+      return emp;
+    } catch (e) {
+      if (dupSensitive(e)) throw dupSensitive(e);
+      if (e.code === 11000 && e.keyPattern?.officialEmail) throw bad({ officialEmail: 'Already in use' });
+      if (e.code !== 11000 || attempt >= 3) throw e;
+    }
+  }
+};
+
 // ---------- employees ----------
 // Shared by the list and the export. Searching is done in the database: names/IDs/emails via the indexed search text, and
 // department / designation / location / manager names by resolving them to ids first. Former employees are hidden unless asked for.
@@ -257,20 +275,7 @@ router.post('/', allow(...ADMIN), async (req, res) => {
   const { data, sensitive } = await parse(req, req.body, { partial: false });
   if (await Employee.exists({ organizationId: req.org, officialEmail: data.officialEmail })) throw bad({ officialEmail: 'Already in use' });
   await checkUnique(req, sensitive);
-  const org = await Organization.findById(req.org);
-  let emp;
-  for (let attempt = 0; !emp; attempt++) {
-    try {
-      emp = new Employee({ ...data, organizationId: req.org, employeeId: await nextEmployeeId(org) }); // never taken from the request
-      applySensitive(emp, sensitive);
-      await emp.save();
-    } catch (e) {
-      emp = undefined;
-      if (dupSensitive(e)) throw dupSensitive(e);
-      if (e.code === 11000 && e.keyPattern?.officialEmail) throw bad({ officialEmail: 'Already in use' });
-      if (e.code !== 11000 || attempt >= 3) throw e;
-    }
-  }
+  const emp = await createEmployee(req.org, data, sensitive);
   await audit(req, 'Employee Created', { employee: emp });
   await Notification.create({ organizationId: req.org, audience: 'admins', title: 'New employee added', message: `${emp.firstName} ${emp.lastName} (${emp.employeeId}) was added.` });
   res.status(201).json(view(emp, req, await lookups(req.org), await peopleNames(req.org, [emp]), true));
@@ -415,4 +420,5 @@ router.delete('/:id/previous-employment/:pid', async (req, res) => {
 
 module.exports = router;
 module.exports.nextEmployeeId = nextEmployeeId;
+module.exports.createEmployee = createEmployee;
 module.exports.shared = { ADMIN, find, isSelf, listFilter, lookups, peopleNames, parse, applySensitive, checkUnique, nextEmployeeId, STATUSES, EMAIL, PHONE, canSeeSensitive };

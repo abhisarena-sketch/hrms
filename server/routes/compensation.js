@@ -3,7 +3,7 @@
 const router = require('express').Router();
 const { CtcAssignment, Employee, FORMER, CtcComponent, PfConfig, WageRule, CTC_TYPES, CTC_CALC, CTC_FREQ, CTC_CATEGORIES, WAGE_PERIODS, WAGE_ENFORCEMENT } = require('../models');
 const { limiters } = require('../ratelimit');
-const { HttpError, bad, auth, can, audit, isId, esc, paging } = require('../lib');
+const { HttpError, bad, auth, can, audit, isId, esc, paging, PERMISSIONS } = require('../lib');
 const C = require('../ctc');
 const PC = require('../payrollConfig'); // Phase 9: payroll cut-offs apply to late attendance, leave and salary changes
 
@@ -280,8 +280,9 @@ router.get('/assignments/employee/:id', can('ctcAssign'), async (req, res) => {
   res.json({ employee: { id: e._id, code: e.employeeId, name: `${e.firstName} ${e.lastName}`, state: e.currentState || '' }, assignments: list.map(asgView) });
 });
 
-router.post('/assignments', can('ctcAssign'), async (req, res) => {
-  const b = req.body, e = await loadEmployee(req, b.employeeId);
+// The one place a salary structure is assigned. POST /assignments below and the Day-1 conversion both go through it.
+const assignSalary = async (req, e, b) => {
+  if (!PERMISSIONS.ctcAssign.includes(req.role)) throw new HttpError(403, 'You do not have permission to do this'); // whoever calls this, only Super Admin assigns salary
   if (FORMER.includes(e.employmentStatus)) throw bad({ employeeId: 'This employee has left the organization' });
   if (blank(b.effectiveFrom)) throw bad({ effectiveFrom: 'Required (YYYY-MM-DD)' });
   const { result, inputs, context, asOf } = await runCalc(req, { ...b, state: b.state || e.currentState || '' }, b.effectiveFrom);
@@ -290,8 +291,13 @@ router.post('/assignments', can('ctcAssign'), async (req, res) => {
   try {
     const a = await CtcAssignment.create({ organizationId: req.org, employeeId: e._id, employeeCode: e.employeeId, effectiveFrom: asOf, inputs, context, snapshot: result, assignedBy: req.user._id, assignedByName: req.user.name });
     await audit(req, 'Salary Structure Assigned', { employee: e, detail: `From: ${ymd(asOf)}; Components: ${result.components.length}` });
-    res.status(201).json({ ...asgView(a), cutoffWarning });
+    return { assignment: a, cutoffWarning };
   } catch (x) { throw dupMsg(x, 'effectiveFrom', 'This employee already has a salary structure from that date'); }
+};
+router.post('/assignments', can('ctcAssign'), async (req, res) => {
+  const e = await loadEmployee(req, req.body.employeeId);
+  const { assignment, cutoffWarning } = await assignSalary(req, e, req.body);
+  res.status(201).json({ ...asgView(assignment), cutoffWarning });
 });
 
 // The signed-in person's own CTC only: the assignment in effect today (and the dates of earlier ones). No employee id is accepted.
@@ -305,3 +311,4 @@ router.get('/my-ctc', async (req, res) => {
 });
 
 module.exports = router;
+module.exports.assignSalary = assignSalary;

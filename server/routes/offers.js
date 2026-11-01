@@ -6,6 +6,7 @@ const M = require('../recruitmentModels');
 const X = require('../interviewModels');
 const R = require('../recruitment');
 const I = require('../interviews');
+const H = require('../hiringConfig');
 const { limiters } = require('../ratelimit');
 const { HttpError, bad, auth, can, audit, isId, PERMISSIONS } = require('../lib');
 
@@ -36,6 +37,8 @@ const parseTemplate = (b) => {
     seen.add(key); terms.push({ key, label, default: clip(t.default, 300) });
   }
   d.terms = terms;
+  const unknown = [...new Set([...H.unknownPlaceholders(d.body, terms.map((t) => t.key)), ...H.unknownPlaceholders(d.subject, terms.map((t) => t.key))])];
+  if (unknown.length) e.body = `Unknown placeholder: ${unknown.map((x) => `{{${x}}}`).join(', ')}`; // checked before the template can be used
   const v = b.validityDays === undefined ? 7 : +b.validityDays; if (!Number.isInteger(v) || v < 1 || v > 90) e.validityDays = 'Validity must be 1 to 90 days'; else d.validityDays = v;
   if (b.active !== undefined) d.active = !!b.active;
   if (Object.keys(e).length) throw bad(e);
@@ -46,13 +49,17 @@ router.get('/templates', can('offerManage'), async (req, res) => {
   res.json({ items: await X.OfferTemplate.find().sort({ name: 1 }).lean() });
 });
 router.post('/templates', can('offerManage'), async (req, res) => {
-  try { res.status(201).json(await X.OfferTemplate.create(parseTemplate(req.body))); } catch (e) { if (e.code === 11000) throw bad({ name: 'A template with this name already exists' }); throw e; }
+  try {
+    const t = await X.OfferTemplate.create(parseTemplate(req.body));
+    await H.logVersion(req.org, 'offer', String(t._id), t.version, t.name, t.toObject(), req);
+    res.status(201).json(t);
+  } catch (e) { if (e.code === 11000) throw bad({ name: 'A template with this name already exists' }); throw e; }
 });
 router.put('/templates/:id', can('offerManage'), async (req, res) => {
   const t = isId(req.params.id) && (await X.OfferTemplate.findById(req.params.id));
   if (!t) throw new HttpError(404, 'Template not found');
-  t.set(parseTemplate(req.body));
-  try { await t.save(); } catch (e) { if (e.code === 11000) throw bad({ name: 'A template with this name already exists' }); throw e; }
+  t.set(parseTemplate(req.body)); t.version += 1;
+  try { await t.save(); await H.logVersion(req.org, 'offer', String(t._id), t.version, t.name, t.toObject(), req); } catch (e) { if (e.code === 11000) throw bad({ name: 'A template with this name already exists' }); throw e; }
   res.json(t); // offers already drafted keep the wording they were created with
 });
 

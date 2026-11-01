@@ -61,6 +61,45 @@ const GuideEditor: React.FC<{ c: Row; onSaved: () => void }> = ({ c, onSaved }) 
   );
 };
 
+// ---------- Day 1: Mark as Joined ----------
+const JoinPanel: React.FC<{ c: Row; onDone: () => void }> = ({ c, onDone }) => {
+  const { can } = useAuth();
+  const toast = useToast();
+  const [v, setV] = useState<Row>({ officialEmail: c.email || '', actualJoiningDate: isoDate(c.joiningDate), earlyJoining: false, earlyReason: '' });
+  const [errors, setErrors] = useState<Record<string, string>>({});
+  const [busy, setBusy] = useState(false);
+  const [pendingNow, setPendingNow] = useState<Row[] | null>(null);
+  const st = useAsync(() => api<Row>(`/conversion/cases/${c.id}` + qs({ actualJoiningDate: v.actualJoiningDate, earlyJoining: v.earlyJoining ? 'true' : '' })), [c.id, v.actualJoiningDate, v.earlyJoining, c.ready]);
+  const conv = st.data?.conversion;
+  const pending: Row[] = pendingNow || st.data?.pending || [];
+  const join = async () => {
+    setBusy(true); setErrors({});
+    try { await api(`/conversion/cases/${c.id}/join`, 'POST', v); toast('Marked as joined. The employee record has been created.'); setPendingNow(null); onDone(); }
+    catch (x) { if (x instanceof ApiError && x.fields) setErrors(x.fields); else toast(fail(x), 'error'); st.reload(); }
+    finally { setBusy(false); }
+  };
+  const assignCtc = async () => { try { await api(`/conversion/cases/${c.id}/assign-ctc`, 'POST', {}); toast('Salary structure assigned'); onDone(); st.reload(); } catch (x) { toast(fail(x), 'error'); } };
+  if (conv?.status === 'completed') return (
+    <div className="p-3 rounded-lg border border-emerald-200 bg-emerald-50 dark:bg-emerald-950/30 text-sm space-y-1">
+      <div className="font-medium">Joined as {conv.employeeCode} <Chip s="completed" /></div>
+      <div className="text-xs text-slate-600 dark:text-slate-300">Joining date {fmtDate(conv.actualJoiningDate)}{conv.earlyJoining ? ' (early joining)' : ''}{conv.requisition ? ` · Job: ${conv.requisition.filled} filled, ${conv.requisition.remaining} open${conv.requisition.status === 'closed' ? ' · job closed' : ''}` : ''}</div>
+      <div className="text-xs">Salary structure: <b>{L(conv.ctc?.status || 'not started')}</b>{conv.ctc?.message ? ` — ${conv.ctc.message}` : ''}{conv.ctc?.status && conv.ctc.status !== 'assigned' && can('ctcAssign') && <button className={`${btnGhost} ml-2`} onClick={assignCtc}>Assign salary structure</button>}</div>
+    </div>);
+  return (
+    <div className="p-3 rounded-lg border border-slate-200 dark:border-slate-800 space-y-3 text-sm">
+      <div className="flex items-center justify-between gap-2"><b>Day 1: Mark as Joined</b>{conv?.status === 'failed' && <Chip s="rejected" />}</div>
+      {conv?.status === 'failed' && <p className="text-xs text-rose-700">The last attempt stopped at "{conv.failures?.at(-1)?.step}": {conv.failures?.at(-1)?.message}. Nothing was lost; submit again to continue.</p>}
+      {pending.length > 0 ? <div><p className="text-xs font-medium text-orange-700 mb-1">Pending before this person can join:</p><ul className="text-xs list-disc pl-5 space-y-0.5">{pending.map((p, i) => <li key={i}>{p.label}{p.detail ? ` (${p.detail})` : ''}</li>)}</ul></div> : <p className="text-xs text-emerald-700">Everything required is complete.</p>}
+      <div className="grid gap-3 sm:grid-cols-2">
+        <Field label="Official e-mail" required error={errors.officialEmail}><input type="email" className={inputCls} value={v.officialEmail} onChange={(e) => setV({ ...v, officialEmail: e.target.value })} /></Field>
+        <Field label="Actual joining date" error={errors.actualJoiningDate}><input type="date" className={inputCls} value={v.actualJoiningDate} onChange={(e) => setV({ ...v, actualJoiningDate: e.target.value })} /></Field>
+      </div>
+      {(st.data?.allowEarlyJoining || v.earlyJoining) && <div className="space-y-2"><label className="flex items-center gap-2 text-xs"><input type="checkbox" checked={v.earlyJoining} onChange={(e) => setV({ ...v, earlyJoining: e.target.checked })} />Authorise early joining (before the scheduled date)</label>
+        {v.earlyJoining && <Field label="Reason" error={errors.earlyReason}><input className={inputCls} value={v.earlyReason} onChange={(e) => setV({ ...v, earlyReason: e.target.value })} /></Field>}</div>}
+      <button className={btnPrimary} disabled={busy} onClick={join}>{busy ? 'Working…' : conv?.status === 'failed' ? 'Retry Mark as Joined' : 'Mark as Joined'}</button>
+    </div>);
+};
+
 const CaseModal: React.FC<{ id: string; onClose: () => void; onChanged: () => void }> = ({ id, onClose, onChanged }) => {
   const { can } = useAuth();
   const toast = useToast();
@@ -85,6 +124,7 @@ const CaseModal: React.FC<{ id: string; onClose: () => void; onChanged: () => vo
           {manage && <div className="flex flex-wrap gap-2 items-end"><Field label="Change joining date"><input type="date" className={inputCls} value={date || isoDate(d!.joiningDate)} onChange={(e) => setDate(e.target.value)} /></Field><button className={btnGhost} disabled={!date} onClick={() => act(`/onboarding/cases/${id}`, 'PUT', { joiningDate: date }, 'Joining date updated; open tasks moved')}>Update</button>
             <Field label="Assign another form"><select className={inputCls} value={assign} onChange={(e) => setAssign(e.target.value)}><option value="">Select…</option>{(forms.data?.items || []).filter((f: Row) => f.active).map((f: Row) => <option key={f._id} value={f._id}>{f.name}</option>)}</select></Field>
             <button className={btnGhost} disabled={!assign} onClick={() => { act(`/onboarding/cases/${id}/forms`, 'POST', { formIds: [assign] }, 'Form assigned'); setAssign(''); }}>Assign</button></div>}
+          {can('onboardingConvert') && !d!.redacted && <JoinPanel c={d!} onDone={reload} />}
           {d!.redacted && <p className="text-xs text-slate-500">You can see progress and statuses. Form answers and documents are visible to HR only.</p>}
           <Tabs tabs={tabs} value={tab} onChange={setTab} />
           {tab === 'Forms' && <div className="space-y-3">{d!.forms.map((f: Row) => (
@@ -245,8 +285,9 @@ const PolicyForm: React.FC<{ policy?: Row; onClose: () => void; onSaved: () => v
 const TemplateForm: React.FC<{ t?: Row; all: Row[]; onClose: () => void; onSaved: () => void }> = ({ t, all, onClose, onSaved }) => {
   const toast = useToast();
   const opts = useAsync(() => api<Row>('/onboarding/options'), []);
-  const [v, setV] = useState<Row>(t ? { ...t } : { name: '', description: '', ownerType: 'it', ownerLabel: '', dueOffsetDays: -3, assigneeUserIds: [], dependsOn: [], active: true });
+  const [v, setV] = useState<Row>(t ? { ...t } : { name: '', description: '', ownerType: 'it', ownerLabel: '', dueOffsetDays: -3, assigneeUserIds: [], dependsOn: [], active: true, mandatory: true, assignedRoles: [], departmentIds: [], locationIds: [], workModes: [] });
   const [errors, setErrors] = useState<Record<string, string>>({});
+  const multi = (k: string, label: string, options: { value: string; label: string }[], hint: string) => <Field label={label} hint={hint} error={errors[k]}><select multiple className={`${inputCls} h-20`} value={v[k] || []} onChange={(e) => setV({ ...v, [k]: Array.from(e.target.selectedOptions).map((o) => o.value) })}>{options.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}</select></Field>;
   const save = async (e: React.FormEvent) => {
     e.preventDefault();
     try { await api(t ? `/onboarding/task-templates/${t._id}` : '/onboarding/task-templates', t ? 'PUT' : 'POST', v); toast('Task template saved'); onSaved(); }
@@ -262,7 +303,13 @@ const TemplateForm: React.FC<{ t?: Row; all: Row[]; onClose: () => void; onSaved
           <Field label="Due (days from joining)" hint="Negative = before joining" error={errors.dueOffsetDays}><input type="number" className={inputCls} value={v.dueOffsetDays} onChange={(e) => setV({ ...v, dueOffsetDays: e.target.value })} /></Field></div>
         {v.ownerType !== 'reporting_manager' && v.ownerType !== 'hr' && <Field label="People who work this task" error={errors.assigneeUserIds} hint="Hold Ctrl/Cmd to pick several"><select multiple className={`${inputCls} h-24`} value={v.assigneeUserIds} onChange={(e) => setV({ ...v, assigneeUserIds: Array.from(e.target.selectedOptions).map((o) => o.value) })}>{(opts.data?.users || []).map((u: Row) => <option key={u.value} value={u.value}>{u.label}</option>)}</select></Field>}
         <Field label="Must wait for" error={errors.dependsOn}><select multiple className={`${inputCls} h-24`} value={v.dependsOn} onChange={(e) => setV({ ...v, dependsOn: Array.from(e.target.selectedOptions).map((o) => o.value) })}>{all.filter((x) => x._id !== t?._id).map((x) => <option key={x.key} value={x.key}>{x.name}</option>)}</select></Field>
-        <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={v.active} onChange={(e) => setV({ ...v, active: e.target.checked })} />Active</label>
+        <fieldset className="grid gap-3 sm:grid-cols-2 border border-slate-200 dark:border-slate-800 rounded-lg p-3"><legend className="text-xs font-medium px-1">Who it applies to (leave empty for everyone)</legend>
+          {multi('departmentIds', 'Departments', (opts.data?.departments || []).map((o: Row) => ({ value: o.value, label: o.label })), 'Hold Ctrl/Cmd to pick several')}
+          {multi('locationIds', 'Locations', (opts.data?.locations || []).map((o: Row) => ({ value: o.value, label: o.label })), 'Hold Ctrl/Cmd to pick several')}
+          {multi('workModes', 'Work modes', ['onsite', 'hybrid', 'remote'].map((m) => ({ value: m, label: L(m) })), 'Onsite, hybrid or remote')}
+          {multi('assignedRoles', 'Also assign to everyone with the role', ['hr_admin', 'super_admin', 'hiring_manager', 'recruiter', 'manager'].map((m) => ({ value: m, label: L(m) })), 'Works the task alongside the people above')}</fieldset>
+        <div className="flex flex-wrap gap-4"><label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={v.mandatory !== false} onChange={(e) => setV({ ...v, mandatory: e.target.checked })} />Mandatory</label>
+          <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={v.active} onChange={(e) => setV({ ...v, active: e.target.checked })} />Active</label></div>
         <div className="flex justify-end gap-2"><button type="button" className={btnGhost} onClick={onClose}>Cancel</button><button className={btnPrimary}>Save</button></div>
       </form>
     </Modal>

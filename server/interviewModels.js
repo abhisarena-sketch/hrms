@@ -91,6 +91,7 @@ const OfferTemplate = mongoose.model('OfferTemplate', new Schema({
   terms: [{ _id: false, key: String, label: String, default: String }], // "other configured offer terms"
   validityDays: { type: Number, default: 7, min: 1, max: 90 },
   active: { type: Boolean, default: true },
+  version: { type: Number, default: 1 }, // bumped on every change; every version is kept in TemplateVersion (Recruitment Phase 4)
 }, { timestamps: true }).index({ organizationId: 1, name: 1 }, { unique: true }));
 
 const OfferRecord = mongoose.model('OfferRecord', new Schema({

@@ -350,6 +350,7 @@ router.post('/applications/:id/stage', can('recruitmentManage'), async (req, res
   if (to.name === a.stage) throw new HttpError(409, 'The application is already in that stage');
   const note = clip(req.body.note, 1000);
   if (to.kind === 'rejected' && !note) throw bad({ note: 'Give a reason for the rejection' });
+  await require('../hiringConfig').checkTransition(req.org, a, to); // the department's pipeline template, if it has one
   const from = a.stage;
   a.stage = to.name; a.stageChangedAt = new Date(); a.rejectionReason = to.kind === 'rejected' ? note : undefined;
   await a.save();

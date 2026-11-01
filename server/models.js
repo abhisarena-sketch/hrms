@@ -215,6 +215,7 @@ const Employee = mongoose.model('Employee', (() => {
     statutoryInfo: { _id: false, uan: String, pfNumber: String, esiNumber: String, pfExempt: { type: Boolean, default: false }, esiExempt: { type: Boolean, default: false }, ptExempt: { type: Boolean, default: false }, note: String },
     payrollEligible: { type: Boolean, default: true }, // Super Admin can hold an employee out of payroll (with a reason, audited)
     bank: { _id: false, name: String, accountHint: String, ifsc: String, accountEnc: String }, // accountHint: last digits, read by the payroll bank check; accountEnc: the full number, encrypted, read only by the bank file (Payroll Phase 4)
+    recruitment: { _id: false, candidateId: ObjectId, applicationId: ObjectId, offerId: ObjectId, requisitionId: ObjectId, onboardingCaseId: ObjectId }, // set when the employee was created from a candidate (Recruitment Phase 4)
     searchText: { type: String, index: true },
     contactText: String, // personal email + phone; searchable by HR/Admin only
   }, { timestamps: true });

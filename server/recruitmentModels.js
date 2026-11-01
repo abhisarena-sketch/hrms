@@ -39,6 +39,8 @@ const JobRequisition = mongoose.model('JobRequisition', new Schema({
   recruiterIds: [{ type: ObjectId, ref: 'User' }],
   additionalFields: [{ _id: false, key: String, label: String, type: { type: String, enum: FIELD_TYPES }, required: Boolean, options: [String] }],
   submittedAt: Date, publishedAt: Date, closedAt: Date,
+  filled: { type: Number, default: 0 }, // headcount joined so far (Recruitment Phase 4); remaining = vacancies - filled
+  hires: [{ _id: false, employeeId: { type: ObjectId, ref: 'Employee' }, applicationId: ObjectId, joinedOn: Date }],
 }, { timestamps: true })
   .index({ organizationId: 1, reqId: 1 }, { unique: true })
   .index({ organizationId: 1, status: 1, publishedAt: -1 })
@@ -97,7 +99,9 @@ const CandidateApplication = mongoose.model('CandidateApplication', new Schema({
   knockoutFailed: { type: Boolean, default: false }, knockoutReasons: [String], // flagged for the recruiter; the application is never deleted
   rejectionReason: String,
   selection: { decision: { type: String, enum: ['select', 'hold', 'reject'] }, note: String, by: { type: ObjectId, ref: 'User' }, byName: String, at: Date }, // Phase 2: the hiring decision after interviews
-  communications: [{ _id: false, kind: String, subject: String, body: String, at: { type: Date, default: Date.now }, delivery: String }],
+  employeeId: { type: ObjectId, ref: 'Employee' }, // set when the candidate joins (Recruitment Phase 4)
+  formResponse: Schema.Types.Mixed, // the application form as it was when submitted: { key, version, fields, answers }
+  communications: [{ _id: false, kind: String, template: String, subject: String, body: String, at: { type: Date, default: Date.now }, delivery: String }],
   appliedAt: { type: Date, default: Date.now }, stageChangedAt: { type: Date, default: Date.now },
 }, { timestamps: true })
   .index({ organizationId: 1, requisitionId: 1, candidateId: 1 }, { unique: true })

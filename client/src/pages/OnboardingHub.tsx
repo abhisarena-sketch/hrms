@@ -19,7 +19,8 @@ const FieldInput: React.FC<{ f: Row; value: any; error?: string; disabled: boole
   if (f.type === 'file') return (
     <Field label={f.label} required={f.required} error={error} hint={f.help}>
       <div className="space-y-1">{upload?.current && <div className="text-xs text-slate-600">{upload.current.name} · {fmtSize(upload.current.size)} · <span className="capitalize">{L(upload.status)}</span></div>}
-        <input type="file" accept=".pdf,.docx,.png,.jpg,.jpeg,.webp" disabled={disabled && !upload?.editable} className={inputCls} onChange={(e) => e.target.files?.[0] && onUpload(e.target.files[0])} /></div>
+        {upload?.upload && !upload.upload.allowed ? <p className="text-xs text-slate-500">{upload.upload.reason || 'Uploads are not available for this document.'}</p>
+          : <input type="file" accept={(upload?.upload?.formats || ['pdf', 'docx', 'png', 'jpg', 'webp']).map((x: string) => `.${x}`).join(',')} disabled={disabled && !upload?.editable} className={inputCls} onChange={(e) => e.target.files?.[0] && onUpload(e.target.files[0])} />}</div>
     </Field>);
   if (f.type === 'repeat') {
     const rows: Row[] = Array.isArray(value) ? value : [];
@@ -81,12 +82,19 @@ const FormModal: React.FC<{ id: string; onClose: () => void; onChanged: () => vo
 const DocRow: React.FC<{ d: Row; onChanged: () => void }> = ({ d, onChanged }) => {
   const [err, setErr] = useState('');
   const [open, setOpen] = useState(false);
-  const pick = async (f?: File) => { if (!f) return; setErr(''); try { await api(`${B}/documents/${d.id}`, 'POST', { file: await readFile(f) }); onChanged(); } catch (x) { setErr(fail(x)); } };
+  const up = d.upload; // what HR currently allows for this document; the server enforces it again
+  const pick = async (f?: File, append = false) => { if (!f) return; setErr(''); try { await api(`${B}/documents/${d.id}`, 'POST', { file: await readFile(f), append }); onChanged(); } catch (x) { setErr(fail(x)); } };
+  const accept = (up?.formats || ['pdf', 'docx', 'png', 'jpg', 'webp']).map((x: string) => `.${x}`).join(',');
   return (
     <li className="py-3 space-y-1">
-      <div className="flex flex-wrap items-center gap-2"><span className="flex-1 min-w-40 text-sm font-medium">{d.label}{d.required && <span className="text-rose-500"> *</span>}</span><Chip s={d.status} />
-        {d.editable && <label className={`${btnGhost} cursor-pointer`}><Upload className="w-4 h-4" />{d.version ? 'Replace' : 'Upload'}<input type="file" className="sr-only" accept=".pdf,.docx,.png,.jpg,.jpeg,.webp" onChange={(e) => pick(e.target.files?.[0])} /></label>}</div>
+      <div className="flex flex-wrap items-center gap-2"><span className="flex-1 min-w-40 text-sm font-medium">{d.label}{d.required ? <span className="text-rose-500"> *</span> : null} <span className="text-xs font-normal text-slate-500">{d.required ? 'Mandatory' : 'Optional'}</span></span><Chip s={d.status} />
+        {d.editable && (!up || up.allowed) && (<>
+          {(!d.version || !up || up.replace) && <label className={`${btnGhost} cursor-pointer`}><Upload className="w-4 h-4" />{d.version ? 'Replace' : 'Upload'}<input type="file" className="sr-only" accept={accept} onChange={(e) => pick(e.target.files?.[0])} /></label>}
+          {d.version > 0 && up?.multiple && <label className={`${btnGhost} cursor-pointer`}><Upload className="w-4 h-4" />Add another file<input type="file" className="sr-only" accept={accept} onChange={(e) => pick(e.target.files?.[0], true)} /></label>}</>)}</div>
+      {up && !up.allowed && d.editable && <p className="text-xs text-slate-500">{up.reason}</p>}
+      {up && up.allowed && d.editable && <p className="text-xs text-slate-500">{up.formats.map((x: string) => x.toUpperCase()).join(', ')} · up to {up.maxMb} MB{up.multiple ? ' · several files allowed' : ''}{d.version > 0 && !up.replace && !up.multiple ? ' · cannot be replaced' : ''}</p>}
       {d.remarks && <p className="text-sm text-orange-700 dark:text-orange-300">HR: {d.remarks}</p>}
+      {d.files?.length > 1 && <ul className="text-xs text-slate-600 pl-3">{d.files.map((f: Row) => <li key={f.version}>{f.name} · {fmtSize(f.size)} · <a className="text-brand-600 underline" href={`/api/careers/me/onboarding/documents/${d.id}/download?version=${f.version}`}>Download</a></li>)}</ul>}
       {d.current && <p className="text-xs text-slate-500">{d.current.name} · {fmtSize(d.current.size)} · uploaded {fmtDateTime(d.current.uploadedAt)} · version {d.version}{' '}
         <a className="text-brand-600 underline" href={`/api/careers/me/onboarding/documents/${d.id}/download`}>Download</a>{d.history.length > 1 && <> · <button className="underline cursor-pointer" onClick={() => setOpen(!open)}>History</button></>}</p>}
       {open && <ul className="text-xs text-slate-500 pl-3">{d.history.map((h: Row) => <li key={h.version}>v{h.version} · {fmtDateTime(h.uploadedAt)} · {L(h.status)}{h.remarks ? ` — ${h.remarks}` : ''}</li>)}</ul>}
@@ -146,6 +154,7 @@ export const OnboardingHub: React.FC = () => {
           <li key={f.id} className="py-2.5 flex flex-wrap items-center gap-2"><FileText className="w-4 h-4 text-slate-400" /><span className="flex-1 min-w-40 text-sm font-medium">{f.name}</span>{f.remarks && <span className="text-xs text-orange-700 w-full sm:w-auto">HR: {f.remarks}</span>}<Chip s={f.status} />
             <button className={btnGhost} onClick={() => setForm(f.id)}>{f.editable ? (f.savedAt ? 'Continue' : 'Start') : 'View'}</button></li>))}</ul></div>
       <div className={`${card} p-5`}><h3 className="font-semibold text-sm">Documents</h3><p className="text-xs text-slate-500 mb-1">PDF, Word or image, up to 5 MB each. You can replace a file until HR verifies it.</p>
+        {d.uploads?.enabled === false && <p className="text-sm rounded-lg bg-amber-50 text-amber-800 px-3 py-2 mb-2" role="status">{d.uploads.message}</p>}
         <ul className="divide-y divide-slate-100 dark:divide-slate-800">{d.documents.map((x: Row) => <DocRow key={x.id} d={x} onChanged={h.reload} />)}</ul></div>
       {!!d.policies.length && <div className={`${card} p-5`}><h3 className="font-semibold text-sm">Policies</h3><ul className="divide-y divide-slate-100 dark:divide-slate-800">{d.policies.map((p: Row) => <PolicyRow key={p.id} p={p} onChanged={h.reload} />)}</ul></div>}
       {form && <FormModal id={form} onClose={() => setForm('')} onChanged={h.reload} />}

@@ -8,6 +8,7 @@ const X = require('../interviewModels');
 const O = require('../onboardingModels');
 const N = require('../onboarding');
 const R = require('../recruitment');
+const H = require('../hiringConfig');
 const storage = require('../storage');
 const careers = require('./careers');
 const { limiters } = require('../ratelimit');
@@ -36,15 +37,24 @@ const mine = async (Model, req, id) => {
   if (!x) throw new HttpError(404, 'Not found');
   return x;
 };
-const docView = (d) => ({ id: d._id, label: d.label, category: d.category, slotKey: d.slotKey, formId: d.formId, required: d.required, status: d.status, remarks: ['needs_correction', 'rejected'].includes(d.status) ? d.remarks : undefined,
-  version: d.version, current: d.version ? (({ name, size, uploadedAt }) => ({ name, size, uploadedAt }))(d.versions[d.versions.length - 1]) : null, editable: EDITABLE_DOC.includes(d.status),
-  history: d.versions.map((v) => ({ version: v.version, name: v.name, uploadedAt: v.uploadedAt, status: v.status, remarks: v.remarks })) });
+// cfg = { settings, cats }: what HR currently allows. The view says what the candidate may do; the upload route enforces it again.
+const docView = (d, cfg) => {
+  const cat = cfg && H.pickCategory(cfg.cats, d.category), up = cfg && H.uploadState(cfg.settings, cat, d);
+  const editable = EDITABLE_DOC.includes(d.status);
+  return { id: d._id, label: d.label, category: d.category, categoryLabel: cat?.label, slotKey: d.slotKey, formId: d.formId, required: d.required, status: d.status, remarks: ['needs_correction', 'rejected'].includes(d.status) ? d.remarks : undefined,
+    version: d.version, current: d.version ? (({ name, size, uploadedAt }) => ({ name, size, uploadedAt }))(d.versions[d.versions.length - 1]) : null, files: H.currentSet(d).map((v) => ({ version: v.version, name: v.name, size: v.size, uploadedAt: v.uploadedAt })),
+    editable, upload: up && { ...up, allowed: up.allowed && editable }, history: d.versions.map((v) => ({ version: v.version, name: v.name, uploadedAt: v.uploadedAt, status: v.status, remarks: v.remarks })) };
+};
+const uploadConfig = async (orgId) => ({ settings: await H.getSettings(orgId), cats: await H.categories(orgId) });
+// Only the slots HR has switched on, plus anything already uploaded (that stays visible, read-only if uploads were switched off since)
+const shownDocs = (docs, cfg) => docs.filter((d) => d.version > 0 || H.uploadState(cfg.settings, H.pickCategory(cfg.cats, d.category), d).allowed || !cfg.settings.candidateDocumentUpload);
 const formView = (s) => ({ id: s._id, name: s.formName, status: s.status, remarks: ['needs_correction', 'rejected'].includes(s.status) ? s.remarks : undefined, editable: EDITABLE_FORM.includes(s.status), savedAt: s.savedAt, submittedAt: s.submittedAt });
 
 router.get('/', async (req, res) => {
   const c = req.case;
   const [pr, sig, guide] = await Promise.all([N.progressOf(req.org, c), X.OfferSignature.findOne({ offerId: req.offer._id }).lean(), O.OnboardingWelcomeGuide.findOne({ caseId: c._id, published: true }).lean()]);
   const acks = new Map(pr.acks.map((a) => [String(a.policyId), a]));
+  const cfg = await uploadConfig(req.org);
   const reqDocs = pr.docs.filter((d) => d.required);
   const days = Math.ceil((new Date(c.joiningDate) - new Date()) / 864e5);
   res.json({
@@ -53,7 +63,8 @@ router.get('/', async (req, res) => {
     progress: { percent: pr.percent, forms: { done: pr.subs.filter((s) => N.DONE.includes(s.status)).length, total: pr.subs.length }, documents: { done: reqDocs.filter((d) => N.DONE.includes(d.status)).length, total: reqDocs.length },
       policies: { done: pr.policies.length - pr.pendingPolicies.length, total: pr.policies.length } },
     verification: pr.verification, pending: { forms: pr.counts.pendingForms, documents: pr.counts.pendingDocuments, policies: pr.counts.pendingPolicies, corrections: pr.counts.needsCorrection },
-    forms: pr.subs.map(formView), documents: pr.docs.map(docView),
+    uploads: { enabled: cfg.settings.candidateDocumentUpload, message: cfg.settings.candidateDocumentUpload ? undefined : 'Document uploads are currently turned off by HR. Documents you uploaded earlier remain on file.' },
+    forms: pr.subs.map(formView), documents: shownDocs(pr.docs, cfg).map((d) => docView(d, cfg)),
     policies: pr.policies.map((p) => ({ id: p._id, name: p.name, version: p.version, description: p.description, body: p.body, hasFile: !!p.file?.key, acknowledged: acks.has(String(p._id)), acknowledgedAt: acks.get(String(p._id))?.acknowledgedAt })),
     firstDay: guide && { reportingTime: guide.reportingTime, officeAddress: guide.officeAddress, mapUrl: guide.mapUrl, workMode: guide.workMode, dressCode: guide.dressCode, schedule: guide.schedule, hrContact: guide.hrContact, buddy: guide.buddy, reportingManager: guide.reportingManager, notes: guide.notes },
   });
@@ -63,7 +74,8 @@ router.get('/', async (req, res) => {
 router.get('/forms/:id', async (req, res) => {
   const s = await mine(O.OnboardingSubmission, req, req.params.id);
   const docs = await O.OnboardingDocument.find({ caseId: req.case._id, formId: s.formId });
-  res.json({ ...formView(s), sections: s.sections, values: N.maskedData(s), uploads: Object.fromEntries(docs.map((d) => [d.slotKey, docView(d)])) });
+  const cfg = await uploadConfig(req.org);
+  res.json({ ...formView(s), sections: s.sections, values: N.maskedData(s), uploads: Object.fromEntries(shownDocs(docs, cfg).map((d) => [d.slotKey, docView(d, cfg)])) });
 });
 router.put('/forms/:id', big, async (req, res) => {
   const s = await mine(O.OnboardingSubmission, req, req.params.id);
@@ -88,14 +100,17 @@ router.post('/forms/:id/submit', big, async (req, res) => {
 router.post('/documents/:id', big, async (req, res) => {
   const d = await mine(O.OnboardingDocument, req, req.params.id);
   if (!EDITABLE_DOC.includes(d.status)) throw new HttpError(409, d.status === 'verified' ? 'This document has been verified and cannot be replaced' : 'This document is under review');
+  const append = req.body.append === true; // another file for the same document (only where HR allows several)
+  const cat = await H.gateUpload(req.org, d, { append }); // master switch, category switch, replacement rule: enforced here, whatever the screen shows
   const f = N.validFile(req.body.file);
+  H.checkFile(cat, f);
   const key = await storage.put(f.buf);
   d.version += 1;
-  d.versions.push({ version: d.version, key, name: f.name, mime: f.mime, size: f.size, uploadedAt: new Date(), status: 'submitted' }); // earlier versions stay on record
+  d.versions.push({ version: d.version, key, name: f.name, mime: f.mime, size: f.size, uploadedAt: new Date(), status: 'submitted', additional: append || undefined }); // earlier versions stay on record
   Object.assign(d, { status: 'submitted', remarks: undefined });
   await d.save();
   await R.notifyApprover(req.org, { role: 'hr_admin' }, d.version > 1 ? 'Onboarding document re-uploaded' : 'Onboarding document uploaded', `${req.case.candidateName}: ${d.label}`);
-  res.status(201).json(docView(d));
+  res.status(201).json(docView(d, await uploadConfig(req.org)));
 });
 router.get('/documents/:id/download', limiters.reveal, async (req, res) => {
   const d = await mine(O.OnboardingDocument, req, req.params.id);

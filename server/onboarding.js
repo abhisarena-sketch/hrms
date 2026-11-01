@@ -7,6 +7,7 @@ const R = require('./recruitment');
 const storage = require('./storage');
 const { encrypt, decrypt, maskAadhaar, maskPan } = require('./crypto');
 const { HttpError, bad } = require('./lib');
+const H = require('./hiringConfig');
 
 const clip = (v, n) => String(v ?? '').trim().slice(0, n);
 const DAY = 864e5;
@@ -29,7 +30,7 @@ const DEFAULT_FORMS = [
     { title: 'Experience history', fields: [F('history', 'Earlier roles', 'repeat', { fields: [F('employer', 'Employer', 'text', { required: true }), F('designation', 'Designation', 'text', { required: true }), F('from', 'From', 'date'), F('to', 'To', 'date'), F('salary', 'Annual salary (₹)', 'number')] })] }] },
   { name: 'Document Upload Center', kind: 'documents', description: 'Upload clear copies. You can replace a file until it is verified.', sections: [
     { title: 'Documents', fields: [F('identity_proof', 'Identity proof', 'file', { required: true, category: 'identity', help: 'Aadhaar, PAN, passport or driving licence' }), F('address_proof', 'Address proof', 'file', { required: true, category: 'address' }),
-      F('education_certificates', 'Educational certificates', 'file', { required: true, category: 'education' }), F('experience_letters', 'Experience letters', 'file', { category: 'experience' }), F('relieving_letter', 'Relieving letter', 'file', { category: 'experience' }),
+      F('education_certificates', 'Educational certificates', 'file', { required: true, category: 'education' }), F('experience_letters', 'Experience letters', 'file', { category: 'experience' }), F('relieving_letter', 'Relieving letter', 'file', { category: 'relieving_letter' }),
       F('previous_payslips', 'Previous payslips (last 3 months)', 'file', { category: 'payslips' })] }] },
 ];
 const T = (key, name, ownerType, dueOffsetDays, o = {}) => ({ key, name, ownerType, dueOffsetDays, dependsOn: [], ...o });
@@ -88,7 +89,9 @@ const allFields = (sections) => (sections || []).flatMap((s) => s.fields);
 const validateForm = (sub, input, { submit = false, uploaded = new Set() } = {}) => {
   const errors = {}, data = { ...(sub.data || {}) }, sensitive = { ...(sub.sensitive || {}) }, hints = { ...(sub.hints || {}) };
   const given = input && typeof input === 'object' ? input : {};
+  const shown = { ...data, ...given }; // answers so far, for conditional fields
   for (const f of allFields(sub.sections)) {
+    if (!H.visible(f, shown)) { delete data[f.key]; continue; } // hidden by its condition: not required, not kept
     if (f.type === 'file') { if (submit && f.required && !uploaded.has(f.key)) errors[f.key] = 'Upload this document'; continue; }
     if (given[f.key] !== undefined) {
       const raw = given[f.key];
@@ -107,7 +110,7 @@ const validateForm = (sub, input, { submit = false, uploaded = new Set() } = {})
           if (any) out.push(r);
         });
         data[f.key] = out;
-      } else { const res = one(f, raw); if (res.error) errors[f.key] = res.error; else data[f.key] = res.value; }
+      } else { const res = one(f, raw); const re = res.error ? '' : H.ruleError(f, res.value); if (res.error || re) errors[f.key] = res.error || re; else data[f.key] = res.value; }
     }
     if (submit) {
       const has = f.sensitive ? !!sensitive[f.key] : filled(f, data[f.key]);
@@ -126,18 +129,24 @@ const revealData = (sub) => Object.fromEntries(Object.entries(sub.sensitive || {
 const assignForm = async (orgId, c, form) => {
   const sections = JSON.parse(JSON.stringify(form.sections));
   if (form.kind !== 'documents') await O.OnboardingSubmission.create({ organizationId: orgId, caseId: c._id, formId: form._id, formName: form.name, kind: form.kind, sections }).catch((e) => { if (e.code !== 11000) throw e; });
-  for (const f of allFields(sections).filter((x) => x.type === 'file'))
-    await O.OnboardingDocument.create({ organizationId: orgId, caseId: c._id, formId: form._id, slotKey: f.key, label: f.label, category: f.category || 'other', required: !!f.required }).catch((e) => { if (e.code !== 11000) throw e; });
+  const cats = await H.categories(orgId);
+  for (const f of allFields(sections).filter((x) => x.type === 'file')) {
+    const cat = H.pickCategory(cats, f.category || 'other'); // HR decides per category whether a document is mandatory
+    await O.OnboardingDocument.create({ organizationId: orgId, caseId: c._id, formId: form._id, slotKey: f.key, label: f.label, category: f.category || 'other', required: cat ? cat.mandatory : !!f.required }).catch((e) => { if (e.code !== 11000) throw e; });
+  }
 };
 const dueFor = (joining, offset) => new Date(new Date(joining).setUTCHours(0, 0, 0, 0) + (offset || 0) * DAY);
 
 const generateTasks = async (orgId, c, job) => {
-  const templates = await O.OnboardingTaskTemplate.find({ organizationId: orgId, active: true }).sort({ order: 1 }).lean();
+  const all = await O.OnboardingTaskTemplate.find({ organizationId: orgId, active: true }).sort({ order: 1 }).lean();
+  const has = (list, v) => !list?.length || list.some((x) => String(x) === String(v)); // an empty list means "everyone"
+  const templates = all.filter((t) => has(t.departmentIds, c.departmentId) && has(t.locationIds, c.locationId) && has(t.workModes, job?.workMode)); // department / location / work-mode rules
   const mgrUser = job?.reportingManagerId && (await User.findOne({ organizationId: orgId, employeeId: job.reportingManagerId, status: 'active' }).select('_id').lean());
   const byKey = new Map();
   for (const t of templates) {
-    const assignees = t.ownerType === 'reporting_manager' ? (mgrUser ? [mgrUser._id] : []) : t.assigneeUserIds || [];
-    const doc = await O.OnboardingTask.create({ organizationId: orgId, caseId: c._id, templateId: t._id, key: t.key, title: t.name, description: t.description, ownerType: t.ownerType, ownerLabel: t.ownerLabel, assigneeUserIds: assignees, dueOffsetDays: t.dueOffsetDays, dueDate: dueFor(c.joiningDate, t.dueOffsetDays) });
+    const byRole = t.assignedRoles?.length ? (await User.find({ organizationId: orgId, role: { $in: t.assignedRoles }, status: 'active' }).select('_id').lean()).map((u) => u._id) : [];
+    const assignees = [...new Map([...(t.ownerType === 'reporting_manager' ? (mgrUser ? [mgrUser._id] : []) : t.assigneeUserIds || []), ...byRole].map((u) => [String(u), u])).values()];
+    const doc = await O.OnboardingTask.create({ organizationId: orgId, caseId: c._id, templateId: t._id, key: t.key, title: t.name, description: t.description, ownerType: t.ownerType, ownerLabel: t.ownerLabel, mandatory: t.mandatory !== false, assigneeUserIds: assignees, dueOffsetDays: t.dueOffsetDays, dueDate: dueFor(c.joiningDate, t.dueOffsetDays) });
     byKey.set(t.key, doc);
   }
   for (const t of templates) if (t.dependsOn?.length) await O.OnboardingTask.updateOne({ _id: byKey.get(t.key)._id }, { dependsOn: t.dependsOn.map((k) => byKey.get(k)?._id).filter(Boolean) });

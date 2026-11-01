@@ -37,6 +37,7 @@ const NAV: (Item | Group)[] = [
     { path: 'offers', label: 'Offers', icon: FileText, perm: 'offerManage' },
     { path: 'onboarding', label: 'Onboarding', icon: ClipboardList, perm: 'onboardingView' },
     { path: 'onboarding-setup', label: 'Onboarding Setup', icon: SlidersHorizontal, perm: 'onboardingManage' },
+    { path: 'hiring-config', label: 'Hiring Configuration', icon: SlidersHorizontal, perm: 'hiringConfig' },
   ] },
   { path: 'my-interviews', label: 'My Interviews', icon: CalendarCheck },
   { path: 'onboarding-tasks', label: 'Onboarding Tasks', icon: ClipboardList },

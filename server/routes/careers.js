@@ -6,6 +6,7 @@ const router = express.Router();
 const { Master, User } = require('../models');
 const M = require('../recruitmentModels');
 const R = require('../recruitment');
+const H = require('../hiringConfig');
 const storage = require('../storage');
 const X = require('../interviewModels');
 const I = require('../interviews');
@@ -47,8 +48,8 @@ router.get('/filters', async (req, res) => {
 router.get('/jobs/:id', async (req, res) => {
   const j = isId(req.params.id) && (await published(req.params.id));
   if (!j) throw new HttpError(404, 'This job is no longer open');
-  const [n, qs] = await Promise.all([names([j.departmentId, j.designationId, j.locationId]), M.ScreeningQuestion.find({ requisitionId: j._id }).sort({ order: 1 }).lean()]);
-  res.json({ ...jobView(j, n), additionalFields: j.additionalFields,
+  const [n, qs, form] = await Promise.all([names([j.departmentId, j.designationId, j.locationId]), M.ScreeningQuestion.find({ requisitionId: j._id }).sort({ order: 1 }).lean(), H.published(req.org, 'application_form', { departmentId: j.departmentId })]);
+  res.json({ ...jobView(j, n), additionalFields: j.additionalFields, applicationForm: form && { key: form.key, version: form.version, fields: form.content.fields },
     // knockout answers stay on the server: the candidate sees the question and, for dropdowns, the choices
     questions: qs.map((q) => ({ id: q._id, text: q.text, type: q.type, options: q.type === 'yes_no' ? ['Yes', 'No'] : q.options, required: q.required })) });
 });
@@ -136,6 +137,9 @@ router.post('/jobs/:id/apply', limiters.careersApply, big, candidate, async (req
     else if (f.type === 'date' && isNaN(new Date(v))) errors[`f_${f.key}`] = 'Enter a valid date';
     else additional[f.key] = v;
   }
+  const form = await H.published(req.org, 'application_form', { departmentId: job.departmentId }); // the department's published application form, frozen at its version
+  const fr = form && H.validateAnswers(form.content.fields, b.formAnswers, { validFile: require('../onboarding').validFile });
+  if (fr) Object.assign(errors, fr.errors);
   if (Object.keys(errors).length) throw bad(errors);
 
   const email = req.candidate.email, key = R.phoneKey(phone);
@@ -156,6 +160,10 @@ router.post('/jobs/:id/apply', limiters.careersApply, big, candidate, async (req
       portfolioUrl, coverNote: clip(b.coverNote, 2000), knockoutFailed: ev.reasons.length > 0, knockoutReasons: ev.reasons });
   } catch (e) { if (e.code === 11000) throw new HttpError(409, 'You have already applied for this job'); throw e; }
   await M.ApplicationStageHistory.create({ applicationId: app._id, to: first, note: 'Application received' });
+  if (form) { // uploads in the form are stored like any document; the answers keep the fields as they were when submitted
+    for (const [k, f] of Object.entries(fr.files)) fr.answers[k] = { key: await storage.put(f.buf), name: f.name, mime: f.mime, size: f.size };
+    await M.CandidateApplication.updateOne({ _id: app._id }, { formResponse: { key: form.key, version: form.version, fields: form.content.fields, answers: fr.answers } });
+  }
   if (file) await storeResume(req.org, profile._id, app._id, file);
   await R.emailCandidate(req, app, profile, 'submitted', `We received your application: ${job.title}`, [`Thank you for applying for ${job.title}. Your application has been received and our team will review it.`, 'You can follow its progress at any time using the secure link below.']);
   res.status(201).json({ id: app._id, stage: first });

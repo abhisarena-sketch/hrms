@@ -41,6 +41,7 @@ import { CandidatesPage, PipelinePage, RequisitionsPage } from './pages/Recruitm
 import { InterviewsPage } from './pages/Interviews';
 import { OffersPage } from './pages/Offers';
 import { OnboardingDashboardPage, OnboardingSetupPage, OnboardingTasksPage } from './pages/Onboarding';
+import { HiringConfigPage } from './pages/HiringConfig';
 import { EmployeeMappingPage, ImportAttendancePage, IntegrationLogsPage, IntegrationsPage, UnmappedRecordsPage } from './pages/Integrations';
 
 const useHash = () => {
@@ -58,7 +59,7 @@ const SOON: Record<string, string> = {
 const PERM_ROUTES: Record<string, string> = { hierarchy: 'orgStructure', 'attendance-config': 'attendanceConfig', 'leave-config': 'leaveConfig', 'approval-workflows': 'approvalWorkflows', shifts: 'shiftManagement', 'shift-assignment': 'shiftManagement', 'attendance-lock': 'attendanceLock', 'leave-policies': 'leavePolicy', 'leave-manage': 'leaveManage',
   integrations: 'attendanceIntegration', 'integration-logs': 'attendanceIntegration', 'employee-mapping': 'attendanceIntegration', 'unmapped-records': 'attendanceIntegration', 'import-attendance': 'attendanceIntegration', 'scheduled-reports': 'reportSchedule',
   'ctc-components': 'ctcConfig', 'minimum-wage': 'ctcConfig', 'formula-builder': 'ctcConfig', 'calculation-preview': 'ctcCalculate', 'ctc-assignment': 'ctcAssign',
-  onboarding: 'onboardingView', 'onboarding-setup': 'onboardingManage', interviews: 'interviewManage', offers: 'offerManage', recruitment: 'recruitmentView', pipeline: 'recruitmentCandidates', candidates: 'recruitmentCandidates', payroll: 'payrollView', 'payroll-periods': 'payrollView', 'payroll-process': 'payrollView', 'payroll-inputs': 'payrollView', 'payroll-history': 'payrollView', 'payroll-reports': 'payrollView', 'payroll-config': 'payrollConfig', 'payroll-control': 'payrollControl', 'year-end': 'yearEnd', 'statutory-config': 'statutoryConfig', 'employee-tax': 'employeeTax', fnf: 'fnfManage' };
+  onboarding: 'onboardingView', 'onboarding-setup': 'onboardingManage', 'hiring-config': 'hiringConfig', interviews: 'interviewManage', offers: 'offerManage', recruitment: 'recruitmentView', pipeline: 'recruitmentCandidates', candidates: 'recruitmentCandidates', payroll: 'payrollView', 'payroll-periods': 'payrollView', 'payroll-process': 'payrollView', 'payroll-inputs': 'payrollView', 'payroll-history': 'payrollView', 'payroll-reports': 'payrollView', 'payroll-config': 'payrollConfig', 'payroll-control': 'payrollControl', 'year-end': 'yearEnd', 'statutory-config': 'statutoryConfig', 'employee-tax': 'employeeTax', fnf: 'fnfManage' };
 const ADMIN_ONLY = ['org-settings', 'audit-logs', 'employees/new', 'employees/import', 'system-settings'];
 const NO_EMPLOYEE = ['employees', 'attendance-dashboard', 'leave-approvals', 'reports-dashboard', 'muster-roll', 'scheduled-reports', 'users', 'org-settings', 'day-records', 'approval-workflows', 'audit-logs', 'system-settings', 'ctc-components', 'minimum-wage', 'formula-builder', 'calculation-preview', 'ctc-assignment', 'payroll', 'payroll-periods', 'payroll-process', 'payroll-inputs', 'payroll-history', 'payroll-reports', 'payroll-config', 'payroll-control', 'year-end', 'statutory-config', 'employee-tax', 'fnf'];
 
@@ -131,6 +132,7 @@ const Shell: React.FC = () => {
   else if (key === 'pipeline') page = <PipelinePage key={query} initialReq={new URLSearchParams(query).get('req') || ''} />;
   else if (key === 'onboarding') page = <OnboardingDashboardPage />;
   else if (key === 'onboarding-setup') page = <OnboardingSetupPage />;
+  else if (key === 'hiring-config') page = <HiringConfigPage />;
   else if (key === 'onboarding-tasks') page = <OnboardingTasksPage />;
   else if (key === 'interviews') page = <InterviewsPage />;
   else if (key === 'my-interviews') page = <InterviewsPage mine />;
