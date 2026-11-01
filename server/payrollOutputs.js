@@ -259,14 +259,8 @@ const reconcile = async (ctx, org, p) => {
 const LOGO = /^data:image\/(png|jpe?g);base64,([A-Za-z0-9+/=]+)$/; // PDF can only embed PNG and JPEG
 const money = (n) => (Number(n) || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
-const payslipOf = async (org, p, employeeId) => {
-  const [r, s, e, o] = await Promise.all([ // read-only: the payslip never recalculates or writes anything
-    PayrollRecord.findOne({ organizationId: org, payrollPeriodId: p._id, employeeId }).lean(),
-    PayrollStatutoryRecord.findOne({ organizationId: org, payrollPeriodId: p._id, employeeId }).lean(),
-    Employee.findOne({ organizationId: org, _id: employeeId }).select('bank').lean(),
-    Organization.findById(org).select('name legalName logo').lean(),
-  ]);
-  if (!r) throw new HttpError(404, 'Payslip not found for this payroll');
+// The earning and deduction lines of one payroll record. The payslip and its year-to-date column are both built from these.
+const linesOf = (r, s) => {
   const comps = r.components || [];
   const earnings = comps.filter((c) => c.type === 'earning' && c.payable).map((c) => ({ name: c.name, amount: r2(c.payable) }));
   if (r.lop?.amount) earnings.push({ name: 'Loss of pay', amount: -r2(r.lop.amount) });
@@ -280,51 +274,144 @@ const payslipOf = async (org, p, employeeId) => {
     .map(([k, label]) => ({ name: label, amount: r2(s?.employee?.[k]) })).filter((x) => x.amount);
   const employer = [...comps.filter((c) => c.type === 'employer_contribution' && c.payable).map((c) => ({ name: c.name, amount: r2(c.payable) })),
     ...[['pf', 'Employer PF (incl. EPS)'], ['esi', 'Employer ESI'], ['lwf', 'Employer LWF']].map(([k, label]) => ({ name: label, amount: r2(s?.employer?.[k]) }))].filter((x) => x.amount);
+  return { earnings, deductions, statutory, employer };
+};
+
+const payslipOf = async (org, p, employeeId) => {
+  const [r, s, e, o, fyPeriods] = await Promise.all([ // read-only: the payslip never recalculates or writes anything
+    PayrollRecord.findOne({ organizationId: org, payrollPeriodId: p._id, employeeId }).lean(),
+    PayrollStatutoryRecord.findOne({ organizationId: org, payrollPeriodId: p._id, employeeId }).lean(),
+    Employee.findOne({ organizationId: org, _id: employeeId }).select('bank statutoryInfo').lean(),
+    Organization.findById(org).select('name legalName logo').lean(),
+    PayrollPeriod.find({ organizationId: org, financialYear: p.financialYear, payrollMonth: { $lte: p.payrollMonth }, status: { $in: FINAL } }).select('_id').lean(),
+  ]);
+  if (!r) throw new HttpError(404, 'Payslip not found for this payroll');
+  const { earnings, deductions, statutory, employer } = linesOf(r, s);
+  // year to date: this payslip plus the finalized months of the same financial year before it
+  const ids = [...new Set([...fyPeriods.map((x) => String(x._id)), String(p._id)])];
+  const [recs, stats] = await Promise.all([PayrollRecord.find({ organizationId: org, employeeId, payrollPeriodId: { $in: ids } }).lean(), PayrollStatutoryRecord.find({ organizationId: org, employeeId, payrollPeriodId: { $in: ids } }).lean()]);
+  const earned = new Map(), deducted = new Map(), ytdTotals = { gross: 0, deductions: 0, netPay: 0 };
+  const add = (m, it) => m.set(it.name, r2((m.get(it.name) || 0) + it.amount));
+  for (const x of recs) {
+    const l = linesOf(x, stats.find((y) => String(y.payrollPeriodId) === String(x.payrollPeriodId)));
+    l.earnings.forEach((it) => add(earned, it)); [...l.deductions, ...l.statutory].forEach((it) => add(deducted, it));
+    ytdTotals.gross = r2(ytdTotals.gross + x.grossEarnings); ytdTotals.deductions = r2(ytdTotals.deductions + x.totalDeductions); ytdTotals.netPay = r2(ytdTotals.netPay + x.netPay);
+  }
+  // a line that was nil this month but had an amount earlier in the year still shows, so the year-to-date column adds up
+  const withYtd = (items, m) => [...items.map((it) => ({ ...it, ytd: m.get(it.name) ?? it.amount })), ...[...m].filter(([name]) => !items.some((it) => it.name === name)).map(([name, ytd]) => ({ name, amount: 0, ytd }))];
   const logo = o?.logo && LOGO.exec(o.logo);
+  const lopDays = Number(r.lop?.days) || 0;
   return {
     company: { name: o?.legalName || o?.name || '', logo: logo ? Buffer.from(logo[2], 'base64') : null },
     employee: { code: r.employee?.code, name: r.employee?.name, designation: r.employee?.designation || '', department: r.employee?.department || '', location: r.employee?.location || '',
-      dateOfJoining: ymd(r.employee?.dateOfJoining), bankName: e?.bank?.name || '', account: e?.bank?.accountHint ? `XXXXXX${e.bank.accountHint}` : '', ifsc: e?.bank?.ifsc || '' },
-    period: { payrollMonth: p.payrollMonth, financialYear: p.financialYear, startDate: ymd(p.startDate), endDate: ymd(p.endDate), paymentDate: ymd(p.paymentDate) },
-    earnings, deductions, statutory, employer,
+      dateOfJoining: ymd(r.employee?.dateOfJoining), bankName: e?.bank?.name || '', account: e?.bank?.accountHint ? `XXXXXX${e.bank.accountHint}` : '', ifsc: e?.bank?.ifsc || '',
+      pfNumber: e?.statutoryInfo?.pfNumber || '', uan: e?.statutoryInfo?.uan || '' },
+    period: { payrollMonth: p.payrollMonth, financialYear: p.financialYear, startDate: ymd(p.startDate), endDate: ymd(p.endDate), paymentDate: ymd(p.paymentDate),
+      lopDays, paidDays: Math.max(0, r2((r.proration?.employedDays ?? r.proration?.fixedDays ?? 30) - lopDays)) },
+    earnings: withYtd(earnings, earned), ...(() => { const left = new Map(deducted); const take = (items) => { const out = items.map((it) => ({ ...it, ytd: left.get(it.name) ?? it.amount })); items.forEach((it) => left.delete(it.name)); return out; }; const d1 = take(deductions), st = take(statutory); return { deductions: d1, statutory: [...st, ...[...left].map(([name, ytd]) => ({ name, amount: 0, ytd }))] }; })(), employer, ytdTotals,
     totals: { gross: r2(r.grossEarnings), lop: r2(r.lop?.amount), deductions: r2(r.totalDeductions), netPay: r2(r.netPay), employerContributions: r2(r.totalEmployerContributions), employerCost: r2(r.employerCost) },
   };
+};
+
+// Amount in words, Indian grouping: "Indian Rupee Seventy Seven Thousand Only"
+const ONES = ['', 'One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', 'Nine', 'Ten', 'Eleven', 'Twelve', 'Thirteen', 'Fourteen', 'Fifteen', 'Sixteen', 'Seventeen', 'Eighteen', 'Nineteen'];
+const TENS = ['', '', 'Twenty', 'Thirty', 'Forty', 'Fifty', 'Sixty', 'Seventy', 'Eighty', 'Ninety'];
+const words = (n) => {
+  if (n < 20) return ONES[n];
+  if (n < 100) return `${TENS[Math.floor(n / 10)]}${n % 10 ? ` ${ONES[n % 10]}` : ''}`;
+  if (n < 1000) return `${ONES[Math.floor(n / 100)]} Hundred${n % 100 ? ` ${words(n % 100)}` : ''}`;
+  const [unit, name] = [[1e7, 'Crore'], [1e5, 'Lakh'], [1e3, 'Thousand']].find(([u]) => n >= u);
+  return `${words(Math.floor(n / unit))} ${name}${n % unit ? ` ${words(n % unit)}` : ''}`;
+};
+const inWords = (v) => {
+  const a = Math.abs(Number(v) || 0), rs = Math.floor(a), ps = Math.round((a - rs) * 100);
+  return `Indian Rupee ${words(rs) || 'Zero'}${ps ? ` and ${words(ps)} Paise` : ''} Only`;
+};
+
+// PDF's built-in fonts have no rupee sign, so it is drawn: two bars, a bowl and a leg.
+const rupee = (doc, x, y, h, color) => {
+  const w = h * 0.62;
+  doc.save().lineWidth(h * 0.11).lineCap('butt').strokeColor(color)
+    .moveTo(x, y).lineTo(x + w, y).stroke()
+    .moveTo(x, y + h * 0.2).lineTo(x + w, y + h * 0.2).stroke()
+    .moveTo(x + w * 0.12, y).lineTo(x + w * 0.4, y).bezierCurveTo(x + w * 1.0, y, x + w * 1.0, y + h * 0.5, x + w * 0.4, y + h * 0.5).lineTo(x + w * 0.05, y + h * 0.5).stroke()
+    .moveTo(x + w * 0.2, y + h * 0.46).lineTo(x + w * 0.9, y + h).stroke().restore();
+};
+// An amount with the rupee sign, its right edge at `right`.
+const amount = (doc, v, right, y, { size = 9, bold = false, color = '#111827' } = {}) => {
+  const t = money(Math.abs(v)), h = size * 0.7;
+  doc.font(bold ? 'Helvetica-Bold' : 'Helvetica').fontSize(size).fillColor(color);
+  const w = doc.widthOfString(t);
+  doc.text(t, right - w, y, { lineBreak: false });
+  const x = right - w - h * 0.62 - size * 0.25;
+  rupee(doc, x, y + size * 0.14, h, color);
+  if (v < 0) doc.text('-', x - size * 0.5, y, { lineBreak: false });
 };
 
 const renderPayslip = (d) => new Promise((resolve, reject) => {
   const doc = new PDFDocument({ size: 'A4', margin: 40, info: { Title: 'Payslip', Author: 'Roy Legal HRMS' } });
   const out = [];
   doc.on('data', (c) => out.push(c)); doc.on('end', () => resolve(Buffer.concat(out))); doc.on('error', reject);
-  const W = doc.page.width - 80;
-  if (d.company.logo) { try { doc.image(d.company.logo, 40, 36, { fit: [90, 44] }); } catch { /* an unreadable logo is left out; the payslip is still complete */ } }
-  doc.font('Helvetica-Bold').fontSize(14).text(d.company.name, 40, 40, { width: W, align: 'right' });
-  doc.font('Helvetica').fontSize(10).text(`Payslip for ${d.period.payrollMonth}`, 40, 60, { width: W, align: 'right' });
-  let y = 100;
-  const ensure = (h) => { if (y + h > doc.page.height - 60) { doc.addPage(); y = 40; } };
-  const pair = (k, v, x) => { doc.font('Helvetica-Bold').fontSize(9).text(k, x, y, { width: 120 }); doc.font('Helvetica').text(String(v || '—'), x + 120, y, { width: 150 }); };
-  ensure(120);
+  const L = 40, R = doc.page.width - 40, CW = R - L, INK = '#111827', MUTED = '#6B7280', LINE = '#E5E7EB', GREEN = '#1F7A4D', TINT = '#EAF6EE', EDGE = '#BFE3CB';
+  const text = (t, x, y, o = {}) => doc.font(o.bold ? 'Helvetica-Bold' : 'Helvetica').fontSize(o.size || 9).fillColor(o.color || INK).text(String(t), x, y, { lineBreak: false, ...o.opts });
+  const dmy = (s) => (s ? `${s.slice(8, 10)}/${s.slice(5, 7)}/${s.slice(0, 4)}` : '—');
+  const month = new Date(`${d.period.payrollMonth}-01T00:00:00Z`).toLocaleDateString('en-IN', { month: 'long', year: 'numeric', timeZone: 'UTC' });
+  const rule = (y, dash) => { doc.save().lineWidth(0.6).strokeColor(LINE); if (dash) doc.dash(2, { space: 2 }); doc.moveTo(L, y).lineTo(R, y).stroke().restore(); };
+
+  // header: company on the left, the month on the right
+  let nameX = L;
+  if (d.company.logo) { try { doc.image(d.company.logo, L, 34, { fit: [80, 40] }); nameX = L + 90; } catch { /* an unreadable logo is left out; the payslip is still complete */ } }
+  text(d.company.name, nameX, 42, { bold: true, size: 15, opts: { width: 320 } });
+  text('Payslip For the Month', R - 180, 36, { size: 8, color: MUTED, opts: { width: 180, align: 'right' } });
+  text(month, R - 180, 48, { bold: true, size: 13, opts: { width: 180, align: 'right' } });
+  rule(82);
+
+  // employee summary on the left, net pay and days on the right
   const e = d.employee;
-  const rows = [[['Employee name', e.name], ['Designation', e.designation]], [['Employee ID', e.code], ['Department', e.department]], [['Joining date', e.dateOfJoining], ['Location', e.location]], [['Bank', e.bankName], ['Account', e.account]]];
-  for (const [l, rt] of rows) { pair(l[0], l[1], 40); if (rt) pair(rt[0], rt[1], 300); y += 15; }
-  y += 4;
-  doc.font('Helvetica-Bold').fontSize(9).text(`Pay period: ${d.period.startDate} to ${d.period.endDate}    Payment date: ${d.period.paymentDate}    Payroll month: ${d.period.payrollMonth}${e.ifsc ? `    IFSC: ${e.ifsc}` : ''}`, 40, y, { width: W });
-  y = doc.y + 12;
-  const table = (title, items, total) => {
-    ensure(24 + items.length * 14 + 14);
-    doc.font('Helvetica-Bold').fontSize(10).text(title, 40, y, { width: 360 }); y += 16;
-    for (const it of items) { doc.font('Helvetica').fontSize(9).text(it.name, 40, y, { width: 360 }); doc.text(money(it.amount), 400, y, { width: 155, align: 'right' }); y += 14; }
-    if (!items.length) { doc.font('Helvetica').fontSize(9).text('None', 40, y); y += 14; }
-    if (total) { doc.font('Helvetica-Bold').fontSize(9).text(total[0], 40, y, { width: 360 }); doc.text(money(total[1]), 400, y, { width: 155, align: 'right' }); y += 16; }
-    y += 8;
+  text('EMPLOYEE SUMMARY', L, 96, { bold: true, size: 7.5, color: MUTED, opts: { characterSpacing: 0.6 } });
+  const row = (k, v, y) => { text(k, L, y, { color: MUTED }); text(`:  ${v || '—'}`, L + 100, y, { opts: { width: 200 } }); };
+  [['Employee Name', e.name], ['Designation', e.designation], ['Employee ID', e.code], ['Date of Joining', dmy(e.dateOfJoining)], ['Pay Period', month], ['Pay Date', dmy(d.period.paymentDate)]].forEach(([k, v], i) => row(k, v, 114 + i * 17));
+  const bx = 335, bw = R - bx;
+  doc.save().roundedRect(bx, 94, bw, 100, 5).lineWidth(0.8).fillAndStroke(TINT, EDGE).restore();
+  amount(doc, d.totals.netPay, R - 16, 106, { size: 19, bold: true, color: INK });
+  text('Employee Net Pay', bx + 16, 134, { size: 8, color: MUTED });
+  doc.save().lineWidth(0.6).strokeColor(EDGE).dash(2, { space: 2 }).moveTo(bx + 12, 154).lineTo(R - 12, 154).stroke().restore();
+  text('Paid Days', bx + 16, 166, { color: MUTED }); text(`:  ${d.period.paidDays}`, bx + 70, 166, { bold: true });
+  text('LOP Days', bx + 118, 166, { color: MUTED }); text(`:  ${d.period.lopDays}`, bx + 166, 166, { bold: true });
+  rule(222, true);
+  row('PF A/C Number', e.pfNumber, 232); row('UAN', e.uan, 249);
+
+  // earnings and deductions side by side, each with amount and year to date
+  const earn = d.earnings, ded = [...d.deductions, ...d.statutory];
+  const n = Math.max(earn.length, ded.length, 1), HEAD = 24, RH = 21, TOP = 282, GAP = 14, TW = (CW - GAP) / 2;
+  const table = (x, title, items, total, ytdTotal) => {
+    doc.save().rect(x, TOP, TW, HEAD).fill('#F3F4F6').restore();
+    text(title, x + 10, TOP + 8, { bold: true, size: 7.5, color: MUTED, opts: { characterSpacing: 0.6 } });
+    text('AMOUNT', x + TW * 0.4, TOP + 8, { bold: true, size: 7.5, color: MUTED, opts: { width: TW * 0.23, align: 'right', characterSpacing: 0.6 } });
+    text('YTD', x + TW * 0.76, TOP + 8, { bold: true, size: 7.5, color: MUTED, opts: { width: TW * 0.24 - 10, align: 'right', characterSpacing: 0.6 } });
+    items.forEach((it, i) => {
+      const y = TOP + HEAD + i * RH + 6;
+      text(it.name, x + 10, y, { opts: { width: TW * 0.32 } });
+      amount(doc, it.amount, x + TW * 0.63, y); amount(doc, it.ytd, x + TW - 10, y, { color: MUTED });
+    });
+    const ty = TOP + HEAD + n * RH;
+    doc.save().rect(x, ty, TW, RH + 2).fill('#F9FAFB').restore();
+    text(title === 'EARNINGS' ? 'Gross Earnings' : 'Total Deductions', x + 10, ty + 7, { bold: true });
+    amount(doc, total, x + TW * 0.63, ty + 7, { bold: true }); amount(doc, ytdTotal, x + TW - 10, ty + 7, { bold: true, color: MUTED });
+    doc.save().roundedRect(x, TOP, TW, HEAD + n * RH + RH + 2, 4).lineWidth(0.8).strokeColor(LINE).stroke().restore();
   };
-  table('Earnings', d.earnings, ['Gross earnings', d.totals.gross]);
-  table('Deductions', d.deductions, null);
-  table('Statutory deductions', d.statutory, ['Total employee statutory', d.statutory.reduce((s, x) => s + x.amount, 0)]);
-  table('Employer contributions', d.employer, ['Total employer contributions', d.totals.employerContributions]);
-  ensure(90);
-  doc.font('Helvetica-Bold').fontSize(10);
-  [['Gross earnings', d.totals.gross], ['Total deductions (including statutory)', d.totals.deductions], ['Net pay', d.totals.netPay], ['Employer cost', d.totals.employerCost]].forEach(([k, v]) => { doc.text(k, 40, y, { width: 360 }); doc.text(money(v), 400, y, { width: 155, align: 'right' }); y += 15; });
-  doc.font('Helvetica').fontSize(7).text('Computer-generated payslip, produced on request from the finalized payroll. It is not stored by the HRMS portal.', 40, doc.page.height - 50, { width: W, align: 'center' });
+  const sum = (items, k) => items.reduce((t, x) => t + x[k], 0);
+  table(L, 'EARNINGS', earn, sum(earn, 'amount'), sum(earn, 'ytd'));
+  table(L + TW + GAP, 'DEDUCTIONS', ded, sum(ded, 'amount'), sum(ded, 'ytd'));
+
+  // net payable and amount in words
+  const ny = TOP + HEAD + n * RH + RH + 2 + 18;
+  doc.save().roundedRect(L, ny, CW, 44, 5).lineWidth(0.8).fillAndStroke(TINT, EDGE).restore();
+  text('TOTAL NET PAYABLE', L + 16, ny + 10, { bold: true, size: 10 });
+  text('Gross Earnings - Total Deductions', L + 16, ny + 26, { size: 8, color: MUTED });
+  amount(doc, d.totals.netPay, R - 16, ny + 14, { size: 14, bold: true, color: GREEN });
+  text(`Amount In Words : ${inWords(d.totals.netPay)}`, L, ny + 62, { opts: { width: CW, align: 'center' } });
+  text('-- This document is system generated, hence signature is not required. --', L, doc.page.height - 62, { size: 7.5, color: MUTED, opts: { width: CW, align: 'center' } });
   doc.end();
 });
 
