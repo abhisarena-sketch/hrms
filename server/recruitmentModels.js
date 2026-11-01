@@ -96,6 +96,7 @@ const CandidateApplication = mongoose.model('CandidateApplication', new Schema({
   portfolioUrl: String, coverNote: String,
   knockoutFailed: { type: Boolean, default: false }, knockoutReasons: [String], // flagged for the recruiter; the application is never deleted
   rejectionReason: String,
+  selection: { decision: { type: String, enum: ['select', 'hold', 'reject'] }, note: String, by: { type: ObjectId, ref: 'User' }, byName: String, at: Date }, // Phase 2: the hiring decision after interviews
   communications: [{ _id: false, kind: String, subject: String, body: String, at: { type: Date, default: Date.now }, delivery: String }],
   appliedAt: { type: Date, default: Date.now }, stageChangedAt: { type: Date, default: Date.now },
 }, { timestamps: true })

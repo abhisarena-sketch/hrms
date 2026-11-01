@@ -327,7 +327,7 @@ router.get('/applications/:id', can('recruitmentCandidates'), async (req, res) =
     M.ApplicationStageHistory.find({ applicationId: a._id }).sort({ at: 1 }).lean(), M.CandidateDocument.find({ applicationId: a._id }).sort({ createdAt: -1 }).lean(),
     M.CandidateApplication.find(await appScope(req, { candidateId: a.candidateId, _id: { $ne: a._id } })).sort({ appliedAt: -1 }).lean()]);
   const twins = await M.CandidateProfile.find({ _id: { $in: (p.possibleDuplicates || []).map((d) => d.profileId) } }).select('name email phone').lean();
-  res.json({ ...appView(a, p, j), education: a.education, experience: a.experience, portfolioUrl: a.portfolioUrl, coverNote: a.coverNote, answers: a.answers, additional: a.additional, knockoutReasons: a.knockoutReasons, rejectionReason: a.rejectionReason,
+  res.json({ ...appView(a, p, j), education: a.education, experience: a.experience, portfolioUrl: a.portfolioUrl, coverNote: a.coverNote, answers: a.answers, additional: a.additional, knockoutReasons: a.knockoutReasons, rejectionReason: a.rejectionReason, selection: a.selection,
     history: history.map((h) => ({ from: h.from, to: h.to, by: h.byName, note: h.note, at: h.at })), communications: a.communications,
     documents: docs.map((d) => ({ id: d._id, kind: d.kind, name: d.file.name, size: d.file.size, replaced: !!d.replacedAt, uploadedAt: d.createdAt })),
     previousApplications: await hydrate(others), possibleDuplicates: twins.map((t) => ({ id: t._id, name: t.name, email: t.email, phone: t.phone })), canManage: (R.FULL.includes(req.role) || req.role === 'recruiter') });

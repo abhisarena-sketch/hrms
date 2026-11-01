@@ -2,6 +2,8 @@ import React, { useState } from 'react';
 import { AlertTriangle, ArrowLeft, Download, Plus, Trash2 } from 'lucide-react';
 import { api, ApiError, fmtDate, fmtDateTime, isoDate, qs } from '../api';
 import { useAuth } from '../context/AuthContext';
+import { RoundsSection, ScheduleForm, ScheduleModal, Chip as IChip } from './Interviews';
+import { OfferForm, OfferModal } from './Offers';
 import {
   btnDanger, btnGhost, btnPrimary, card, EmptyState, ErrorState, Field, FilterSelect, inputCls, Modal, PageHeader, Pagination, SearchBox, Spinner, Th, useAsync, useConfirm, useDebounced, useToast,
 } from '../components/ui';
@@ -150,6 +152,7 @@ const FormFields: React.FC<{ r: Row; onSaved: () => void }> = ({ r, onSaved }) =
 };
 
 const RequisitionDetail: React.FC<{ id: string }> = ({ id }) => {
+  const { can } = useAuth();
   const toast = useToast();
   const confirm = useConfirm();
   const { data: r, error, loading, reload } = useAsync(() => api<Row>(`/recruitment/requisitions/${id}`), [id]);
@@ -205,6 +208,7 @@ const RequisitionDetail: React.FC<{ id: string }> = ({ id }) => {
             <li key={x.id} className="py-2 flex flex-wrap items-center gap-2 text-sm"><span className="flex-1 min-w-48">{x.text}</span><Chip s={x.type} tone="bg-slate-100 text-slate-600" />{x.required && <Chip s="mandatory" tone="bg-sky-50 text-sky-700" />}{x.knockout && <Chip s={`knockout: ${x.knockoutAnswers.join('/')}`} tone="bg-rose-50 text-rose-700" />}
               {r!.canManage && !closed && <><button className={btnGhost} onClick={() => setQ(x)}>Edit</button><button className="text-rose-600 cursor-pointer" aria-label="Remove question" onClick={() => delQ(x)}><Trash2 className="w-4 h-4" /></button></>}</li>))}</ul>)}
       </section>
+      {can('interviewManage') && !closed && ['approved', 'published'].includes(r!.status) && <RoundsSection reqId={id} />}
       {r!.canManage && !closed && <section className={`${card} p-5`}><h2 className="font-semibold text-sm mb-1">Additional application fields</h2><p className="text-xs text-slate-500 mb-3">Name, email, phone, location, resume, education and experience are always on the form.</p><FormFields r={r!} onSaved={reload} /></section>}
 
       {edit && <RequisitionForm id={id} initial={r!} onClose={() => setEdit(false)} onSaved={() => { setEdit(false); reload(); }} />}
@@ -221,6 +225,18 @@ const ApplicationModal: React.FC<{ id: string; stages: Row[]; onClose: () => voi
   const [note, setNote] = useState('');
   const [notify, setNotify] = useState(true);
   const [busy, setBusy] = useState(false);
+  const { can } = useAuth();
+  const [sched, setSched] = useState(false);
+  const [openSched, setOpenSched] = useState('');
+  const [offerFor, setOfferFor] = useState(false);
+  const [openOffer, setOpenOffer] = useState('');
+  const [dnote, setDnote] = useState('');
+  const interviews = useAsync(() => api<Row>(`/interviews/schedules${qs({ applicationId: id })}`).catch(() => ({ items: [] })), [id]);
+  const offers = useAsync(() => (can('offerManage') ? api<Row>(`/offers${qs({ applicationId: id })}`) : Promise.resolve({ items: [] })), [id]);
+  const decide = async (decision: string) => {
+    try { await api(`/interviews/applications/${id}/decision`, 'POST', { decision, note: dnote }); toast('Decision recorded'); setDnote(''); reload(); onChanged(); }
+    catch (x) { toast(x instanceof ApiError && x.fields ? Object.values(x.fields)[0] : fail(x), 'error'); }
+  };
   const move = async (e: React.FormEvent) => {
     e.preventDefault(); setBusy(true);
     try { const r = await api<Row>(`/recruitment/applications/${id}/stage`, 'POST', { stage: to, note, notifyCandidate: notify }); toast(r.delivery === 'not_configured' ? 'Moved. Email is not configured, so the candidate was not emailed.' : 'Stage updated'); setTo(''); setNote(''); reload(); onChanged(); }
@@ -247,10 +263,27 @@ const ApplicationModal: React.FC<{ id: string; stages: Row[]; onClose: () => voi
               </div>
               <div className="flex items-center justify-between"><label className="flex items-center gap-2 text-xs"><input type="checkbox" checked={notify} onChange={(e) => setNotify(e.target.checked)} />Email the candidate about this change</label><button className={btnPrimary} disabled={!to || busy}>Move</button></div>
             </form>)}
+          {can('interviewManage') && (
+            <div className="space-y-2">
+              <div className="flex items-center justify-between"><div className="text-xs text-slate-500">Interviews</div><button className={btnGhost} onClick={() => setSched(true)}><Plus className="w-4 h-4" />Schedule interview</button></div>
+              {!interviews.data?.items.length ? <p className="text-slate-500">No interviews yet.</p> : <ul className="space-y-1">{interviews.data.items.map((s: Row) => <li key={s.id} className="flex items-center justify-between gap-2"><span>{s.round} <span className="text-xs text-slate-500">{s.start ? fmtDateTime(s.start) : 'no time yet'}</span></span><span className="flex items-center gap-2"><IChip s={s.status} /><button className={btnGhost} onClick={() => setOpenSched(s.id)}>Open</button></span></li>)}</ul>}
+              <div className="p-3 rounded-lg border border-slate-200 dark:border-slate-800 space-y-2">
+                <div className="text-xs text-slate-500">Selection decision{a!.selection?.decision ? ` · current: ${L(a!.selection.decision)}` : ''}</div>
+                <input aria-label="Decision note" className={inputCls} placeholder="Note (required to reject)" value={dnote} onChange={(e) => setDnote(e.target.value)} />
+                <div className="flex flex-wrap gap-2"><button className={btnPrimary} onClick={() => decide('select')}>Select</button><button className={btnGhost} onClick={() => decide('hold')}>Hold</button><button className={btnDanger} onClick={() => decide('reject')}>Reject</button></div>
+              </div>
+            </div>)}
+          {can('offerManage') && (a!.selection?.decision === 'select' || !!offers.data?.items.length) && (
+            <div className="space-y-2"><div className="flex items-center justify-between"><div className="text-xs text-slate-500">Offers</div>{a!.selection?.decision === 'select' && !offers.data?.items.some((x: Row) => !['accepted', 'declined', 'expired', 'withdrawn'].includes(x.status)) && <button className={btnPrimary} onClick={() => setOfferFor(true)}>Prepare offer</button>}</div>
+              <ul className="space-y-1">{(offers.data?.items || []).map((x: Row) => <li key={x.id} className="flex items-center justify-between gap-2">v{x.version} · ₹{(x.totalPay || 0).toLocaleString('en-IN')}<span className="flex items-center gap-2"><IChip s={x.status} /><button className={btnGhost} onClick={() => setOpenOffer(x.id)}>Open</button></span></li>)}</ul></div>)}
           <div><div className="text-xs text-slate-500 mb-1">Stage history</div><ul className="space-y-1">{a!.history.map((h: Row, i: number) => <li key={i}>{h.from ? `${h.from} → ` : ''}<b>{h.to}</b> <span className="text-xs text-slate-500">{h.by || 'System'} · {fmtDateTime(h.at)}{h.note ? ` · ${h.note}` : ''}</span></li>)}</ul></div>
           <div><div className="text-xs text-slate-500 mb-1">Emails sent to the candidate</div>{!a!.communications.length ? <p className="text-slate-500">None yet.</p> : <ul className="space-y-1">{a!.communications.map((c: Row, i: number) => <li key={i}>{c.subject} <span className="text-xs text-slate-500">{fmtDateTime(c.at)} · {L(c.delivery)}</span></li>)}</ul>}</div>
           {!!a!.previousApplications.length && <div><div className="text-xs text-slate-500 mb-1">Other applications by this candidate</div><ul>{a!.previousApplications.map((p: Row) => <li key={p.id}>{p.reqId} {p.job} · <Chip s={p.stage} /></li>)}</ul></div>}
         </div>)}
+      {sched && a && <ScheduleForm app={a} onClose={() => setSched(false)} onSaved={() => { setSched(false); interviews.reload(); reload(); onChanged(); }} />}
+      {openSched && <ScheduleModal id={openSched} onClose={() => setOpenSched('')} onChanged={() => { interviews.reload(); reload(); onChanged(); }} />}
+      {offerFor && a && <OfferForm app={a} onClose={() => setOfferFor(false)} onSaved={(oid) => { setOfferFor(false); offers.reload(); setOpenOffer(oid); }} />}
+      {openOffer && <OfferModal id={openOffer} onClose={() => setOpenOffer('')} onChanged={() => { offers.reload(); reload(); onChanged(); }} />}
     </Modal>
   );
 };

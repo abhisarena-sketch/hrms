@@ -212,6 +212,7 @@ const Portal: React.FC<{ id?: string; submitted: boolean }> = ({ id, submitted }
     <div className="space-y-5">
       <div className="flex items-center justify-between gap-3"><div><h1 className="text-xl font-semibold">My applications</h1><p className="text-xs text-slate-500 dark:text-slate-400">{me.data.email}</p></div><button className={btnGhost} onClick={out}>Sign out</button></div>
       {submitted && <div className="p-3 rounded-lg bg-emerald-50 dark:bg-emerald-500/10 text-emerald-800 dark:text-emerald-300 text-sm">Thanks! Your application was submitted. We emailed you a confirmation.</div>}
+      {!id && <PortalExtras />}
       {id ? <ApplicationView id={id} /> : !me.data.applications.length ? <EmptyState title="No applications yet" action={<button className={btnPrimary} onClick={() => go('/careers')}>Browse jobs</button>} /> : (
         <div className={card}><ul className="divide-y divide-slate-100 dark:divide-slate-800">{me.data.applications.map((a: Row) => (
           <li key={a.id}><button className="w-full text-left p-4 flex items-center justify-between gap-3 hover:bg-slate-50 dark:hover:bg-slate-800/50 cursor-pointer" onClick={() => go(`/careers/portal/${a.id}`)}>
@@ -272,6 +273,112 @@ const ApplicationView: React.FC<{ id: string }> = ({ id }) => {
         {!d.messages.length ? <p className="text-sm text-slate-500">No messages yet.</p> : <ul className="space-y-3">{[...d.messages].reverse().map((m: Row, i: number) => <li key={i} className="text-sm"><div className="font-medium">{m.subject} <span className="text-xs font-normal text-slate-500">{fmtDateTime(m.at)}</span></div><p className="whitespace-pre-line text-slate-600 dark:text-slate-400 mt-0.5">{m.body}</p></li>)}</ul>}
       </div>
     </div>
+  );
+};
+
+
+// ---------- interviews and offers in the candidate portal ----------
+const when = (d?: string) => (d ? new Date(d).toLocaleString('en-IN', { weekday: 'short', day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' }) : '');
+const InterviewCard: React.FC<{ iv: Row; onChanged: () => void }> = ({ iv, onChanged }) => {
+  const [reason, setReason] = useState('');
+  const [mode, setMode] = useState<'' | 'reschedule' | 'withdraw'>('');
+  const [msg, setMsg] = useState('');
+  const act = async (path: string, body: unknown) => { setMsg(''); try { await api(`/careers/me/interviews/${iv.id}/${path}`, 'POST', body); setMode(''); setReason(''); onChanged(); } catch (x) { setMsg(fail(x)); } };
+  const open = ['pending', 'rescheduled'].includes(iv.status);
+  return (
+    <div className={`${card} p-4 space-y-3`}>
+      <div className="flex items-start justify-between gap-3"><div><div className="font-medium">{iv.round} interview · {iv.job}</div><div className="text-xs text-slate-500">{iv.durationMin} minutes{iv.interviewers.length ? ` · with ${iv.interviewers.join(', ')}` : ''}</div></div><StageChip s={L(iv.status)} /></div>
+      {iv.start && iv.status !== 'cancelled' && <div className="text-sm"><b>{when(iv.start)}</b>{iv.meetingLink && <> · {/^https?:/.test(iv.meetingLink) ? <a className="text-brand-600 underline" href={iv.meetingLink} target="_blank" rel="noreferrer">Join meeting</a> : iv.meetingLink}</>}</div>}
+      {iv.instructions && <p className="text-sm text-slate-600 dark:text-slate-400 whitespace-pre-line">{iv.instructions}</p>}
+      {open && (iv.rescheduleRequested ? <p className="text-sm text-slate-500">You asked to reschedule. We will send you new times.</p> : !iv.slots.length ? <p className="text-sm text-slate-500">No times are available right now. We will be in touch.</p> : (
+        <div className="space-y-2"><div className="text-xs font-medium">Choose a time</div>
+          <div className="flex flex-wrap gap-2">{iv.slots.map((s: Row) => <button key={s.start} onClick={() => act('select', { start: s.start })} aria-pressed={+new Date(iv.preferredSlot) === +new Date(s.start)} className={`px-3 py-2 rounded-lg border text-sm cursor-pointer ${+new Date(iv.preferredSlot) === +new Date(s.start) ? 'bg-brand-600 text-white border-brand-600' : 'border-slate-300 dark:border-slate-700'}`}>{when(s.start)}</button>)}</div>
+          <button className={btnPrimary} disabled={!iv.preferredSlot} onClick={() => act('confirm', {})}>Confirm this time</button></div>))}
+      {['pending', 'scheduled', 'rescheduled'].includes(iv.status) && (mode ? (
+        <div className="space-y-2"><Field label={mode === 'reschedule' ? 'Why do you need a different time?' : 'Reason (optional)'}><textarea className={inputCls} rows={2} value={reason} onChange={(e) => setReason(e.target.value)} /></Field>
+          <div className="flex gap-2"><button className={btnPrimary} onClick={() => act(mode, { reason })}>{mode === 'reschedule' ? 'Request new time' : 'Withdraw from interview'}</button><button className={btnGhost} onClick={() => setMode('')}>Back</button></div></div>
+      ) : <div className="flex gap-2">{iv.status !== 'rescheduled' && <button className={btnGhost} onClick={() => setMode('reschedule')}>Request reschedule</button>}<button className={btnGhost} onClick={() => setMode('withdraw')}>Withdraw</button></div>)}
+      {msg && <p className="text-sm text-rose-600" role="alert">{msg}</p>}
+    </div>
+  );
+};
+
+const SignaturePad: React.FC<{ onChange: (png: string) => void }> = ({ onChange }) => {
+  const ref = React.useRef<HTMLCanvasElement>(null);
+  const drawing = React.useRef(false);
+  const pos = (e: React.PointerEvent) => { const r = ref.current!.getBoundingClientRect(); return [(e.clientX - r.left) * (ref.current!.width / r.width), (e.clientY - r.top) * (ref.current!.height / r.height)]; };
+  return (
+    <div>
+      <canvas ref={ref} width={500} height={160} aria-label="Draw your signature here" className="w-full border border-slate-300 dark:border-slate-700 rounded-lg bg-white touch-none"
+        onPointerDown={(e) => { drawing.current = true; const c = ref.current!.getContext('2d')!; c.lineWidth = 2.5; c.lineCap = 'round'; c.strokeStyle = '#111'; const [x, y] = pos(e); c.beginPath(); c.moveTo(x, y); ref.current!.setPointerCapture(e.pointerId); }}
+        onPointerMove={(e) => { if (!drawing.current) return; const c = ref.current!.getContext('2d')!; const [x, y] = pos(e); c.lineTo(x, y); c.stroke(); }}
+        onPointerUp={() => { drawing.current = false; onChange(ref.current!.toDataURL('image/png')); }} />
+      <button type="button" className="text-xs text-brand-600 mt-1 cursor-pointer" onClick={() => { ref.current!.getContext('2d')!.clearRect(0, 0, 500, 160); onChange(''); }}>Clear</button>
+    </div>
+  );
+};
+
+const OfferCard: React.FC<{ id: string }> = ({ id }) => {
+  const o = useAsync(() => api<Row>(`/careers/me/offers/${id}`), [id]); // opening it marks the offer as viewed
+  const [mode, setMode] = useState<'' | 'accept' | 'decline' | 'ask'>('');
+  const [f, setF] = useState<Row>({ method: 'typed', typedName: '', image: '', agree: false, reason: '', kind: 'clarification', message: '', proposedJoiningDate: '' });
+  const [errors, setErrors] = useState<Record<string, string>>({});
+  const [msg, setMsg] = useState('');
+  if (o.loading && !o.data) return <Spinner />;
+  if (o.error) return <ErrorState error={o.error} onRetry={o.reload} />;
+  const d = o.data!;
+  const send = async (path: string, body: Row) => {
+    setMsg(''); setErrors({});
+    try { await api(`/careers/me/offers/${id}/${path}`, 'POST', { version: d.version, ...body }); setMode(''); o.reload(); }
+    catch (x) { if (x instanceof ApiError && x.fields) setErrors(x.fields); else setMsg(fail(x)); }
+  };
+  const inr = (n?: number) => `₹${(n || 0).toLocaleString('en-IN')}`;
+  return (
+    <div className={`${card} p-5 space-y-4`}>
+      <div className="flex items-start justify-between gap-3"><div><h3 className="font-semibold">Offer: {d.details.jobTitle}</h3><p className="text-xs text-slate-500">Version {d.version}{d.expiresAt && d.canAct ? ` · reply by ${fmtDate(d.expiresAt)}` : ''}</p></div><StageChip s={L(d.status)} /></div>
+      <dl className="grid gap-x-6 gap-y-2 sm:grid-cols-2 text-sm">
+        {([['Designation', d.details.designation], ['Department', d.details.department], ['Location', d.details.location], ['Employment type', L(d.details.employmentType)], ['Reporting to', d.details.reportingManager], ['Joining date', fmtDate(d.details.joiningDate)],
+          ['Fixed pay (per year)', inr(d.details.fixedPay)], ['Variable pay (per year)', inr(d.details.variablePay)], ['Total (per year)', inr(d.totalPay)], ['Benefits', (d.details.benefits || []).join(', ')], ...d.details.terms.map((t: Row) => [t.label, t.value])] as [string, string][]).map(([k, v]) => <div key={k}><dt className="text-xs text-slate-500">{k}</dt><dd>{v || '—'}</dd></div>)}
+      </dl>
+      <a className={btnGhost} href={`/api/careers/me/offers/${id}/letter`}>Download offer letter (PDF)</a>
+      {!!d.requests.length && <div className="text-sm"><div className="text-xs text-slate-500 mb-1">Your requests</div><ul className="space-y-1">{d.requests.map((r: Row, i: number) => <li key={i}>{L(r.kind)}: {r.message}{r.proposedJoiningDate ? ` (${fmtDate(r.proposedJoiningDate)})` : ''} <span className="text-xs text-slate-500">{fmtDateTime(r.at)}</span></li>)}</ul><p className="text-xs text-slate-500 mt-1">A request is not an acceptance. The offer stays open until you accept or decline it.</p></div>}
+      {d.signature && <div className="p-3 rounded-lg bg-emerald-50 dark:bg-emerald-500/10 text-sm text-emerald-800 dark:text-emerald-300">You accepted this offer on {fmtDateTime(d.signature.acceptedAt)} (signed {d.signature.method === 'typed' ? `as “${d.signature.name}”` : 'by hand'}). Welcome aboard!</div>}
+      {d.status === 'declined' && <p className="text-sm text-slate-500">You declined this offer.</p>}
+      {d.status === 'expired' && <p className="text-sm text-slate-500">This offer has expired. Please contact us if you are still interested.</p>}
+      {d.status === 'withdrawn' && <p className="text-sm text-slate-500">This offer was withdrawn.</p>}
+      {d.canAct && (mode === '' ? (
+        <div className="flex flex-wrap gap-2"><button className={btnPrimary} onClick={() => setMode('accept')}>Accept offer</button><button className={btnGhost} onClick={() => setMode('ask')}>Ask a question / negotiate</button><button className={btnGhost} onClick={() => setMode('decline')}>Decline</button></div>
+      ) : mode === 'accept' ? (
+        <div className="space-y-3 p-3 rounded-lg border border-slate-200 dark:border-slate-800">
+          <div className="flex gap-4 text-sm"><label className="flex items-center gap-1.5"><input type="radio" checked={f.method === 'typed'} onChange={() => setF({ ...f, method: 'typed' })} />Type my name</label><label className="flex items-center gap-1.5"><input type="radio" checked={f.method === 'drawn'} onChange={() => setF({ ...f, method: 'drawn' })} />Draw my signature</label></div>
+          {f.method === 'typed' ? <Field label="Type your full name to sign" error={errors.typedName}><input className={`${inputCls} italic`} value={f.typedName} onChange={(e) => setF({ ...f, typedName: e.target.value })} /></Field> : <Field label="Sign in the box" error={errors.image} group><SignaturePad onChange={(png) => setF({ ...f, image: png })} /></Field>}
+          <label className="flex items-start gap-2 text-sm"><input type="checkbox" className="mt-1" checked={f.agree} onChange={(e) => setF({ ...f, agree: e.target.checked })} />I accept this offer (version {d.version}) on the terms above and agree that my signature is legally binding.</label>
+          {errors.agree && <p className="text-xs text-rose-600">{errors.agree}</p>}
+          <div className="flex gap-2"><button className={btnPrimary} onClick={() => send('accept', { method: f.method, typedName: f.typedName, image: f.image, agree: f.agree })}>Sign and accept</button><button className={btnGhost} onClick={() => setMode('')}>Back</button></div>
+        </div>
+      ) : mode === 'decline' ? (
+        <div className="space-y-2 p-3 rounded-lg border border-slate-200 dark:border-slate-800"><Field label="Reason (optional)"><textarea className={inputCls} rows={2} value={f.reason} onChange={(e) => setF({ ...f, reason: e.target.value })} /></Field>
+          <div className="flex gap-2"><button className={btnPrimary} onClick={() => send('decline', { reason: f.reason })}>Decline offer</button><button className={btnGhost} onClick={() => setMode('')}>Back</button></div></div>
+      ) : (
+        <div className="space-y-2 p-3 rounded-lg border border-slate-200 dark:border-slate-800">
+          <Field label="What would you like to do?" error={errors.kind}><select className={inputCls} value={f.kind} onChange={(e) => setF({ ...f, kind: e.target.value })}><option value="clarification">Ask a question</option><option value="negotiation">Negotiate terms</option><option value="joining_date">Request a different joining date</option></select></Field>
+          {f.kind === 'joining_date' && <Field label="Preferred joining date" error={errors.proposedJoiningDate}><input type="date" className={inputCls} value={f.proposedJoiningDate} onChange={(e) => setF({ ...f, proposedJoiningDate: e.target.value })} /></Field>}
+          <Field label="Message" error={errors.message}><textarea className={inputCls} rows={3} value={f.message} onChange={(e) => setF({ ...f, message: e.target.value })} /></Field>
+          <div className="flex gap-2"><button className={btnPrimary} onClick={() => send('negotiate', { kind: f.kind, message: f.message, proposedJoiningDate: f.proposedJoiningDate || undefined })}>Send</button><button className={btnGhost} onClick={() => setMode('')}>Back</button></div></div>
+      ))}
+      {msg && <p className="text-sm text-rose-600" role="alert">{msg}</p>}
+    </div>
+  );
+};
+
+const PortalExtras: React.FC = () => {
+  const iv = useAsync(() => api<Row>('/careers/me/interviews'), []);
+  const of = useAsync(() => api<Row>('/careers/me/offers'), []);
+  return (
+    <>
+      {!!iv.data?.items.length && <section className="space-y-3"><h2 className="font-semibold">Interviews</h2>{iv.data.items.map((x: Row) => <InterviewCard key={x.id} iv={x} onChanged={iv.reload} />)}</section>}
+      {!!of.data?.items.length && <section className="space-y-3"><h2 className="font-semibold">Offers</h2>{of.data.items.map((x: Row) => <OfferCard key={x.id} id={x.id} />)}</section>}
+    </>
   );
 };
 

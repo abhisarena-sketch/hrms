@@ -80,6 +80,10 @@ PERMISSIONS.recruitmentView = [...HR, 'hiring_manager', 'recruiter', 'manager'];
 PERMISSIONS.recruitmentCandidates = [...HR, 'hiring_manager', 'recruiter']; // candidate database and pipeline (read)
 PERMISSIONS.requisitionCreate = [...HR, 'hiring_manager'];
 PERMISSIONS.recruitmentManage = [...HR, 'recruiter']; // publish, screening questions, move candidates between stages
+// Recruitment Phase 2. Interviewers need no permission: they reach only the interviews they are assigned to. Approvers are named on the approval rows.
+PERMISSIONS.interviewManage = [...HR, 'recruiter']; // rounds, scheduling, consolidated feedback, selection decisions
+PERMISSIONS.offerManage = [...HR, 'recruiter']; // offer templates, drafting, revising, submitting for approval, withdrawing
+PERMISSIONS.offerSend = HR; // only these can dispatch an approved offer
 PERMISSIONS.employeeExport = HR;
 PERMISSIONS.sensitiveExport = ['super_admin']; // Aadhaar/PAN in exports: a separate, narrower permission
 const can = (perm) => (req, _res, next) => {

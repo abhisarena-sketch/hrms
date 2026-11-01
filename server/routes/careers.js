@@ -3,10 +3,12 @@
 // short httpOnly session. Everything a candidate can read or change is looked up by that session's email, never by an id they send.
 const express = require('express');
 const router = express.Router();
-const { Master } = require('../models');
+const { Master, User } = require('../models');
 const M = require('../recruitmentModels');
 const R = require('../recruitment');
 const storage = require('../storage');
+const X = require('../interviewModels');
+const I = require('../interviews');
 const { hash } = require('../crypto');
 const { limiters } = require('../ratelimit');
 const { HttpError, bad, cookieOpts, readCookie, isId, esc, paging } = require('../lib');
@@ -212,6 +214,185 @@ router.put('/me/applications/:id', big, candidate, async (req, res) => {
   await Promise.all([profile.save(), a.save()]);
   if (file) await storeResume(req.org, profile._id, a._id, file);
   res.json(await detail(req, a, profile));
+});
+
+// ---------- interviews (self-service scheduling) ----------
+// Only the signed-in candidate's own interviews; internal notes, interviewer contact details and feedback are never included.
+const myProfile = async (req) => M.CandidateProfile.findOne({ organizationId: req.org, email: req.candidate.email });
+const interviewView = async (req, s) => {
+  const [job, ass] = await Promise.all([M.JobRequisition.findById(s.requisitionId).select('title').lean(), X.InterviewerAssignment.find({ scheduleId: s._id }).lean()]);
+  const open = ['pending', 'rescheduled'].includes(s.status);
+  const people = await User.find({ _id: { $in: ass.map((a) => a.userId) } }).select('name').lean();
+  return { id: s._id, applicationId: s.applicationId, job: job?.title, round: s.roundName, type: s.type, status: s.status, durationMin: s.durationMin, platform: s.platform,
+    start: ['scheduled', 'completed', 'feedback_pending'].includes(s.status) ? s.start : undefined, meetingLink: s.status === 'scheduled' ? s.meetingLink : undefined, instructions: s.instructions,
+    slots: open ? await I.freeSlots(req.org, s) : [], preferredSlot: open ? s.preferredSlot : undefined, rescheduleRequested: !!s.rescheduleRequest?.at && s.status === 'rescheduled', interviewers: people.map((u) => u.name) };
+};
+const ownInterview = async (req) => {
+  const p = await myProfile(req);
+  const s = p && isId(req.params.id) && (await X.InterviewSchedule.findOne({ _id: req.params.id, candidateId: p._id }));
+  if (!s) throw new HttpError(404, 'Interview not found');
+  return { s, p };
+};
+const tellRecruiter = async (req, s, title, text) => {
+  if (!s.createdBy) return;
+  await R.notifyUser(req.org, s.createdBy, title, text);
+  const u = await User.findById(s.createdBy).select('email').lean();
+  if (u) await R.sendMail(u.email, title, text);
+};
+
+router.get('/me/interviews', candidate, async (req, res) => {
+  const p = await myProfile(req);
+  if (p) await I.settle(req.org);
+  const list = p ? await X.InterviewSchedule.find({ candidateId: p._id }).sort({ createdAt: -1 }) : [];
+  res.json({ items: await Promise.all(list.map((s) => interviewView(req, s))) });
+});
+router.get('/me/interviews/:id', candidate, async (req, res) => { const { s } = await ownInterview(req); res.json(await interviewView(req, s)); });
+
+const pickSlot = async (req, s, start) => {
+  const t = new Date(start);
+  const free = await I.freeSlots(req.org, s);
+  if (isNaN(t) || !free.some((f) => +new Date(f.start) === +t)) throw new HttpError(409, 'That time is no longer available. Please choose another.');
+  return t;
+};
+router.post('/me/interviews/:id/select', candidate, async (req, res) => {
+  const { s } = await ownInterview(req);
+  if (!['pending', 'rescheduled'].includes(s.status)) throw new HttpError(409, 'This interview is not waiting for a time');
+  s.preferredSlot = await pickSlot(req, s, req.body.start);
+  I.log(s, 'Candidate', 'slot_selected', s.preferredSlot.toISOString());
+  await s.save();
+  res.json(await interviewView(req, s));
+});
+router.post('/me/interviews/:id/confirm', candidate, async (req, res) => {
+  const { s } = await ownInterview(req);
+  if (!['pending', 'rescheduled'].includes(s.status)) throw new HttpError(409, 'This interview is not waiting for a time');
+  const t = await pickSlot(req, s, req.body.start || s.preferredSlot);
+  await I.book(req.org, s, t); // conflict-checked again, and the unique index stops a simultaneous double booking
+  s.rescheduleRequest = undefined;
+  I.log(s, 'Candidate', 'confirmed', t.toISOString());
+  await s.save();
+  await I.sendInvites(req, s, 'REQUEST');
+  res.json(await interviewView(req, s));
+});
+router.post('/me/interviews/:id/reschedule', candidate, async (req, res) => {
+  const { s, p } = await ownInterview(req);
+  if (!['pending', 'scheduled'].includes(s.status)) throw new HttpError(409, 'This interview cannot be rescheduled now');
+  const reason = clip(req.body.reason, 500);
+  if (reason.length < 3) throw bad({ reason: 'Tell us why you need a different time' });
+  const wasBooked = s.status === 'scheduled';
+  Object.assign(s, { status: 'rescheduled', preferredSlot: undefined, rescheduleRequest: { reason, preferred: clip(req.body.preferred, 300), at: new Date() }, sequence: s.sequence + 1 });
+  I.log(s, 'Candidate', 'reschedule_requested', reason);
+  await Promise.all([s.save(), I.release(s._id)]);
+  if (wasBooked) await I.sendInvites(req, s, 'CANCEL'); // the old calendar entry is withdrawn until a new time is agreed
+  await tellRecruiter(req, s, 'Candidate asked to reschedule', `${p.name} asked to reschedule the ${s.roundName} interview: ${reason}`);
+  res.json(await interviewView(req, s));
+});
+router.post('/me/interviews/:id/withdraw', candidate, async (req, res) => {
+  const { s, p } = await ownInterview(req);
+  if (!['pending', 'scheduled', 'rescheduled'].includes(s.status)) throw new HttpError(409, 'This interview cannot be withdrawn now');
+  const wasBooked = s.status === 'scheduled';
+  Object.assign(s, { status: 'cancelled', cancelledBy: 'Candidate', cancelReason: clip(req.body.reason, 500) || 'Withdrawn by the candidate', sequence: s.sequence + 1 });
+  I.log(s, 'Candidate', 'withdrawn', s.cancelReason);
+  await Promise.all([s.save(), I.release(s._id)]);
+  if (wasBooked) await I.sendInvites(req, s, 'CANCEL');
+  await tellRecruiter(req, s, 'Candidate withdrew from an interview', `${p.name} withdrew from the ${s.roundName} interview. ${s.cancelReason}`);
+  res.json(await interviewView(req, s));
+});
+
+// ---------- offers ----------
+// A candidate sees an offer only after it has been sent to them, never while it is a draft or in approval. Budget and approval details never leave the server.
+const offerFor = async (req) => {
+  const p = await myProfile(req);
+  await I.expireOffers(req.org, req);
+  const o = p && isId(req.params.id) && (await X.OfferRecord.findOne({ _id: req.params.id, candidateId: p._id, sentAt: { $ne: null } }));
+  if (!o) throw new HttpError(404, 'Offer not found');
+  return { o, p };
+};
+const candOffer = async (o) => {
+  const [sig, job] = await Promise.all([X.OfferSignature.findOne({ offerId: o._id }).lean(), M.JobRequisition.findById(o.requisitionId).select('title').lean()]);
+  const d = o.details;
+  return { id: o._id, applicationId: o.applicationId, job: job?.title, version: o.version, status: o.status, sentAt: o.sentAt, expiresAt: o.expiresAt, canAct: X.OFFER_OPEN.includes(o.status),
+    details: { jobTitle: d.jobTitle, designation: d.designation, department: d.department, location: d.location, employmentType: d.employmentType, reportingManager: d.reportingManager, joiningDate: d.joiningDate, fixedPay: d.fixedPay, variablePay: d.variablePay, benefits: d.benefits, terms: d.terms },
+    totalPay: o.totalPay, requests: o.requests.map((r) => ({ kind: r.kind, message: r.message, proposedJoiningDate: r.proposedJoiningDate, at: r.at })), declineReason: o.declineReason,
+    signature: sig && { method: sig.method, name: sig.typedName || sig.candidateName, acceptedAt: sig.acceptedAt, version: sig.version } };
+};
+const cOffer = (o, p, action, detail) => X.OfferHistory.create({ organizationId: o.organizationId, offerId: o._id, version: o.version, action, by: `Candidate (${p.email})`, detail });
+
+router.get('/me/offers', candidate, async (req, res) => {
+  const p = await myProfile(req);
+  if (p) await I.expireOffers(req.org, req);
+  const list = p ? await X.OfferRecord.find({ candidateId: p._id, sentAt: { $ne: null } }).sort({ sentAt: -1 }) : [];
+  res.json({ items: await Promise.all(list.map(candOffer)) });
+});
+router.get('/me/offers/:id', candidate, async (req, res) => {
+  const { o, p } = await offerFor(req);
+  if (o.status === 'sent') { // first time opened
+    const hit = await X.OfferRecord.findOneAndUpdate({ _id: o._id, status: 'sent' }, { status: 'viewed', viewedAt: new Date() }, { returnDocument: 'after' });
+    if (hit) { await cOffer(hit, p, 'viewed'); return res.json(await candOffer(hit)); }
+  }
+  res.json(await candOffer(await X.OfferRecord.findById(o._id)));
+});
+router.get('/me/offers/:id/letter', candidate, async (req, res) => {
+  const { o } = await offerFor(req);
+  const pdf = await I.letterPdf(o, await X.OfferSignature.findOne({ offerId: o._id }).lean());
+  res.set({ 'Content-Type': 'application/pdf', 'Content-Disposition': `attachment; filename="offer-letter-v${o.version}.pdf"` }).send(pdf);
+});
+
+// The version the candidate was looking at must still be the current one, so nobody accepts terms that were revised under them
+const guard = (o, version) => {
+  if (!X.OFFER_OPEN.includes(o.status)) throw new HttpError(409, o.status === 'expired' ? 'This offer has expired' : 'This offer is no longer open');
+  if (+version !== o.version) throw new HttpError(409, 'The offer was updated. Please reload and review the latest version.');
+};
+const SIG_IMG = /^data:image\/png;base64,[A-Za-z0-9+/=]+$/;
+router.post('/me/offers/:id/accept', candidate, async (req, res) => {
+  const { o, p } = await offerFor(req);
+  guard(o, req.body.version);
+  const b = req.body, e = {};
+  if (b.agree !== true) e.agree = 'Confirm that you accept the offer';
+  if (!['typed', 'drawn'].includes(b.method)) e.method = 'Sign by typing or drawing your signature';
+  const typedName = clip(b.typedName, 100);
+  if (b.method === 'typed' && typedName.length < 2) e.typedName = 'Type your full name to sign';
+  if (b.method === 'drawn' && (typeof b.image !== 'string' || !SIG_IMG.test(b.image) || b.image.length > 400000 || Buffer.from(b.image.split(',')[1], 'base64').subarray(0, 4).toString('hex') !== '89504e47')) e.image = 'Draw your signature in the box';
+  if (Object.keys(e).length) throw bad(e);
+  const hit = await X.OfferRecord.findOneAndUpdate({ _id: o._id, version: o.version, status: { $in: X.OFFER_OPEN }, expiresAt: { $gt: new Date() } }, { status: 'accepted', decidedAt: new Date() }, { returnDocument: 'after' }); // atomic: one winner
+  if (!hit) throw new HttpError(409, 'This offer is no longer open');
+  await X.OfferSignature.create({ offerId: o._id, version: o.version, candidateId: p._id, candidateName: p.name, email: p.email, method: b.method, typedName: b.method === 'typed' ? typedName : undefined,
+    image: b.method === 'drawn' ? b.image : undefined, ip: req.ip, userAgent: clip(req.get('user-agent'), 300) });
+  await cOffer(hit, p, 'accepted', `Signed (${b.method}) as ${b.method === 'typed' ? typedName : p.name}`);
+  const app = await M.CandidateApplication.findById(o.applicationId);
+  await R.moveStage(req.org, app, 'Hired', { note: 'Offer accepted by the candidate' });
+  await R.emailCandidate(req, app, p, 'offer_accepted', `Offer accepted: ${o.details.jobTitle}`, [`Thank you. We have recorded your acceptance of the offer for ${o.details.jobTitle} (version ${o.version}). A copy of the signed letter is available in your portal.`]);
+  await I.notifyOwner(hit, 'Offer accepted', `${p.name} accepted the offer for ${o.details.jobTitle}.`);
+  res.json(await candOffer(hit));
+});
+router.post('/me/offers/:id/decline', candidate, async (req, res) => {
+  const { o, p } = await offerFor(req);
+  guard(o, req.body.version);
+  const reason = clip(req.body.reason, 1000);
+  const hit = await X.OfferRecord.findOneAndUpdate({ _id: o._id, version: o.version, status: { $in: X.OFFER_OPEN } }, { status: 'declined', decidedAt: new Date(), declineReason: reason || undefined }, { returnDocument: 'after' });
+  if (!hit) throw new HttpError(409, 'This offer is no longer open');
+  await cOffer(hit, p, 'declined', reason);
+  const app = await M.CandidateApplication.findById(o.applicationId);
+  await R.moveStage(req.org, app, 'Rejected', { note: 'Offer declined by the candidate' });
+  await I.notifyOwner(hit, 'Offer declined', `${p.name} declined the offer for ${o.details.jobTitle}.${reason ? ` Reason: ${reason}` : ''}`);
+  await R.emailCandidate(req, app, p, 'offer_declined', `We received your response: ${o.details.jobTitle}`, [`We have recorded that you declined the offer for ${o.details.jobTitle}. Thank you for letting us know, and we wish you well.`]);
+  res.json(await candOffer(hit));
+});
+// Asking a question, negotiating or asking for another joining date is NOT acceptance: the offer stays open and unsigned.
+router.post('/me/offers/:id/negotiate', candidate, async (req, res) => {
+  const { o, p } = await offerFor(req);
+  guard(o, req.body.version);
+  const kind = req.body.kind, message = clip(req.body.message, 2000), e = {};
+  if (!['negotiation', 'clarification', 'joining_date'].includes(kind)) e.kind = 'Choose the type of request';
+  if (message.length < 5) e.message = 'Tell us what you would like to discuss';
+  let proposed;
+  if (kind === 'joining_date') { proposed = new Date(req.body.proposedJoiningDate); if (isNaN(proposed) || proposed <= new Date()) e.proposedJoiningDate = 'Choose a future joining date'; }
+  if (Object.keys(e).length) throw bad(e);
+  const hit = await X.OfferRecord.findOneAndUpdate({ _id: o._id, version: o.version, status: { $in: X.OFFER_OPEN } },
+    { $push: { requests: { kind, message, proposedJoiningDate: proposed, version: o.version } }, ...(kind === 'clarification' ? {} : { status: 'negotiation_requested' }) }, { returnDocument: 'after' });
+  if (!hit) throw new HttpError(409, 'This offer is no longer open');
+  await cOffer(hit, p, `${kind}_requested`, message);
+  await I.notifyOwner(hit, kind === 'clarification' ? 'Offer: candidate asked a question' : 'Offer: negotiation requested', `${p.name} (${o.details.jobTitle}): ${message}${proposed ? ` Proposed joining date: ${proposed.toDateString()}.` : ''}`);
+  res.json(await candOffer(hit));
 });
 
 module.exports = router;

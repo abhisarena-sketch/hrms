@@ -85,17 +85,17 @@ const origin = (req) => `${req.protocol}://${req.get('host')}`;
 
 // ---------- mail (the same SMTP transport the scheduled reports use) ----------
 // Records the message on the application either way; delivery says whether it left (sent), had nowhere to go (not_configured) or failed.
-const sendMail = async (to, subject, text) => {
+const sendMail = async (to, subject, text, extra = {}) => { // extra: attachments / icalEvent for calendar invitations
   const mail = getMailer();
   if (!mail) { if (process.env.NODE_ENV !== 'production' && process.env.NODE_ENV !== 'test') console.log(`[mail not configured] to ${to}: ${subject}\n${text}`); return 'not_configured'; }
-  try { await mail({ to, subject, text }); return 'sent'; } catch { return 'failed'; }
+  try { await mail({ to, subject, text, ...extra }); return 'sent'; } catch { return 'failed'; }
 };
 const orgName = async (orgId) => (await Organization.findById(orgId).select('name').lean())?.name || 'the organization';
 // Emails the candidate and keeps a copy on the application (what they see under "Messages" in the portal).
-const emailCandidate = async (req, app, profile, kind, subject, lines) => {
+const emailCandidate = async (req, app, profile, kind, subject, lines, extra) => {
   const link = `${origin(req)}/careers/access?token=${await issueLink(req.org, profile.email, { ms: NOTIFY_LINK_MS })}`;
   const body = `Hello ${profile.name},\n\n${lines.join('\n\n')}\n\nView your application: ${link}\n(This secure link works once and expires in 3 days. You can always request a new one on the career page.)\n\n${await orgName(req.org)}`;
-  const delivery = await sendMail(profile.email, subject, body);
+  const delivery = await sendMail(profile.email, subject, body, extra);
   await app.constructor.updateOne({ _id: app._id }, { $push: { communications: { kind, subject, body: body.replace(link, '[secure link]'), delivery } } });
   return delivery;
 };
@@ -117,4 +117,21 @@ const evaluate = (questions, given) => {
   return { errors, answers, reasons };
 };
 
-module.exports = { EMAIL, phoneKey, stages, FULL, requisitionScope, buildApprovals, canDecide, notifyUser, notifyApprover, issueLink, redeemLink, origin, sendMail, emailCandidate, evaluate, SESSION_MS };
+// An application this user may see (recruiters/hiring managers only within their scope of requisitions); 404 otherwise.
+const loadApplication = async (req, id) => {
+  const s = await requisitionScope(req);
+  const a = require('mongoose').isValidObjectId(id) && (await M.CandidateApplication.findOne({ _id: id }));
+  if (!a || (Object.keys(s).length && !(await M.JobRequisition.exists({ $and: [{ _id: a.requisitionId }, s] })))) throw new HttpError(404, 'Application not found');
+  return a;
+};
+// Moves an application to a pipeline stage and records who did it. `by` null = the system or the candidate.
+const moveStage = async (orgId, a, toName, { by, byName, note } = {}) => {
+  if (a.stage === toName) return false;
+  const from = a.stage;
+  a.stage = toName; a.stageChangedAt = new Date();
+  await a.save();
+  await M.ApplicationStageHistory.create({ organizationId: orgId, applicationId: a._id, from, to: toName, by, byName, note });
+  return true;
+};
+
+module.exports = { loadApplication, moveStage, orgName, EMAIL, phoneKey, stages, FULL, requisitionScope, buildApprovals, canDecide, notifyUser, notifyApprover, issueLink, redeemLink, origin, sendMail, emailCandidate, evaluate, SESSION_MS };

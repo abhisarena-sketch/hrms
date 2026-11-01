@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
-  ArrowLeft, Link2, PlugZap, Unlink, Upload, Bell, CalendarCheck, CalendarClock, CalendarPlus, CalendarRange, ClipboardList, Scale, SlidersHorizontal, Lock, Repeat, Briefcase, Building2, CalendarDays, ChevronDown, ChevronRight, Clock, Cog, FileBarChart, Grid3x3, IdCard, LayoutDashboard, LogOut, MapPin, Menu,
+  ArrowLeft, FileText, Link2, PlugZap, Unlink, Upload, Bell, CalendarCheck, CalendarClock, CalendarPlus, CalendarRange, ClipboardList, Scale, SlidersHorizontal, Lock, Repeat, Briefcase, Building2, CalendarDays, ChevronDown, ChevronRight, Clock, Cog, FileBarChart, Grid3x3, IdCard, LayoutDashboard, LogOut, MapPin, Menu,
   Moon, Network, BarChart3, GitBranch, Pin, PinOff, ScrollText, Search, Settings, ShieldAlert, ShieldCheck, Sun, Tags, UserCog, UserRound, Users, Wallet, Layers, X,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
@@ -33,7 +33,10 @@ const NAV: (Item | Group)[] = [
     { path: 'recruitment', label: 'Requisitions', icon: Briefcase, perm: 'recruitmentView' },
     { path: 'pipeline', label: 'Pipeline', icon: Layers, perm: 'recruitmentCandidates' },
     { path: 'candidates', label: 'Candidates', icon: Users, perm: 'recruitmentCandidates' },
+    { path: 'interviews', label: 'Interviews', icon: CalendarCheck, perm: 'interviewManage' },
+    { path: 'offers', label: 'Offers', icon: FileText, perm: 'offerManage' },
   ] },
+  { path: 'my-interviews', label: 'My Interviews', icon: CalendarCheck },
   { label: 'Attendance', icon: Clock, items: [
     { path: 'attendance-dashboard', label: 'Attendance Dashboard', icon: Clock, roles: ['super_admin', 'hr_admin', 'manager'] },
     { path: 'my-attendance', label: 'My Attendance', icon: Clock },
