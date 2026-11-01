@@ -90,10 +90,12 @@ export const SETTINGS: { label: string; icon: React.ElementType; hint: string; i
     { path: 'users', label: 'Users', icon: UserCog, roles: ['super_admin'] },
     { path: 'approval-workflows', label: 'Approval Workflows', icon: GitBranch, perm: 'approvalWorkflows' },
   ] },
-  { label: 'Attendance & Shifts', icon: Clock, hint: 'Rules, shifts, locks and devices', items: [
+  { label: 'Attendance & Shifts', icon: Clock, hint: 'Rules, shifts and locks', items: [
     { path: 'attendance-config', label: 'Attendance Configuration', icon: Cog, perm: 'attendanceConfig' },
     { path: 'shifts', label: 'Shifts', icon: Clock, perm: 'shiftManagement' },
     { path: 'attendance-lock', label: 'Attendance Lock', icon: Lock, perm: 'attendanceLock' },
+  ] },
+  { label: 'Integrations', icon: PlugZap, hint: 'Attendance devices, imports and sync logs', items: [
     { path: 'integrations', label: 'Integrations', icon: PlugZap, perm: 'attendanceIntegration' },
     { path: 'integration-logs', label: 'Integration Logs', icon: ScrollText, perm: 'attendanceIntegration' },
     { path: 'employee-mapping', label: 'Employee Mapping', icon: Link2, perm: 'attendanceIntegration' },
