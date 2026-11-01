@@ -1,7 +1,7 @@
 // Attendance: check-in/out, my attendance (today, calendar, history), admin dashboard, manual changes.
 // Attendance history is never deleted; there is no delete route and employees have no edit route.
 const router = require('express').Router();
-const { Employee, Master, Attendance, AttendancePunch, Regularization, AttendanceChange, AttendanceLock, ShiftChange, User, ATT_STATUSES, FORMER } = require('../models');
+const { Employee, Master, Attendance, AttendancePunch, Regularization, AttendanceChange, AttendanceLock, ShiftChange, User, AttendanceIntegration, ATT_STATUSES, FORMER } = require('../models');
 const { limiters } = require('../ratelimit');
 const { HttpError, bad, auth, allow, can, audit, isId, esc, paging } = require('../lib');
 const A = require('../attendance');
@@ -62,12 +62,17 @@ const dayDetail = async (ctx, emp, ymd) => {
   return out;
 };
 
+// Once a biometric / device integration is switched on and has synced successfully, the machine is the source of punches and the web button is off.
+const BIOMETRIC_MSG = 'Attendance is captured by the biometric machine. Please punch on the device.';
+const biometricActive = (orgId) => AttendanceIntegration.exists({ organizationId: orgId, enabled: true, lastSuccessAt: { $ne: null } });
+
 const todayView = async (ctx, emp) => {
   const { state } = await A.stateOf(ctx, emp._id);
   // an open overnight session belongs to yesterday's shift date
   const open = state !== 'out' && (await AttendancePunch.findOne({ organizationId: ctx.orgId, employee: emp._id, active: true }).sort({ at: -1 }).populate('attendance', 'date'));
   const ymd = open ? A.ymdOf(open.attendance.date) : ctx.today;
-  return { state, actions: A.allowedActions(state), ...(await dayDetail(ctx, emp, ymd)) };
+  const device = !!(await biometricActive(ctx.orgId));
+  return { state, actions: A.allowedActions(state), webPunch: { allowed: !device, reason: device ? BIOMETRIC_MSG : undefined }, ...(await dayDetail(ctx, emp, ymd)) };
 };
 
 router.get('/attendance/today', async (req, res) => {
@@ -78,6 +83,7 @@ router.get('/attendance/today', async (req, res) => {
 router.post('/attendance/punch', async (req, res) => {
   const ctx = await A.loadCtx(req.org), emp = await myEmployee(req);
   if (FORMER.includes(emp.employmentStatus)) throw new HttpError(403, 'Attendance is not available for this employee');
+  if (await biometricActive(ctx.orgId)) throw new HttpError(409, BIOMETRIC_MSG); // enforced here, not only by the disabled button
   const action = req.body.action;
   if (!['check_in', 'break_out', 'break_in', 'check_out'].includes(action)) throw bad({ action: 'Choose a punch action' });
   // Web only for now; mobile / biometric / API integrations call attendance.punch() with their own source later.

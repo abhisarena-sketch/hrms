@@ -305,8 +305,9 @@ export const TodayPunch: React.FC<{ onPunched?: () => void }> = ({ onPunched }) 
         <Item label="Effective" value={hoursText(t.effectiveHours)} />
         <div className="flex gap-2">{t.actions.map((a: string) => {
           const I = ACTION[a].icon;
-          return <button key={a} disabled={busy} onClick={() => punch(a)} className={a === 'check_in' || a === 'check_out' ? (a === 'check_out' ? btnDanger : btnPrimary) : btnGhost}><I className="w-4 h-4" />{ACTION[a].label}</button>;
+          return <button key={a} disabled={busy || t.webPunch?.allowed === false} onClick={() => punch(a)} className={a === 'check_in' || a === 'check_out' ? (a === 'check_out' ? btnDanger : btnPrimary) : btnGhost}><I className="w-4 h-4" />{ACTION[a].label}</button>;
         })}</div>
+        {t.webPunch?.allowed === false && <p className="basis-full text-xs text-slate-500" role="status">{t.webPunch.reason}</p>}
       </section>
   );
 };

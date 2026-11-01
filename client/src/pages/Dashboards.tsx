@@ -132,6 +132,7 @@ export const Home: React.FC = () => {
           <h1 className="text-3xl font-semibold text-slate-900 dark:text-white">{greeting()}, <span className="text-brand-600">{first}</span></h1>
           <p className="text-slate-500 mt-1">{role === 'employee' ? "Here's what you can do today." : "Here's what's happening across your workforce today."}</p>
         </header>
+        {me?.user.employeeId && <TodayPunch />}
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-12">
           {apps.map((a) => {
             const c = COPY[a.label] || COPY['My Space'];
