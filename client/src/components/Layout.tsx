@@ -21,6 +21,7 @@ const NAV: (Item | Group)[] = [
   ] },
   { label: 'Recruitment', icon: Briefcase, roles: ['super_admin', 'hr_admin', 'manager', 'hiring_manager', 'recruiter'], items: [
     { path: 'recruitment', label: 'Requisitions', icon: Briefcase, perm: 'recruitmentView' },
+    { path: 'jobs', label: 'Job Openings', icon: ClipboardList, perm: 'recruitmentView' },
     { path: 'pipeline', label: 'Pipeline', icon: Layers, perm: 'recruitmentCandidates' },
     { path: 'candidates', label: 'Candidates', icon: Users, perm: 'recruitmentCandidates' },
     { path: 'interviews', label: 'Interviews', icon: CalendarCheck, perm: 'interviewManage' },

@@ -102,11 +102,23 @@ const advanceToInterviewing = async (req, app) => {
 
 // ---------- offers ----------
 const render = (text, v) => String(text || '').replace(/\{\{\s*(\w+)\s*\}\}/g, (_, k) => (v[k] ?? ''));
+// The offer's CTC table, worked out from the organization's configured salary structure (Compensation) for this annual CTC. Empty when no structure is set up.
+const ctcBreakup = async (orgId, annualCtc) => {
+  const { CtcComponent, PfConfig, WageRule } = require('./models');
+  const C = require('./ctc');
+  const [components, pfConfigs, wageRules] = await Promise.all([CtcComponent.find({ organizationId: orgId }).lean(), PfConfig.find({ organizationId: orgId }).lean(), WageRule.find({ organizationId: orgId, status: 'active' }).lean()]);
+  if (!components.length || !(annualCtc > 0)) return [];
+  try {
+    const res = C.calculate({ components, pfConfigs, wageRules, ctx: { asOf: new Date(), inputs: { ANNUAL_CTC: annualCtc }, state: '' } });
+    return res.components.filter((l) => l.includeInCtc !== false && ['earning', 'employer_contribution'].includes(l.type) && l.annual > 0).map(({ code, name, type, monthly, annual }) => ({ code, name, type, monthly, annual }));
+  } catch (e) { return []; } // a structure that cannot be calculated leaves the table out rather than blocking the offer
+};
+const ctcText = (rows) => (rows?.length ? [...rows.map((c) => `${c.name}: ${money(c.monthly)} per month, ${money(c.annual)} per year`), `Total CTC: ${money(rows.reduce((t, c) => t + (c.annual || 0), 0))} per year`].join('\n') : '');
 const offerVars = (o, orgName) => {
   const d = o.details;
   return { candidateName: d.candidateName, jobTitle: d.jobTitle, designation: d.designation || d.jobTitle, department: d.department, location: d.location, employmentType: L(d.employmentType), reportingManager: d.reportingManager,
     joiningDate: d.joiningDate ? new Date(d.joiningDate).toLocaleDateString('en-IN', { day: '2-digit', month: 'long', year: 'numeric' }) : '', fixedPay: money(d.fixedPay), variablePay: money(d.variablePay), totalPay: money(o.totalPay),
-    benefits: (d.benefits || []).join(', '), organization: orgName, organizationName: orgName, validUntil: o.expiresAt ? new Date(o.expiresAt).toLocaleDateString('en-IN', { day: '2-digit', month: 'long', year: 'numeric' }) : '',
+    benefits: (d.benefits || []).join(', '), ctcTable: ctcText(d.salary), organization: orgName, organizationName: orgName, validUntil: o.expiresAt ? new Date(o.expiresAt).toLocaleDateString('en-IN', { day: '2-digit', month: 'long', year: 'numeric' }) : '',
     ...Object.fromEntries((d.terms || []).map((t) => [t.key, t.value])) };
 };
 // Total pay against the requisition's approved budget. A requisition with no budget cannot be checked, so it counts as over budget (Finance decides).
@@ -136,6 +148,13 @@ const letterPdf = async (offer, sig) => {
   doc.fontSize(13).font('Helvetica-Bold').text(render(offer.templateSubject, v)).moveDown(0.6);
   doc.fontSize(10.5).font('Helvetica').text(render(offer.templateBody, v), { lineGap: 3 }).moveDown();
   doc.font('Helvetica-Bold').text('Compensation').font('Helvetica');
+  if (d.salary?.length && !/\{\{\s*ctcTable\s*\}\}/.test(offer.templateBody || '')) {
+    const row = (a, b, c, bold) => { const y = doc.y; doc.font(bold ? 'Helvetica-Bold' : 'Helvetica').text(a, 56, y, { width: 250 }).text(b, 310, y, { width: 90, align: 'right' }).text(c, 410, y, { width: 90, align: 'right' }); doc.y = y + 16; };
+    doc.moveDown(0.3); row('Component', 'Monthly', 'Annual', true);
+    for (const c of d.salary) row(c.name, money(c.monthly), money(c.annual));
+    row('Total CTC', money(d.salary.reduce((t, c) => t + (c.monthly || 0), 0)), money(d.salary.reduce((t, c) => t + (c.annual || 0), 0)), true);
+    doc.font('Helvetica').moveDown(0.3);
+  }
   for (const [k, val] of [['Fixed pay (per year)', money(d.fixedPay)], ['Variable pay (per year)', money(d.variablePay)], ['Total (per year)', money(offer.totalPay)]]) doc.text(`${k}: ${val}`);
   if (d.benefits?.length) doc.moveDown(0.5).font('Helvetica-Bold').text('Benefits').font('Helvetica').list(d.benefits);
   if (d.terms?.length) doc.moveDown(0.5).font('Helvetica-Bold').text('Other terms').font('Helvetica').list(d.terms.map((t) => `${t.label}: ${t.value}`));
@@ -177,5 +196,5 @@ const expireOffers = async (orgId, req) => {
   return due.length;
 };
 
-module.exports = { clip, L, esc, log, setLinkProvider, resolveLink, ics, sendInvites, busy, conflictError, book, release, freeSlots, settle, advanceToInterviewing,
+module.exports = { ctcBreakup, clip, L, esc, log, setLinkProvider, resolveLink, ics, sendInvites, busy, conflictError, book, release, freeSlots, settle, advanceToInterviewing,
   render, offerVars, budgetOf, offerChain, offerLog, letterPdf, notifyOwner, expireOffers, asRequest, URL_RE, money };

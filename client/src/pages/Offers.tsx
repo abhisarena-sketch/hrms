@@ -17,8 +17,11 @@ export const OfferForm: React.FC<{ app?: Row; offer?: Row; onClose: () => void; 
   const d = offer?.details;
   const [v, setV] = useState<Row>({ templateId: '', joiningDate: d ? isoDate(d.joiningDate) : '', fixedPay: d?.fixedPay ?? '', variablePay: d?.variablePay ?? 0, benefits: (d?.benefits || []).join('\n'), validityDays: offer?.validityDays ?? '', terms: Object.fromEntries((d?.terms || []).map((t: Row) => [t.key, t.value])) });
   const [errors, setErrors] = useState<Record<string, string>>({});
-  const tpl = templates.data?.items.find((t: Row) => t._id === v.templateId);
-  const pick = (id: string) => { const t = templates.data?.items.find((x: Row) => x._id === id); setV({ ...v, templateId: id, benefits: (t?.defaultBenefits || []).join('\n'), validityDays: t?.validityDays ?? '', terms: Object.fromEntries((t?.terms || []).map((x: Row) => [x.key, x.default])) }); };
+  const newTplRef = React.useRef<Row | null>(null);
+  const tpl = templates.data?.items.find((t: Row) => t._id === v.templateId) || (newTplRef.current?._id === v.templateId ? newTplRef.current : undefined);
+  const [newTpl, setNewTpl] = useState(false);
+  const apply = (t?: Row) => { const id = t?._id || ''; setV({ ...v, templateId: id, benefits: (t?.defaultBenefits || []).join('\n'), validityDays: t?.validityDays ?? '', terms: Object.fromEntries((t?.terms || []).map((x: Row) => [x.key, x.default])) }); };
+  const pick = (id: string) => apply(templates.data?.items.find((x: Row) => x._id === id));
   const set = (k: string, val: unknown) => { setV({ ...v, [k]: val }); setErrors({ ...errors, [k]: '' }); };
   const terms: Row[] = offer ? d.terms : tpl?.terms || [];
   const save = async (e: React.FormEvent) => {
@@ -33,11 +36,11 @@ export const OfferForm: React.FC<{ app?: Row; offer?: Row; onClose: () => void; 
     <Modal title={offer ? `Revise offer · ${offer.candidate}` : `New offer · ${app?.name}`} onClose={onClose} size="lg">
       {templates.loading ? <Spinner /> : (
         <form onSubmit={save} className="space-y-3">
-          {!offer && <Field label="Offer template" required error={errors.templateId}><select className={inputCls} value={v.templateId} onChange={(e) => pick(e.target.value)}><option value="">Select…</option>{templates.data!.items.filter((t: Row) => t.active).map((t: Row) => <option key={t._id} value={t._id}>{t.name}</option>)}</select></Field>}
+          {!offer && <div className="flex items-end gap-2"><Field className="flex-1" label="Offer template" required error={errors.templateId}><select className={inputCls} value={v.templateId} onChange={(e) => pick(e.target.value)}><option value="">Select…</option>{templates.data!.items.filter((t: Row) => t.active).map((t: Row) => <option key={t._id} value={t._id}>{t.name}</option>)}</select></Field><button type="button" className={btnGhost} onClick={() => setNewTpl(true)}>New template</button></div>}
           <div className="grid gap-3 sm:grid-cols-2">
             <Field label="Joining date" required error={errors.joiningDate}><input type="date" className={inputCls} value={v.joiningDate} onChange={(e) => set('joiningDate', e.target.value)} /></Field>
             <Field label="Offer valid for (days)" error={errors.validityDays}><input type="number" className={inputCls} value={v.validityDays} onChange={(e) => set('validityDays', e.target.value)} /></Field>
-            <Field label="Fixed pay (₹ per year)" required error={errors.fixedPay}><input type="number" className={inputCls} value={v.fixedPay} onChange={(e) => set('fixedPay', e.target.value)} /></Field>
+            <Field label="Fixed pay / annual CTC (₹ per year)" required error={errors.fixedPay} hint="The CTC table in the letter is worked out from your configured salary structure"><input type="number" className={inputCls} value={v.fixedPay} onChange={(e) => set('fixedPay', e.target.value)} /></Field>
             <Field label="Variable pay (₹ per year)" error={errors.variablePay}><input type="number" className={inputCls} value={v.variablePay} onChange={(e) => set('variablePay', e.target.value)} /></Field>
           </div>
           <Field label="Benefits" hint="One per line"><textarea className={inputCls} rows={3} value={v.benefits} onChange={(e) => set('benefits', e.target.value)} /></Field>
@@ -45,6 +48,7 @@ export const OfferForm: React.FC<{ app?: Row; offer?: Row; onClose: () => void; 
           <p className="text-xs text-slate-500">Total pay is checked against the requisition budget. An offer above it needs Finance and Leadership approval before it can be sent.</p>
           <div className="flex justify-end gap-2"><button type="button" className={btnGhost} onClick={onClose}>Cancel</button><button className={btnPrimary}>{offer ? 'Save revision' : 'Create draft'}</button></div>
         </form>)}
+      {newTpl && <TemplateForm onClose={() => setNewTpl(false)} onSaved={(t) => { newTplRef.current = t; setNewTpl(false); templates.reload(); apply(t); }} />}
     </Modal>
   );
 };
@@ -74,6 +78,10 @@ export const OfferModal: React.FC<{ id: string; onClose: () => void; onChanged: 
           <div className="grid gap-3 sm:grid-cols-3"><Item label="Role" value={`${d!.details.jobTitle} (${d!.details.designation})`} /><Item label="Department" value={d!.details.department} /><Item label="Location" value={d!.details.location} />
             <Item label="Employment type" value={L(d!.details.employmentType)} /><Item label="Reporting manager" value={d!.details.reportingManager} /><Item label="Joining date" value={fmtDate(d!.details.joiningDate)} />
             <Item label="Fixed pay" value={inr(d!.details.fixedPay)} /><Item label="Variable pay" value={inr(d!.details.variablePay)} /><Item label="Total / year" value={inr(d!.totalPay)} />
+            {!!d!.details.salary?.length && <div className="sm:col-span-3"><div className="text-xs text-slate-500 mb-1">CTC table (from the configured salary structure)</div>
+              <table className="w-full text-sm border border-slate-200 dark:border-slate-800 rounded-lg overflow-hidden"><thead className="bg-slate-50 dark:bg-slate-800/50 text-xs text-slate-500"><tr><th className="text-left px-3 py-1.5">Component</th><th className="text-right px-3 py-1.5">Monthly</th><th className="text-right px-3 py-1.5">Annual</th></tr></thead>
+                <tbody>{d!.details.salary.map((c: Row) => <tr key={c.code} className="border-t border-slate-100 dark:border-slate-800"><td className="px-3 py-1.5">{c.name}</td><td className="px-3 py-1.5 text-right">{inr(c.monthly)}</td><td className="px-3 py-1.5 text-right">{inr(c.annual)}</td></tr>)}
+                  <tr className="border-t border-slate-200 dark:border-slate-700 font-semibold"><td className="px-3 py-1.5">Total CTC</td><td className="px-3 py-1.5 text-right">{inr(d!.details.salary.reduce((t: number, c: Row) => t + (c.monthly || 0), 0))}</td><td className="px-3 py-1.5 text-right">{inr(d!.details.salary.reduce((t: number, c: Row) => t + (c.annual || 0), 0))}</td></tr></tbody></table></div>}
             <div className="sm:col-span-3"><Item label="Benefits" value={d!.details.benefits.join(', ')} /></div>{d!.details.terms.map((t: Row) => <Item key={t.key} label={t.label} value={t.value} />)}</div>
           <div className="flex flex-wrap gap-2">
             <button className={btnGhost} onClick={async () => setPreview(await api<Row>(`/offers/${id}/preview`))}>Preview letter</button>
@@ -100,14 +108,25 @@ export const OfferModal: React.FC<{ id: string; onClose: () => void; onChanged: 
   );
 };
 
-const TemplateForm: React.FC<{ t?: Row; onClose: () => void; onSaved: () => void }> = ({ t, onClose, onSaved }) => {
+export // Everything the letter can fill in. Terms the template defines (one per line as Label=value) become variables too.
+const VARS: [string, string][] = [['Candidate name', 'candidateName'], ['Job title', 'jobTitle'], ['Designation', 'designation'], ['Department', 'department'], ['Location', 'location'], ['Employment type', 'employmentType'], ['Reporting manager', 'reportingManager'],
+  ['Date of joining', 'joiningDate'], ['CTC table', 'ctcTable'], ['Fixed pay', 'fixedPay'], ['Variable pay', 'variablePay'], ['Total pay', 'totalPay'], ['Benefits', 'benefits'], ['Offer valid until', 'validUntil'], ['Company name', 'organization']];
+const varsOf = (terms: unknown): [string, string][] => [...VARS, ...String(terms || '').split('\n').map((l) => l.split('=')[0].trim()).filter(Boolean).map((label): [string, string] => [label, label.replace(/[^A-Za-z0-9]+/g, '_').replace(/^_|_$/g, '')])];
+
+const TemplateForm: React.FC<{ t?: Row; onClose: () => void; onSaved: (t: Row) => void }> = ({ t, onClose, onSaved }) => {
   const toast = useToast();
   const [v, setV] = useState<Row>(t ? { ...t, defaultBenefits: t.defaultBenefits.join('\n'), terms: t.terms.map((x: Row) => `${x.label}=${x.default || ''}`).join('\n') } : { name: '', subject: 'Offer of employment: {{jobTitle}}', body: 'Dear {{candidateName}},\n\nWe are pleased to offer you the position of {{designation}} in {{department}} at {{location}}, reporting to {{reportingManager}}. Your joining date is {{joiningDate}} and your total annual pay is {{totalPay}}.\n\nPlease accept by {{validUntil}}.\n\nYours sincerely,\n{{organization}}', defaultBenefits: '', terms: '', validityDays: 7, active: true });
   const [errors, setErrors] = useState<Record<string, string>>({});
+  const bodyRef = React.useRef<HTMLTextAreaElement>(null);
+  const insert = (key: string) => {
+    const el = bodyRef.current, tok = `{{${key}}}`, a = el?.selectionStart ?? v.body.length, b = el?.selectionEnd ?? a;
+    setV({ ...v, body: v.body.slice(0, a) + tok + v.body.slice(b) });
+    requestAnimationFrame(() => { el?.focus(); el?.setSelectionRange(a + tok.length, a + tok.length); });
+  };
   const save = async (e: React.FormEvent) => {
     e.preventDefault();
     const terms = String(v.terms).split('\n').map((l) => l.trim()).filter(Boolean).map((l) => { const [label, ...rest] = l.split('='); return { label: label.trim(), default: rest.join('=').trim() }; });
-    try { await api(t ? `/offers/templates/${t._id}` : '/offers/templates', t ? 'PUT' : 'POST', { ...v, defaultBenefits: String(v.defaultBenefits).split('\n'), terms }); onSaved(); }
+    try { const saved = await api<Row>(t ? `/offers/templates/${t._id}` : '/offers/templates', t ? 'PUT' : 'POST', { ...v, defaultBenefits: String(v.defaultBenefits).split('\n'), terms }); onSaved(saved); }
     catch (x) { if (x instanceof ApiError && x.fields) setErrors(x.fields); else toast(fail(x), 'error'); }
   };
   return (
@@ -116,7 +135,13 @@ const TemplateForm: React.FC<{ t?: Row; onClose: () => void; onSaved: () => void
         <div className="grid gap-3 sm:grid-cols-2"><Field label="Name" required error={errors.name}><input className={inputCls} value={v.name} onChange={(e) => setV({ ...v, name: e.target.value })} /></Field>
           <Field label="Valid for (days)" error={errors.validityDays}><input type="number" className={inputCls} value={v.validityDays} onChange={(e) => setV({ ...v, validityDays: e.target.value })} /></Field></div>
         <Field label="Email / letter subject"><input className={inputCls} value={v.subject} onChange={(e) => setV({ ...v, subject: e.target.value })} /></Field>
-        <Field label="Letter text" required error={errors.body} hint="Placeholders: {{candidateName}} {{jobTitle}} {{designation}} {{department}} {{location}} {{employmentType}} {{reportingManager}} {{joiningDate}} {{fixedPay}} {{variablePay}} {{totalPay}} {{benefits}} {{validUntil}} {{organization}}, plus any term key"><textarea className={`${inputCls} font-mono`} rows={10} value={v.body} onChange={(e) => setV({ ...v, body: e.target.value })} /></Field>
+        <div className="space-y-1.5">
+          <div className="text-xs font-medium">Variables <span className="font-normal text-slate-500">· drag one into the subject or letter text, or click to add it where the cursor is</span></div>
+          <div className="flex flex-wrap gap-1.5">{varsOf(v.terms).map(([label, key]) => (
+            <span key={key} draggable onDragStart={(e) => { e.dataTransfer.setData('text/plain', `{{${key}}}`); e.dataTransfer.effectAllowed = 'copy'; }} onClick={() => insert(key)} title={`{{${key}}}`}
+              className="px-2.5 py-1 rounded-full border border-brand-200 dark:border-brand-500/40 bg-brand-50 dark:bg-brand-500/10 text-brand-700 dark:text-brand-200 text-xs cursor-grab active:cursor-grabbing select-none hover:bg-brand-100">{label}</span>))}</div>
+        </div>
+        <Field label="Letter text" required error={errors.body}><textarea ref={bodyRef} className={`${inputCls} font-mono`} rows={10} value={v.body} onChange={(e) => setV({ ...v, body: e.target.value })} /></Field>
         <div className="grid gap-3 sm:grid-cols-2"><Field label="Default benefits" hint="One per line"><textarea className={inputCls} rows={3} value={v.defaultBenefits} onChange={(e) => setV({ ...v, defaultBenefits: e.target.value })} /></Field>
           <Field label="Other terms" hint="One per line as Label=default value" error={errors.terms}><textarea className={inputCls} rows={3} value={v.terms} onChange={(e) => setV({ ...v, terms: e.target.value })} /></Field></div>
         <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={v.active} onChange={(e) => setV({ ...v, active: e.target.checked })} />Active</label>

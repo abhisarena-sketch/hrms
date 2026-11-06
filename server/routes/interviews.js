@@ -75,6 +75,15 @@ router.post('/rounds', can('interviewManage'), async (req, res) => {
   await audit(req, 'Interview Round Added', { detail: `${r.reqId}: ${round.name}` });
   res.status(201).json(roundView(round, sc));
 });
+// Re-orders a job's rounds: `ids` is the new order, first to last
+router.post('/rounds/reorder', can('interviewManage'), async (req, res) => {
+  const r = await loadReq(req, req.body.requisitionId);
+  const ids = (Array.isArray(req.body.ids) ? req.body.ids : []).map(String);
+  const have = (await X.InterviewRound.find({ requisitionId: r._id }).select('_id').lean()).map((x) => String(x._id));
+  if (ids.length !== have.length || !have.every((i) => ids.includes(i))) throw bad({ ids: 'List every round of this job once' });
+  await Promise.all(ids.map((id, order) => X.InterviewRound.updateOne({ _id: id }, { order })));
+  res.json({ ok: true });
+});
 const loadRound = async (req) => {
   const round = isId(req.params.id) && (await X.InterviewRound.findById(req.params.id));
   if (!round) throw new HttpError(404, 'Round not found');

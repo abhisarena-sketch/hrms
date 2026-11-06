@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Plus, Trash2 } from 'lucide-react';
+import { ArrowDown, ArrowUp, Plus, Trash2 } from 'lucide-react';
 import { api, ApiError, fmtDateTime, qs } from '../api';
 import { useAuth } from '../context/AuthContext';
 import {
@@ -9,11 +9,11 @@ import {
 type Row = Record<string, any>;
 export const L = (s?: string) => (s || '').replace(/_/g, ' ').replace(/^./, (c) => c.toUpperCase());
 export const fail = (x: unknown) => (x instanceof ApiError ? x.message : 'Something went wrong');
-export const Chip: React.FC<{ s: string; tone?: string }> = ({ s, tone }) => {
+export const Chip: React.FC<{ s: string; tone?: string; label?: string }> = ({ s, tone, label }) => {
   const t = tone || ({ scheduled: 'bg-sky-50 text-sky-700', completed: 'bg-emerald-50 text-emerald-700', pending: 'bg-amber-50 text-amber-700', rescheduled: 'bg-violet-50 text-violet-700', cancelled: 'bg-slate-100 text-slate-500', feedback_pending: 'bg-orange-50 text-orange-700',
     draft: 'bg-slate-100 text-slate-600', pending_approval: 'bg-amber-50 text-amber-700', approved: 'bg-sky-50 text-sky-700', sent: 'bg-brand-50 text-brand-700', viewed: 'bg-brand-50 text-brand-700', negotiation_requested: 'bg-violet-50 text-violet-700',
     accepted: 'bg-emerald-50 text-emerald-700', declined: 'bg-rose-50 text-rose-700', expired: 'bg-slate-100 text-slate-500', withdrawn: 'bg-slate-100 text-slate-500', rejected: 'bg-rose-50 text-rose-700' } as Record<string, string>)[s] || 'bg-brand-50 text-brand-700';
-  return <span className={`inline-block px-2 py-0.5 rounded-full text-xs font-medium whitespace-nowrap ${t}`}>{L(s)}</span>;
+  return <span className={`inline-block px-2 py-0.5 rounded-full text-xs font-medium whitespace-nowrap ${t}`}>{label ?? L(s)}</span>;
 };
 export const Item: React.FC<{ label: string; value: React.ReactNode }> = ({ label, value }) => <div><div className="text-xs text-slate-500 dark:text-slate-400">{label}</div><div className="text-sm font-medium break-words">{value || '—'}</div></div>;
 const localInput = (d: Date) => new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
@@ -59,21 +59,33 @@ const RoundForm: React.FC<{ reqId: string; round?: Row; onClose: () => void; onS
   );
 };
 
-export const RoundsSection: React.FC<{ reqId: string }> = ({ reqId }) => {
+export const RoundsSection: React.FC<{ reqId: string; editable?: boolean; onChange?: () => void }> = ({ reqId, editable = true, onChange }) => {
   const toast = useToast();
   const confirm = useConfirm();
   const rounds = useAsync(() => api<Row>(`/interviews/rounds${qs({ requisitionId: reqId })}`), [reqId]);
+  const changed = () => { rounds.reload(); onChange?.(); };
   const [edit, setEdit] = useState<Row | 'new' | null>(null);
-  const del = async (r: Row) => { if (await confirm({ title: 'Delete round', message: `Delete "${r.name}"?`, danger: true, confirmLabel: 'Delete' })) try { await api(`/interviews/rounds/${r.id}`, 'DELETE'); rounds.reload(); } catch (x) { toast(fail(x), 'error'); } };
+  const del = async (r: Row) => { if (await confirm({ title: 'Delete round', message: `Delete "${r.name}"?`, danger: true, confirmLabel: 'Delete' })) try { await api(`/interviews/rounds/${r.id}`, 'DELETE'); changed(); } catch (x) { toast(fail(x), 'error'); } };
+  const items: Row[] = rounds.data?.items || [];
+  const move = async (i: number, d: number) => {
+    const ids = items.map((r) => r.id); [ids[i], ids[i + d]] = [ids[i + d], ids[i]];
+    try { await api('/interviews/rounds/reorder', 'POST', { requisitionId: reqId, ids }); changed(); } catch (x) { toast(fail(x), 'error'); }
+  };
   return (
-    <section className={`${card} p-5`}>
-      <div className="flex items-center justify-between mb-3"><h2 className="font-semibold text-sm">Interview rounds</h2><button className={btnGhost} onClick={() => setEdit('new')}><Plus className="w-4 h-4" />Add round</button></div>
-      {rounds.loading && !rounds.data ? <Spinner /> : !rounds.data?.items.length ? <p className="text-sm text-slate-500">No rounds yet. Add the rounds candidates will go through.</p> : (
-        <ul className="divide-y divide-slate-100 dark:divide-slate-800">{rounds.data.items.map((r: Row) => (
-          <li key={r.id} className="py-2 flex flex-wrap items-center gap-2 text-sm"><span className="flex-1 min-w-40 font-medium">{r.name}</span><Chip s={r.type} tone="bg-slate-100 text-slate-600" /><span className="text-xs text-slate-500">{r.durationMin} min · {L(r.platform)} · {r.criteria.length} criteria · 1–{r.scaleMax}</span>
-            <button className={btnGhost} onClick={() => setEdit(r)}>Edit</button><button className="text-rose-600 cursor-pointer" aria-label="Delete round" onClick={() => del(r)}><Trash2 className="w-4 h-4" /></button></li>))}</ul>)}
-      {edit && <RoundForm reqId={reqId} round={edit === 'new' ? undefined : edit} onClose={() => setEdit(null)} onSaved={() => { setEdit(null); rounds.reload(); }} />}
-    </section>
+    <div>
+      <div className="flex items-center justify-between mb-3"><div><h2 className="font-semibold text-sm">Interview rounds</h2><p className="text-xs text-slate-500">Add, remove or reorder rounds. Every candidate for this job goes through them in this order.</p></div>{editable && <button className={btnGhost} onClick={() => setEdit('new')}><Plus className="w-4 h-4" />Add round</button>}</div>
+      {rounds.loading && !rounds.data ? <Spinner /> : !items.length ? <p className="text-sm text-slate-500">No rounds yet. Add the rounds candidates will go through.</p> : (
+        <ol className="space-y-2">{items.map((r, i) => (
+          <li key={r.id} className="flex flex-wrap items-center gap-3 p-3 rounded-lg border border-slate-200 dark:border-slate-800 text-sm">
+            <span className="w-6 h-6 rounded-full bg-brand-50 dark:bg-brand-500/10 text-brand-700 dark:text-brand-200 text-xs flex items-center justify-center shrink-0">{i + 1}</span>
+            <div className="flex-1 min-w-40"><div className="font-medium">{r.name} <Chip s={r.type} label={r.type === 'hr' ? 'HR' : undefined} tone="bg-slate-100 text-slate-600 dark:bg-slate-700/50 dark:text-slate-300" /></div><div className="text-xs text-slate-500">{r.durationMin} min · {L(r.platform)} · {r.criteria.length} scorecard criteria · rated 1–{r.scaleMax}</div></div>
+            {editable && <div className="flex items-center gap-1">
+              <button className="p-1.5 rounded hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-30 cursor-pointer" aria-label={`Move ${r.name} up`} disabled={i === 0} onClick={() => move(i, -1)}><ArrowUp className="w-4 h-4" /></button>
+              <button className="p-1.5 rounded hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-30 cursor-pointer" aria-label={`Move ${r.name} down`} disabled={i === items.length - 1} onClick={() => move(i, 1)}><ArrowDown className="w-4 h-4" /></button>
+              <button className={btnGhost} onClick={() => setEdit(r)}>Edit</button><button className="p-1.5 text-rose-600 cursor-pointer" aria-label={`Delete ${r.name}`} onClick={() => del(r)}><Trash2 className="w-4 h-4" /></button></div>}
+          </li>))}</ol>)}
+      {edit && <RoundForm reqId={reqId} round={edit === 'new' ? undefined : edit} onClose={() => setEdit(null)} onSaved={() => { setEdit(null); changed(); }} />}
+    </div>
   );
 };
 

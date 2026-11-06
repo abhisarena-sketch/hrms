@@ -110,6 +110,7 @@ router.get('/', can('offerManage'), async (req, res) => {
   await I.expireOffers(req.org, req);
   const f = {};
   if (isId(req.query.applicationId)) f.applicationId = req.query.applicationId;
+  if (isId(req.query.requisitionId)) f.requisitionId = req.query.requisitionId;
   if (X.OFFER_STATUSES.includes(req.query.status)) f.status = req.query.status;
   const s = await R.requisitionScope(req);
   if (Object.keys(s).length) f.requisitionId = { $in: await M.JobRequisition.find(s).distinct('_id') };
@@ -131,6 +132,7 @@ router.get('/approvals/pending', async (req, res) => {
 router.post('/', can('offerManage'), async (req, res) => {
   const app = await R.loadApplication(req, req.body.applicationId);
   if (app.selection?.decision !== 'select') throw new HttpError(409, 'Record a "Select" decision for this candidate before preparing an offer');
+  if (!/offer/i.test(app.stage)) throw new HttpError(409, `An offer can only be prepared once the candidate reaches the Offer stage (currently ${app.stage})`); // selecting after the interviews moves them there
   if (await X.OfferRecord.exists({ applicationId: app._id, status: { $in: X.OFFER_LIVE } })) throw new HttpError(409, 'This application already has an offer in progress');
   const t = isId(req.body.templateId) && (await X.OfferTemplate.findOne({ _id: req.body.templateId, active: true }));
   if (!t) throw bad({ templateId: 'Choose an offer template' });
@@ -140,6 +142,7 @@ router.post('/', can('offerManage'), async (req, res) => {
     reportingManager: mgr ? `${mgr.firstName} ${mgr.lastName}` : undefined, joiningDate: job.targetJoiningDate && job.targetJoiningDate > new Date() ? job.targetJoiningDate : undefined, fixedPay: 0, variablePay: 0,
     benefits: t.defaultBenefits, terms: t.terms.map((x) => ({ key: x.key, label: x.label, value: x.default })) };
   const details = parseDetails(req.body, base);
+  details.salary = await I.ctcBreakup(req.org, details.fixedPay);
   const o = new X.OfferRecord({ applicationId: app._id, candidateId: app.candidateId, requisitionId: app.requisitionId, templateId: t._id, templateBody: t.body, templateSubject: t.subject, details,
     validityDays: Math.min(Math.max(+req.body.validityDays || t.validityDays, 1), 90), createdBy: req.user._id, createdByName: req.user.name });
   await withBudget(o);
@@ -157,6 +160,7 @@ router.put('/:id', can('offerManage'), async (req, res) => {
   if (['accepted', 'declined', 'expired', 'withdrawn'].includes(o.status)) throw new HttpError(409, 'This offer is closed. Prepare a new offer instead.');
   const before = JSON.parse(JSON.stringify(o.details));
   o.details = parseDetails(req.body, o.toObject().details);
+  o.details.salary = await I.ctcBreakup(req.org, o.details.fixedPay);
   if (req.body.validityDays !== undefined) o.validityDays = Math.min(Math.max(+req.body.validityDays || o.validityDays, 1), 90);
   const everSubmitted = await X.OfferApproval.exists({ offerId: o._id });
   if (everSubmitted) o.version += 1; // a draft that has never gone for approval is just edited in place

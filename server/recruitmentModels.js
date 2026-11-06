@@ -8,7 +8,7 @@ const org = { type: ObjectId, ref: 'Organization', required: true, index: true }
 const EMPLOYMENT_TYPES = ['full_time', 'part_time', 'contract', 'intern', 'temporary'];
 const WORK_MODES = ['onsite', 'hybrid', 'remote'];
 const PRIORITIES = ['low', 'medium', 'high', 'urgent'];
-const REQ_STATUSES = ['draft', 'pending_approval', 'approved', 'rejected', 'published', 'closed'];
+const REQ_STATUSES = ['draft', 'pending_approval', 'approved', 'rejected', 'published', 'on_hold', 'closed'];
 const FIELD_TYPES = ['text', 'textarea', 'number', 'date', 'select'];
 const QUESTION_TYPES = ['text', 'dropdown', 'yes_no'];
 // Seed for the pipeline; a later configuration phase edits the PipelineStage rows rather than this list.

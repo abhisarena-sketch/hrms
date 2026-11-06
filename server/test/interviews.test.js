@@ -96,7 +96,7 @@ describe('rounds and scheduling', () => {
     r = await rec.post('/api/interviews/rounds').send({ requisitionId: jobId, name: 'Technical round', type: 'technical', durationMin: 45, platform: 'other_link', defaultInterviewerIds: [String(mgrUser._id)], instructions: 'Bring a laptop' });
     assert.equal(r.status, 201); assert.equal(r.body.scaleMax, 4); assert.equal(r.body.criteria.length, 4);
     roundId = r.body.id;
-    assert.equal((await rec.get(`/api/interviews/rounds?requisitionId=${jobId}`)).body.items.length, 1);
+    assert.equal((await rec.get(`/api/interviews/rounds?requisitionId=${jobId}`)).body.items.length, 3); // two default rounds are created when the requisition is approved
     const jobB = (await admin.post('/api/recruitment/requisitions').send(base())).body.id; // not assigned to this recruiter
     assert.equal((await rec.post('/api/interviews/rounds').send({ requisitionId: jobB, name: 'X', type: 'hr' })).status, 404);
     assert.equal((await acme.get(`/api/interviews/rounds?requisitionId=${jobId}`)).status, 404);

@@ -107,6 +107,7 @@ const OfferRecord = mongoose.model('OfferRecord', new Schema({
     candidateName: String, email: String, jobTitle: String, designation: String, department: String, location: String, employmentType: String,
     reportingManager: String, joiningDate: Date, fixedPay: Number, variablePay: { type: Number, default: 0 }, benefits: [String],
     terms: [{ _id: false, key: String, label: String, value: String }],
+    salary: [{ _id: false, code: String, name: String, type: { type: String }, monthly: Number, annual: Number }], // CTC table worked out from the configured salary structure for fixedPay (kept with the offer, so a sent letter never changes)
   },
   totalPay: Number,
   budget: { min: Number, max: Number, exceeds: { type: Boolean, default: false } }, // checked against the approved requisition

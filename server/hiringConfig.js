@@ -67,7 +67,7 @@ const currentSet = (d) => {
 };
 
 // ---------- placeholders ----------
-const BASE_PLACEHOLDERS = ['candidateName', 'jobTitle', 'department', 'designation', 'joiningDate', 'reportingManager', 'fixedPay', 'variablePay', 'organizationName', 'location', 'employmentType', 'totalPay', 'benefits', 'organization', 'validUntil'];
+const BASE_PLACEHOLDERS = ['candidateName', 'jobTitle', 'department', 'designation', 'joiningDate', 'reportingManager', 'fixedPay', 'variablePay', 'organizationName', 'location', 'employmentType', 'totalPay', 'ctcTable', 'benefits', 'organization', 'validUntil'];
 const placeholdersIn = (text) => [...new Set([...String(text || '').matchAll(/\{\{\s*([^}]*?)\s*\}\}/g)].map((m) => m[1]))];
 const unknownPlaceholders = (text, extra = []) => placeholdersIn(text).filter((p) => !BASE_PLACEHOLDERS.includes(p) && !extra.includes(p));
 const render = (text, v) => String(text || '').replace(/\{\{\s*(\w+)\s*\}\}/g, (_, k) => v[k] ?? '');

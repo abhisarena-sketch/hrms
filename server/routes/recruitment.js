@@ -3,6 +3,7 @@
 const router = require('express').Router();
 const { Master, Employee, User } = require('../models');
 const M = require('../recruitmentModels');
+const X = require('../interviewModels');
 const R = require('../recruitment');
 const storage = require('../storage');
 const { limiters } = require('../ratelimit');
@@ -16,11 +17,11 @@ const myDept = async (req) => req.user.employeeId && (await Employee.findById(re
 
 // ---------- requisitions ----------
 const reqView = (r, n, extra = {}) => ({
-  id: r._id, reqId: r.reqId, title: r.title, departmentId: r.departmentId, department: n.get(String(r.departmentId)), designationId: r.designationId, designation: n.get(String(r.designationId)),
+  id: r._id, reqId: r.reqId, jobCode: r.reqId.replace(/^REQ/, 'JOB'), title: r.title, departmentId: r.departmentId, department: n.get(String(r.departmentId)), designationId: r.designationId, designation: n.get(String(r.designationId)),
   vacancies: r.vacancies, employmentType: r.employmentType, workMode: r.workMode, locationId: r.locationId, location: n.get(String(r.locationId)), description: r.description,
   skills: r.skills, qualifications: r.qualifications, expMin: r.expMin, expMax: r.expMax, salaryMin: r.salaryMin, salaryMax: r.salaryMax, hiringReason: r.hiringReason, replacing: r.replacing,
   reportingManagerId: r.reportingManagerId, targetJoiningDate: r.targetJoiningDate, priority: r.priority, status: r.status, createdBy: r.createdBy, hiringManagerId: r.hiringManagerId,
-  recruiterIds: r.recruiterIds, additionalFields: r.additionalFields, submittedAt: r.submittedAt, publishedAt: r.publishedAt, closedAt: r.closedAt, createdAt: r.createdAt, ...extra,
+  recruiterIds: r.recruiterIds, additionalFields: r.additionalFields, submittedAt: r.submittedAt, publishedAt: r.publishedAt, closedAt: r.closedAt, createdAt: r.createdAt, filled: r.filled || 0, ...extra,
 });
 const withScope = async (req, filter) => { const s = await R.requisitionScope(req); return Object.keys(s).length ? { $and: [filter, s] } : filter; };
 const loadReq = async (req, id = req.params.id) => {
@@ -58,6 +59,17 @@ const parseReq = async (b, req) => {
   if (Object.keys(e).length) throw bad(e);
   return d;
 };
+const JOB_STATUSES = ['approved', 'published', 'on_hold', 'closed']; // a job opening exists for these; shown as Draft, Open, On Hold, Archived
+// The job opening is created the moment the last approval lands. It starts as a Draft (not yet on the career page) with a standard two-round hiring flow HR can change.
+const DEFAULT_ROUNDS = [['Technical Round', 'technical'], ['HR Round', 'hr']];
+const DEFAULT_CRITERIA = [['role_knowledge', 'Role knowledge / technical skills'], ['communication', 'Communication'], ['problem_solving', 'Problem solving'], ['culture_fit', 'Culture and team fit']];
+const createJob = async (r) => {
+  if (await X.InterviewRound.exists({ requisitionId: r._id })) return;
+  for (const [i, [name, type]] of DEFAULT_ROUNDS.entries()) {
+    const round = await X.InterviewRound.create({ requisitionId: r._id, name, type, order: i });
+    await X.InterviewScorecard.create({ roundId: round._id, scaleMax: 4, criteria: DEFAULT_CRITERIA.map(([key, label]) => ({ key, label })) });
+  }
+};
 const nextReqId = async (orgId) => {
   const { Counter } = require('../models');
   const _id = `req:${orgId}`;
@@ -79,15 +91,25 @@ router.get('/options', can('recruitmentView'), async (req, res) => {
 router.get('/requisitions', can('recruitmentView'), async (req, res) => {
   const f = {};
   if (M.REQ_STATUSES.includes(req.query.status)) f.status = req.query.status;
+  else if (req.query.jobs === 'true') f.status = { $in: JOB_STATUSES }; // job openings: requisitions that finished approval
   if (isId(req.query.departmentId)) f.departmentId = req.query.departmentId;
   if (req.query.q) { const r = { $regex: esc(String(req.query.q).slice(0, 100)), $options: 'i' }; f.$or = [{ title: r }, { reqId: r }]; }
   const filter = await withScope(req, f);
   const { limit, page, skip } = paging(req.query);
   const [items, total] = await Promise.all([M.JobRequisition.find(filter).sort({ createdAt: -1 }).skip(skip).limit(limit).lean(), M.JobRequisition.countDocuments(filter)]);
-  const [n, counts] = await Promise.all([names(items.flatMap((r) => [r.departmentId, r.locationId, r.designationId])),
-    M.CandidateApplication.aggregate([{ $match: { requisitionId: { $in: items.map((r) => r._id) } } }, { $group: { _id: '$requisitionId', n: { $sum: 1 } } }])]);
-  const c = new Map(counts.map((x) => [String(x._id), x.n]));
-  res.json({ items: items.map((r) => reqView(r, n, { applications: c.get(String(r._id)) || 0 })), total, page, pages: Math.max(Math.ceil(total / limit), 1) });
+  const ids = items.map((r) => r._id);
+  const [n, counts, appr] = await Promise.all([names(items.flatMap((r) => [r.departmentId, r.locationId, r.designationId])),
+    M.CandidateApplication.aggregate([{ $match: { requisitionId: { $in: ids } } }, { $group: { _id: '$requisitionId', n: { $sum: 1 } } }]),
+    M.JobApproval.aggregate([{ $match: { requisitionId: { $in: ids } } }, { $group: { _id: '$requisitionId', total: { $sum: 1 }, done: { $sum: { $cond: [{ $eq: ['$status', 'approved'] }, 1, 0] } } } }])]);
+  const c = new Map(counts.map((x) => [String(x._id), x.n])), a = new Map(appr.map((x) => [String(x._id), x]));
+  res.json({ items: items.map((r) => reqView(r, n, { applications: c.get(String(r._id)) || 0, approvalsTotal: a.get(String(r._id))?.total || 0, approvalsDone: a.get(String(r._id))?.done || 0 })), total, page, pages: Math.max(Math.ceil(total / limit), 1) });
+});
+
+// Tile and tab counts for the requisition and job screens (same visibility rule as the list)
+router.get('/requisitions-summary', can('recruitmentView'), async (req, res) => {
+  const rows = await M.JobRequisition.aggregate([{ $match: await withScope(req, {}) }, { $group: { _id: '$status', n: { $sum: 1 }, vacancies: { $sum: '$vacancies' }, filled: { $sum: '$filled' } } }]);
+  const by = Object.fromEntries(rows.map((x) => [x._id, x]));
+  res.json({ status: Object.fromEntries(M.REQ_STATUSES.map((k) => [k, by[k]?.n || 0])), positions: rows.reduce((t, x) => t + x.vacancies, 0), filled: rows.reduce((t, x) => t + x.filled, 0) });
 });
 
 // Approvals waiting on the signed-in user
@@ -172,11 +194,11 @@ const decide = (verdict) => async (req, res) => {
   a.set({ status: verdict, decidedBy: req.user._id, decidedByName: req.user.name, decidedAt: new Date(), comments });
   await a.save();
   if (verdict === 'rejected') r.status = 'rejected';
-  else if (rows.every((x) => x.status === 'approved')) r.status = 'approved';
+  else if (rows.every((x) => x.status === 'approved')) { r.status = 'approved'; await createJob(r); }
   await r.save();
   const next = verdict === 'approved' && r.status === 'pending_approval' && rows.find((x) => x.status === 'pending');
   if (next) await R.notifyApprover(req.org, next, 'Requisition awaiting approval', `${r.reqId} - ${r.title} needs your approval (${next.stage}).`);
-  else if (r.createdBy) await R.notifyUser(req.org, r.createdBy, `Requisition ${r.status}`, `${r.reqId} - ${r.title} was ${r.status === 'approved' ? 'fully approved' : 'rejected: ' + comments}.`);
+  else if (r.createdBy) await R.notifyUser(req.org, r.createdBy, `Requisition ${r.status}`, `${r.reqId} - ${r.title} was ${r.status === 'approved' ? `fully approved. Job ${r.reqId.replace(/^REQ/, 'JOB')} is ready to publish` : 'rejected: ' + comments}.`);
   await audit(req, verdict === 'approved' ? 'Requisition Approved' : 'Requisition Rejected', { detail: `${r.reqId}; ${a.stage}` });
   res.json({ status: r.status });
 };
@@ -203,9 +225,25 @@ router.post('/requisitions/:id/unpublish', can('recruitmentManage'), async (req,
   require('../website').notify(req, r, 'unpublished');
   res.json({ status: r.status });
 });
+router.post('/requisitions/:id/hold', can('recruitmentManage'), async (req, res) => {
+  const r = await loadReq(req);
+  if (r.status !== 'published') throw new HttpError(409, 'Only an open job can be put on hold');
+  r.status = 'on_hold'; await r.save();
+  await audit(req, 'Job On Hold', { detail: r.reqId });
+  require('../website').notify(req, r, 'unpublished'); // off the career page while on hold
+  res.json({ status: r.status });
+});
+router.post('/requisitions/:id/resume', can('recruitmentManage'), async (req, res) => {
+  const r = await loadReq(req);
+  if (r.status !== 'on_hold') throw new HttpError(409, 'This job is not on hold');
+  r.status = 'published'; await r.save();
+  await audit(req, 'Job Resumed', { detail: r.reqId });
+  require('../website').notify(req, r, 'published');
+  res.json({ status: r.status });
+});
 router.post('/requisitions/:id/close', can('recruitmentManage'), async (req, res) => {
   const r = await loadReq(req);
-  if (!['approved', 'published'].includes(r.status)) throw new HttpError(409, 'Only an approved or published job can be closed');
+  if (!['approved', 'published', 'on_hold'].includes(r.status)) throw new HttpError(409, 'Only an approved, open or on-hold job can be closed');
   r.status = 'closed'; r.closedAt = new Date(); await r.save();
   await audit(req, 'Job Closed', { detail: r.reqId });
   require('../website').notify(req, r, 'closed');
@@ -281,7 +319,7 @@ const appScope = async (req, f = {}) => {
   return { ...f, requisitionId: f.requisitionId ? { $in: (await M.JobRequisition.find({ $and: [{ _id: f.requisitionId }, s] }).distinct('_id')) } : { $in: await M.JobRequisition.find(s).distinct('_id') } };
 };
 const appView = (a, p, j) => ({ id: a._id, requisitionId: a.requisitionId, job: j?.title, reqId: j?.reqId, candidateId: a.candidateId, name: p?.name, email: p?.email, phone: p?.phone, location: p?.location, stage: a.stage,
-  source: a.source, knockoutFailed: a.knockoutFailed, duplicate: !!p?.possibleDuplicates?.length, appliedAt: a.appliedAt, stageChangedAt: a.stageChangedAt });
+  source: a.source, selection: a.selection?.decision, knockoutFailed: a.knockoutFailed, duplicate: !!p?.possibleDuplicates?.length, appliedAt: a.appliedAt, stageChangedAt: a.stageChangedAt });
 const hydrate = async (apps) => {
   const [ps, js] = await Promise.all([M.CandidateProfile.find({ _id: { $in: apps.map((a) => a.candidateId) } }).lean(), M.JobRequisition.find({ _id: { $in: apps.map((a) => a.requisitionId) } }).select('title reqId').lean()]);
   const P = new Map(ps.map((p) => [String(p._id), p])), J = new Map(js.map((j) => [String(j._id), j]));
@@ -289,6 +327,13 @@ const hydrate = async (apps) => {
 };
 
 router.get('/stages', can('recruitmentCandidates'), async (req, res) => res.json({ items: (await R.stages(req.org)).map((s) => ({ name: s.name, order: s.order, kind: s.kind })) }));
+
+// Candidates per stage for one job (or all jobs): the funnel on the job screen
+router.get('/applications-counts', can('recruitmentCandidates'), async (req, res) => {
+  const f = isId(req.query.requisitionId) ? { requisitionId: new (require('mongoose').Types.ObjectId)(req.query.requisitionId) } : {}; // aggregate() does not cast ids
+  const rows = await M.CandidateApplication.aggregate([{ $match: await appScope(req, f) }, { $group: { _id: '$stage', n: { $sum: 1 } } }]);
+  res.json({ stages: (await R.stages(req.org)).map((s) => ({ name: s.name, kind: s.kind, count: rows.find((x) => x._id === s.name)?.n || 0 })), total: rows.reduce((t, x) => t + x.n, 0) });
+});
 
 router.get('/applications', can('recruitmentCandidates'), async (req, res) => {
   const f = {};
