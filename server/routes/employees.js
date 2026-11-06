@@ -1,5 +1,5 @@
 const router = require('express').Router();
-const { Employee, PreviousEmployment, Master, HolidayCalendar, Organization, Counter, User, Session, Notification, AuditLog, FORMER } = require('../models');
+const { Employee, PreviousEmployment, Master, HolidayCalendar, Organization, Counter, User, Session, Notification, AuditLog, LeaveRecord, FORMER } = require('../models');
 const { blindIndex, encrypt, decrypt, maskAadhaar, maskPan } = require('../crypto');
 const { limiters } = require('../ratelimit');
 const { HttpError, bad, auth, allow, audit, onLeaving, isId, esc, paging } = require('../lib');
@@ -229,7 +229,11 @@ const listFilter = async (req) => {
   for (const [k, v] of Object.entries({ departmentId, designationId, locationId, businessUnitId, employeeTypeId })) if (v) { if (!isId(v)) throw bad({ [k]: 'Invalid' }); filter[k] = v; }
   if (managerId) { if (!isId(managerId)) throw bad({ managerId: 'Invalid' }); filter.reportingManagerId = managerId; }
   if (!status) filter.employmentStatus = { $nin: FORMER };
-  else if (status !== 'all') { if (!STATUSES.includes(status)) throw bad({ status: 'Invalid' }); filter.employmentStatus = status; }
+  else if (status === 'exited') filter.employmentStatus = { $in: FORMER };
+  else if (status === 'onleave') {
+    filter.employmentStatus = { $nin: FORMER };
+    filter._id = { $in: await LeaveRecord.distinct('employee', { organizationId: req.org, date: new Date(new Date().toISOString().slice(0, 10)) }) };
+  } else if (status !== 'all') { if (!STATUSES.includes(status)) throw bad({ status: 'Invalid' }); filter.employmentStatus = status; }
   const term = String(q || '').trim().toLowerCase().slice(0, 100);
   if (term) {
     const rx = esc(term);
@@ -257,6 +261,19 @@ router.get('/', allow('super_admin', 'hr_admin', 'manager'), async (req, res) =>
   ]);
   const people = await peopleNames(req.org, items);
   res.json({ items: items.map((e) => view(e, req, names, people)), total, page, pages: Math.max(Math.ceil(total / limit), 1) });
+});
+
+// Headline counts for the list page (within the caller's scope). On leave = has a leave record for today (UTC day).
+router.get('/stats', allow('super_admin', 'hr_admin', 'manager'), async (req, res) => {
+  const base = { organizationId: req.org, ...listScope(req) };
+  const today = new Date(new Date().toISOString().slice(0, 10));
+  const [total, active, exited, leaves] = await Promise.all([
+    Employee.countDocuments(base), Employee.countDocuments({ ...base, employmentStatus: 'active' }),
+    Employee.countDocuments({ ...base, employmentStatus: { $in: FORMER } }),
+    LeaveRecord.distinct('employee', { organizationId: req.org, date: today }),
+  ]);
+  const onLeave = leaves.length ? await Employee.countDocuments({ ...base, _id: { $in: leaves }, employmentStatus: { $nin: FORMER } }) : 0;
+  res.json({ total, active, onLeave, exited });
 });
 
 // Slim list for dropdowns (managers, HR managers) -- no personal data

@@ -164,6 +164,22 @@ describe('employee ids', () => {
     assert.equal((await a.get('/api/employees?q=hr@demohrms')).body.total, 1);
     assert.equal((await a.get('/api/employees?q=.*')).body.total, 0); // regex is escaped
   });
+  test('filters and status tabs narrow the list and match the stats', async () => {
+    const a = await as('hr@demohrms.com');
+    const n = async (qs) => { const r = await a.get('/api/employees?limit=100' + qs); assert.equal(r.status, 200, qs + ' ' + JSON.stringify(r.body)); return r.body; };
+    const all = await n('');
+    const dept = all.items.find((e) => e.department).department;
+    const deptId = (await Employee.findOne({ officialEmail: all.items.find((e) => e.department === dept).officialEmail }).lean()).departmentId;
+    const byDept = await n(`&departmentId=${deptId}`);
+    assert.ok(byDept.total >= 1 && byDept.total <= all.total && byDept.items.every((e) => e.department === dept));
+    const stats = (await a.get('/api/employees/stats')).body;
+    assert.equal((await n('&status=active')).total, stats.active);
+    assert.equal((await n('&status=exited')).total, stats.exited);
+    assert.equal((await n('&status=onleave')).total, stats.onLeave);
+    assert.equal((await n('&status=all')).total, stats.total);
+    assert.equal((await n('&status=exited')).items.every((e) => ['resigned', 'terminated', 'inactive'].includes(e.employmentStatus)), true);
+    assert.equal((await a.get('/api/employees?status=bogus')).status, 400);
+  });
 });
 
 describe('aadhaar / pan', () => {
