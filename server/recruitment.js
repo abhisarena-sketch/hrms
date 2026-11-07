@@ -74,14 +74,23 @@ const issueLink = async (orgId, email, { requisitionId, ms = LINK_MS } = {}) => 
   return t;
 };
 // Exchanges a link for a session. Atomic, so a link can be used once even if two requests race.
+const startSession = async (orgId, email, requisitionId) => {
+  const sid = token();
+  await M.CandidateAccess.create({ organizationId: orgId, email, purpose: 'session', tokenHash: hash(sid), requisitionId, expiresAt: new Date(Date.now() + SESSION_MS) });
+  return { sid, email, requisitionId };
+};
 const redeemLink = async (orgId, t) => {
   const l = t && (await M.CandidateAccess.findOneAndUpdate({ organizationId: orgId, purpose: 'link', tokenHash: hash(String(t)), usedAt: null, expiresAt: { $gt: new Date() } }, { usedAt: new Date() }));
   if (!l) throw new HttpError(400, 'This link is invalid or has expired. Request a new one.');
-  const sid = token();
-  await M.CandidateAccess.create({ organizationId: orgId, email: l.email, purpose: 'session', tokenHash: hash(sid), requisitionId: l.requisitionId, expiresAt: new Date(Date.now() + SESSION_MS) });
-  return { sid, email: l.email, requisitionId: l.requisitionId };
+  await M.CandidateAccount.updateOne({ organizationId: orgId, email: l.email, verifiedAt: null }, { verifiedAt: new Date() }); // opening the emailed link proves the address
+  return startSession(orgId, l.email, l.requisitionId);
 };
-const origin = (req) => `${req.protocol}://${req.get('host')}`;
+// Every candidate link points at the careers host (careers.<org>.<BASE_DOMAIN>); a host that is not under BASE_DOMAIN (local dev) is used as is.
+const origin = (req) => {
+  const host = req.get('host');
+  const careers = /^careers\./.test(host) || !host.split(':')[0].endsWith('.' + require('./tenant').baseDomain());
+  return `${req.protocol}://${careers ? '' : 'careers.'}${host}`;
+};
 
 // ---------- mail (the same SMTP transport the scheduled reports use) ----------
 // Records the message on the application either way; delivery says whether it left (sent), had nowhere to go (not_configured) or failed.
@@ -137,4 +146,4 @@ const moveStage = async (orgId, a, toName, { by, byName, note } = {}) => {
   return true;
 };
 
-module.exports = { loadApplication, moveStage, orgName, EMAIL, phoneKey, stages, FULL, requisitionScope, buildApprovals, canDecide, notifyUser, notifyApprover, issueLink, redeemLink, origin, sendMail, emailCandidate, evaluate, SESSION_MS };
+module.exports = { loadApplication, moveStage, orgName, EMAIL, phoneKey, stages, FULL, requisitionScope, buildApprovals, canDecide, notifyUser, notifyApprover, issueLink, redeemLink, startSession, origin, sendMail, emailCandidate, evaluate, SESSION_MS };

@@ -82,20 +82,43 @@ const JobList: React.FC = () => {
   );
 };
 
-// ---------- sign-in by emailed link ----------
+// ---------- sign up / sign in ----------
+// One login for the whole journey: apply, accept the offer, complete onboarding. The emailed link signs in too (and confirms a new address).
 const EmailGate: React.FC<{ jobId?: string; title: string }> = ({ jobId, title }) => {
-  const [email, setEmail] = useState('');
-  const [state, setState] = useState<{ busy?: boolean; sent?: boolean; error?: string }>({});
-  const send = async (e: React.FormEvent) => {
+  const [mode, setMode] = useState<'in' | 'up' | 'link'>('in');
+  const [f, setF] = useState({ name: '', email: '', password: '' });
+  const [state, setState] = useState<{ busy?: boolean; sent?: boolean; errors?: Row; error?: string }>({});
+  const set = (k: keyof typeof f) => (e: React.ChangeEvent<HTMLInputElement>) => setF({ ...f, [k]: e.target.value });
+  const submit = async (e: React.FormEvent) => {
     e.preventDefault(); setState({ busy: true });
-    try { await api('/careers/access', 'POST', { email, jobId }); setState({ sent: true }); } catch (x) { setState({ error: x instanceof ApiError && x.fields?.email ? x.fields.email : fail(x) }); }
+    try {
+      if (mode === 'in') { await api('/careers/login', 'POST', { email: f.email, password: f.password }); location.reload(); return; }
+      await api(mode === 'up' ? '/careers/signup' : '/careers/access', 'POST', { ...f, jobId }); setState({ sent: true });
+    } catch (x) { setState(x instanceof ApiError && x.fields ? { errors: x.fields } : { error: fail(x) }); }
   };
-  if (state.sent) return <div className={`${card} p-5 text-sm`}><CheckCircle2 className="w-5 h-5 text-emerald-600 mb-2" /><b>Check your email.</b> If <b>{email}</b> is valid, a secure link is on its way. It works once and expires in 24 hours.</div>;
+  if (state.sent) return <div className={`${card} p-5 text-sm`}><CheckCircle2 className="w-5 h-5 text-emerald-600 mb-2" /><b>Check your email.</b> If <b>{f.email}</b> can be used, a secure link is on its way{mode === 'up' ? ' to confirm your address' : ''}. It works once and expires in 24 hours.</div>;
+  const tab = (m: typeof mode, label: string) => <button type="button" onClick={() => { setMode(m); setState({}); }} className={`px-3 py-1.5 rounded-lg text-sm cursor-pointer ${mode === m ? 'bg-brand-600 text-white' : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'}`}>{label}</button>;
+  const err = state.errors || {};
   return (
-    <form onSubmit={send} className={`${card} p-5 space-y-3`}>
-      <div><h2 className="font-semibold">{title}</h2><p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">No password needed. We email you a secure, single-use link.</p></div>
-      <Field label="Email address" error={state.error} required><input type="email" className={inputCls} value={email} onChange={(e) => setEmail(e.target.value)} autoComplete="email" /></Field>
-      <button className={btnPrimary} disabled={state.busy}>Email me a secure link</button>
+    <form onSubmit={submit} className={`${card} p-5 space-y-3`}>
+      <div><h2 className="font-semibold">{title}</h2><div className="flex gap-1 mt-2">{tab('in', 'Sign in')}{tab('up', 'Create account')}{tab('link', 'Email me a link')}</div></div>
+      {mode === 'up' && <Field label="Full name" error={err.name} required><input className={inputCls} value={f.name} onChange={set('name')} autoComplete="name" /></Field>}
+      <Field label="Email address" error={err.email} required><input type="email" className={inputCls} value={f.email} onChange={set('email')} autoComplete="email" /></Field>
+      {mode !== 'link' && <Field label="Password" error={err.password} required><input type="password" className={inputCls} value={f.password} onChange={set('password')} autoComplete={mode === 'up' ? 'new-password' : 'current-password'} /></Field>}
+      {state.error && <p className="text-sm text-rose-600">{state.error}</p>}
+      <button className={btnPrimary} disabled={state.busy}>{mode === 'in' ? 'Sign in' : mode === 'up' ? 'Create account' : 'Email me a secure link'}</button>
+      {mode === 'link' && <p className="text-xs text-slate-500 dark:text-slate-400">Forgot your password? Open the link, then set a new one under My applications.</p>}
+    </form>
+  );
+};
+
+const SetPassword: React.FC = () => {
+  const [pw, setPw] = useState(''), [s, setS] = useState<{ ok?: boolean; error?: string }>({});
+  const save = async (e: React.FormEvent) => { e.preventDefault(); try { await api('/careers/me/password', 'PUT', { password: pw }); setPw(''); setS({ ok: true }); } catch (x) { setS({ error: x instanceof ApiError && x.fields?.password ? x.fields.password : fail(x) }); } };
+  return (
+    <form onSubmit={save} className={`${card} p-4 flex flex-wrap items-end gap-2`}>
+      <Field label="Set or change password" error={s.error}><input type="password" className={inputCls} value={pw} onChange={(e) => setPw(e.target.value)} autoComplete="new-password" /></Field>
+      <button className={btnGhost}>Save password</button>{s.ok && <span className="text-xs text-emerald-600">Saved</span>}
     </form>
   );
 };
@@ -235,6 +258,7 @@ const Portal: React.FC<{ id?: string; submitted: boolean }> = ({ id, submitted }
       <div className="flex items-center justify-between gap-3"><div><h1 className="text-xl font-semibold">My applications</h1><p className="text-xs text-slate-500 dark:text-slate-400">{me.data.email}</p></div><button className={btnGhost} onClick={out}>Sign out</button></div>
       {submitted && <div className="p-3 rounded-lg bg-emerald-50 dark:bg-emerald-500/10 text-emerald-800 dark:text-emerald-300 text-sm">Thanks! Your application was submitted. We emailed you a confirmation.</div>}
       {!id && <OnboardingHub />}
+      {!id && <SetPassword />}
       {!id && <PortalExtras />}
       {id ? <ApplicationView id={id} /> : !me.data.applications.length ? <EmptyState title="No applications yet" action={<button className={btnPrimary} onClick={() => go('/careers')}>Browse jobs</button>} /> : (
         <div className={card}><ul className="divide-y divide-slate-100 dark:divide-slate-800">{me.data.applications.map((a: Row) => (

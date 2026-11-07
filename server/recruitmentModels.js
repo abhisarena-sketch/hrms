@@ -136,5 +136,15 @@ const CandidateAccess = mongoose.model('CandidateAccess', new Schema({
   expiresAt: { type: Date, expires: 0 },
 }, { timestamps: true }).index({ organizationId: 1, email: 1, purpose: 1 }));
 
-module.exports = { JobRequisition, JobApproval, ScreeningQuestion, PipelineStage, CandidateProfile, CandidateApplication, CandidateDocument, ApplicationStageHistory, CandidateAccess,
+// A candidate's sign-up on the careers site. Email is proved by the emailed link (verifiedAt); the same login then covers applying, the offer and onboarding.
+const CandidateAccount = mongoose.model('CandidateAccount', new Schema({
+  organizationId: org,
+  email: { type: String, required: true, lowercase: true, trim: true },
+  name: { type: String, required: true },
+  passwordHash: { type: String, required: true },
+  verifiedAt: Date,
+  failedLogins: { type: Number, default: 0 }, lockedUntil: Date,
+}, { timestamps: true }).index({ organizationId: 1, email: 1 }, { unique: true }));
+
+module.exports = { JobRequisition, JobApproval, ScreeningQuestion, PipelineStage, CandidateProfile, CandidateApplication, CandidateDocument, ApplicationStageHistory, CandidateAccess, CandidateAccount,
   EMPLOYMENT_TYPES, WORK_MODES, PRIORITIES, REQ_STATUSES, FIELD_TYPES, QUESTION_TYPES, DEFAULT_STAGES };

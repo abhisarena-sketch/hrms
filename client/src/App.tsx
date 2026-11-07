@@ -199,7 +199,7 @@ export default function App() {
         {error ? <div className="min-h-screen bg-slate-50 dark:bg-slate-950 flex items-center justify-center p-4"><ErrorState error={error} /></div>
           : !t ? <div className="min-h-screen bg-slate-50 dark:bg-slate-950"><Spinner /></div>
           : t.kind === 'platform' ? <PlatformApp />
-          : location.pathname === '/careers' || location.pathname.startsWith('/careers/') ? <TenantProvider tenant={t}><CareersApp /></TenantProvider> // public career site: no staff sign-in
+          : location.hostname.startsWith('careers.') || location.pathname === '/careers' || location.pathname.startsWith('/careers/') ? <TenantProvider tenant={t}><CareersApp /></TenantProvider> // public career site: no staff sign-in
           : <TenantProvider tenant={t}><AuthProvider><Gate /></AuthProvider></TenantProvider>}
       </UiProvider>
     </ThemeProvider>

@@ -23,7 +23,7 @@ const linkOf = (to) => /token=([\w-]+)/.exec(mailTo(to).at(-1).text)[1];
 // A candidate signed in through the emailed link, exactly as in real use
 const candidate = async (email, host, jobId) => {
   const a = request.agent(app); if (host) a.set('Host', host);
-  assert.equal((await a.post('/api/careers/access').send({ email, jobId })).status, 200);
+  assert.equal((await a.post('/api/careers/signup').send({ email, jobId, name: 'Test Candidate', password: 'Str0ng!Passw0rd' })).status, 200);
   assert.equal((await a.post('/api/careers/access/verify').send({ token: linkOf(email) })).status, 200);
   return a;
 };
@@ -197,22 +197,46 @@ describe('career portal', () => {
     assert.equal((await request(app).post(`/api/careers/jobs/${jobId}/apply`).send(form())).status, 401); // no session
     assert.equal((await request(app).post('/api/careers/access').send({ email: 'nonsense' })).status, 400);
     const a = request.agent(app);
-    const r = await a.post('/api/careers/access').send({ email: 'Alice@Example.com', jobId });
+    const r = await a.post('/api/careers/signup').send({ name: 'Alice', password: 'Str0ng!Passw0rd', email: 'Alice@Example.com', jobId });
     assert.deepEqual(Object.keys(r.body).sort(), ['message', 'ok']); // same answer whether or not they have applied
     const tok = linkOf('alice@example.com');
     assert.equal((await a.post('/api/careers/access/verify').send({ token: 'wrong' })).status, 400);
     assert.equal((await a.post('/api/careers/access/verify').send({ token: tok })).status, 200);
     assert.equal((await request(app).post('/api/careers/access/verify').send({ token: tok })).status, 400, 'a link works once');
     // an expired link is refused
-    await request(app).post('/api/careers/access').send({ email: 'late@example.com' });
+    await request(app).post('/api/careers/signup').send({ name: 'Late', password: 'Str0ng!Passw0rd', email: 'late@example.com' });
     await M.CandidateAccess.updateMany({ email: 'late@example.com' }, { expiresAt: new Date(Date.now() - 1000) });
     assert.equal((await request(app).post('/api/careers/access/verify').send({ token: linkOf('late@example.com') })).status, 400);
     // tokens are stored hashed
     assert.equal(await M.CandidateAccess.countDocuments({ tokenHash: tok }), 0);
     alice = a;
     // links are rate limited per address: the sixth within the hour sends nothing
-    for (let i = 0; i < 7; i++) await request(app).post('/api/careers/access').send({ email: 'spam@example.com' });
+    for (let i = 0; i < 7; i++) await request(app).post('/api/careers/signup').send({ name: 'Spam', password: 'Str0ng!Passw0rd', email: 'spam@example.com' });
     assert.equal(mailTo('spam@example.com').length, 5);
+  });
+
+  test('sign-up and password login: unverified refused, wrong password generic, locks, link only for known addresses', async () => {
+    const PWD = 'Str0ng!Passw0rd', body = { name: 'Dev', password: PWD, email: 'dev@example.com' };
+    assert.equal((await request(app).post('/api/careers/signup').send({ ...body, password: 'weak' })).status, 400);
+    assert.equal((await request(app).post('/api/careers/signup').send(body)).status, 200);
+    assert.equal((await request(app).post('/api/careers/login').send({ email: body.email, password: PWD })).status, 403, 'email not confirmed yet');
+    const a = request.agent(app);
+    assert.equal((await a.post('/api/careers/access/verify').send({ token: linkOf(body.email) })).status, 200); // confirms and signs in
+    assert.equal((await a.get('/api/careers/me')).status, 200);
+    const b = request.agent(app);
+    assert.equal((await b.post('/api/careers/login').send({ email: body.email, password: PWD })).status, 200);
+    assert.equal((await b.get('/api/careers/me')).status, 200);
+    assert.equal((await request(app).post('/api/careers/login').send({ email: body.email, password: 'Wrong!Passw0rd' })).status, 401);
+    assert.equal((await request(app).post('/api/careers/login').send({ email: 'nobody@example.com', password: PWD })).status, 401);
+    assert.equal((await b.put('/api/careers/me/password').send({ password: 'New!Passw0rdXyz' })).status, 200);
+    assert.equal((await request(app).post('/api/careers/login').send({ email: body.email, password: 'New!Passw0rdXyz' })).status, 200);
+    // a link is sent only to an address that has an account
+    await request(app).post('/api/careers/access').send({ email: 'stranger@example.com' });
+    assert.equal(mailTo('stranger@example.com').length, 0);
+    // the candidate host serves candidate APIs only
+    const h = request(app).get('/api/auth/me').set('Host', 'careers.rlc.hrms.workfonic.com');
+    assert.equal((await h).status, 404);
+    assert.equal((await request(app).get('/api/careers/jobs').set('Host', 'careers.rlc.hrms.workfonic.com')).status, 200);
   });
 
   test('applying: validation, knockout flagging, confirmation mail, one application per job', async () => {

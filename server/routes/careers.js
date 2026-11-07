@@ -10,6 +10,8 @@ const H = require('../hiringConfig');
 const storage = require('../storage');
 const X = require('../interviewModels');
 const I = require('../interviews');
+const bcrypt = require('bcryptjs');
+const SEC = require('../security');
 const { hash } = require('../crypto');
 const { limiters } = require('../ratelimit');
 const { HttpError, bad, cookieOpts, readCookie, isId, esc, paging } = require('../lib');
@@ -54,25 +56,57 @@ router.get('/jobs/:id', async (req, res) => {
     questions: qs.map((q) => ({ id: q._id, text: q.text, type: q.type, options: q.type === 'yes_no' ? ['Yes', 'No'] : q.options, required: q.required })) });
 });
 
-// ---------- passwordless access ----------
-// Always answers the same way, so it cannot be used to discover who has applied. At most 5 links per address per hour.
-router.post('/access', limiters.careersAccess, async (req, res) => {
-  const email = String(req.body.email || '').trim().toLowerCase();
-  if (!R.EMAIL.test(email) || email.length > 200) throw bad({ email: 'Enter a valid email address' });
-  const requisitionId = isId(req.body.jobId) && (await published(req.body.jobId)) ? req.body.jobId : undefined;
-  const recent = await M.CandidateAccess.countDocuments({ email, purpose: 'link', createdAt: { $gt: new Date(Date.now() - 3600e3) } });
-  if (recent < 5) {
-    const t = await R.issueLink(req.org, email, { requisitionId });
-    await R.sendMail(email, 'Your secure access link', `Here is your secure link: ${R.origin(req)}/careers/access?token=${t}\n\nIt works once and expires in 24 hours. If you did not ask for it, ignore this email.`);
+// ---------- sign-up and sign-in ----------
+// A candidate signs up once (name, email, password) and proves the address with an emailed link. The same login then covers applying,
+// the offer and onboarding. The emailed link also signs in, so it doubles as "forgot password" (set a new one under My applications).
+// Every answer below is the same whether or not the address is known, so none of it can be used to discover who has an account.
+const DUMMY = bcrypt.hashSync('not-a-real-password', 10); // keeps timing similar for unknown emails
+const emailOf = (v) => { const e = String(v || '').trim().toLowerCase(); if (!R.EMAIL.test(e) || e.length > 200) throw bad({ email: 'Enter a valid email address' }); return e; };
+const passwordOf = async (req, v) => { const why = SEC.problem(v, await SEC.get(req.org)); if (why) throw bad({ password: why }); return bcrypt.hash(v, 10); };
+const jobOf = async (v) => (isId(v) && (await published(v)) ? v : undefined);
+const signedIn = (res, s) => { res.cookie(CSID, s.sid, { ...cookieOpts(), maxAge: R.SESSION_MS, path: '/api/careers' }); return res.json({ email: s.email, jobId: s.requisitionId }); };
+// At most 5 links per address per hour
+const mailLink = async (req, email, requisitionId, subject, intro) => {
+  if ((await M.CandidateAccess.countDocuments({ email, purpose: 'link', createdAt: { $gt: new Date(Date.now() - 3600e3) } })) >= 5) return;
+  const t = await R.issueLink(req.org, email, { requisitionId });
+  await R.sendMail(email, subject, `${intro}: ${R.origin(req)}/careers/access?token=${t}\n\nIt works once and expires in 24 hours. If you did not ask for it, ignore this email.`);
+};
+
+router.post('/signup', limiters.careersAccess, async (req, res) => {
+  const email = emailOf(req.body.email), name = clip(req.body.name, 100);
+  if (!name) throw bad({ name: 'Enter your name' });
+  const passwordHash = await passwordOf(req, req.body.password), requisitionId = await jobOf(req.body.jobId);
+  if (await M.CandidateAccount.exists({ organizationId: req.org, email })) await mailLink(req, email, requisitionId, 'Your secure sign-in link', 'You already have an account. Sign in with this link, then set a new password under My applications if you forgot it');
+  else {
+    await M.CandidateAccount.create({ organizationId: req.org, email, name, passwordHash });
+    await mailLink(req, email, requisitionId, 'Confirm your email', `Welcome, ${name}. Confirm your email address and sign in with this link`);
   }
-  res.json({ ok: true, message: 'If that address is valid, a secure link is on its way. It works once and expires in 24 hours.' });
+  res.json({ ok: true, message: 'Check your email. Open the link we sent to confirm your address and sign in.' });
 });
 
-router.post('/access/verify', limiters.careersAccess, async (req, res) => {
-  const s = await R.redeemLink(req.org, req.body.token);
-  res.cookie(CSID, s.sid, { ...cookieOpts(), maxAge: R.SESSION_MS, path: '/api/careers' });
-  res.json({ email: s.email, jobId: s.requisitionId });
+router.post('/login', limiters.login, async (req, res) => {
+  const email = String(req.body.email || '').trim().toLowerCase(), pw = String(req.body.password || '');
+  const a = await M.CandidateAccount.findOne({ organizationId: req.org, email });
+  const sec = await SEC.get(req.org);
+  const locked = a?.lockedUntil && a.lockedUntil > new Date();
+  const ok = await bcrypt.compare(pw, a?.passwordHash || DUMMY);
+  if (!a || locked || !ok) {
+    if (a && !locked) { a.failedLogins += 1; if (a.failedLogins >= sec.maxFailedAttempts) { a.lockedUntil = new Date(Date.now() + sec.lockMinutes * 60e3); a.failedLogins = 0; } await a.save(); }
+    throw new HttpError(401, 'Invalid email or password');
+  }
+  if (!a.verifiedAt) throw new HttpError(403, 'Confirm your email first. Use the link we sent when you signed up.');
+  a.failedLogins = 0; await a.save();
+  signedIn(res, await R.startSession(req.org, email));
 });
+
+// Emailed sign-in link: only for an address that has an account or has applied. The answer never says which.
+router.post('/access', limiters.careersAccess, async (req, res) => {
+  const email = emailOf(req.body.email);
+  if ((await M.CandidateAccount.exists({ organizationId: req.org, email })) || (await M.CandidateProfile.exists({ organizationId: req.org, email }))) await mailLink(req, email, await jobOf(req.body.jobId), 'Your secure access link', 'Here is your secure link');
+  res.json({ ok: true, message: 'If that address has an account, a secure link is on its way. It works once and expires in 24 hours.' });
+});
+
+router.post('/access/verify', limiters.careersAccess, async (req, res) => signedIn(res, await R.redeemLink(req.org, req.body.token)));
 
 router.post('/access/logout', async (req, res) => {
   const sid = readCookie(req, CSID);
@@ -88,6 +122,14 @@ const candidate = async (req, _res, next) => {
   req.candidate = { email: s.email };
   next();
 };
+
+// Sets (or resets) the password for the signed-in address. Signing in by emailed link is the proof, so this is also "forgot password".
+router.put('/me/password', candidate, async (req, res) => {
+  const passwordHash = await passwordOf(req, req.body.password), email = req.candidate.email;
+  const p = await M.CandidateProfile.findOne({ organizationId: req.org, email }).select('name').lean();
+  await M.CandidateAccount.updateOne({ organizationId: req.org, email }, { $set: { passwordHash, verifiedAt: new Date(), failedLogins: 0, lockedUntil: null }, $setOnInsert: { name: p?.name || email } }, { upsert: true });
+  res.json({ ok: true });
+});
 
 // ---------- applying ----------
 const URL_RE = /^https?:\/\/[^\s]{3,300}$/i;

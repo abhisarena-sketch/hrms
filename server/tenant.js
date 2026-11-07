@@ -32,7 +32,8 @@ const parseHost = (hostname) => {
   if (host.endsWith('.' + base)) {
     const label = host.slice(0, -(base.length + 1));
     if (label === PLATFORM_SUB) return { kind: 'platform' };
-    return subdomainProblem(label) ? { kind: 'unknown' } : { kind: 'tenant', sub: label };
+    const sub = label.startsWith('careers.') ? label.slice(8) : label; // careers.<sub>.<BASE_DOMAIN> is the same organization's candidate site
+    return subdomainProblem(sub) ? { kind: 'unknown' } : { kind: 'tenant', sub, careers: sub !== label };
   }
   const d = devDefault();
   return d ? { kind: 'tenant', sub: d } : { kind: 'unknown' };
@@ -43,6 +44,7 @@ const resolveTenant = async (req, _res, next) => {
   const h = parseHost(req.hostname);
   if (h.kind === 'platform') { req.tenant = { kind: 'platform' }; return scope.run({ kind: 'platform' }, next); }
   if (h.kind === 'unknown') throw new HttpError(404, 'Organization not found');
+  if (h.careers && !/^\/(careers|tenant)(\/|$)/.test(req.path)) throw new HttpError(404, 'Not found'); // the candidate host serves candidate APIs only, never staff ones
   const org = await scope.system(() => Organization.findOne({ subdomain: h.sub }).lean());
   if (!org) throw new HttpError(404, 'Organization not found');
   if (org.status === 'inactive') throw new HttpError(403, 'This organization is currently inactive.');

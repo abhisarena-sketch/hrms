@@ -27,7 +27,7 @@ const mailTo = (to) => sent.filter((m) => m.to === to);
 const linkOf = (to) => /token=([\w-]+)/.exec(mailTo(to).at(-1).text)[1];
 const candidate = async (email) => {
   const a = request.agent(app);
-  assert.equal((await a.post('/api/careers/access').send({ email })).status, 200);
+  assert.equal((await a.post('/api/careers/signup').send({ email, name: 'Test Candidate', password: 'Str0ng!Passw0rd' })).status, 200);
   assert.equal((await a.post('/api/careers/access/verify').send({ token: linkOf(email) })).status, 200);
   return a;
 };
