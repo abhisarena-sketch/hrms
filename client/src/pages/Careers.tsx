@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { ArrowLeft, Briefcase, CheckCircle2, MapPin, Moon, Plus, Sun, Trash2 } from 'lucide-react';
+import { ArrowLeft, ArrowRight, Briefcase, CheckCircle2, Eye, EyeOff, Lock, Mail, MailCheck, MapPin, Moon, Plus, Sun, Trash2, User } from 'lucide-react';
 import { api, ApiError, fmtDate, fmtDateTime, fmtSize, qs, readFile } from '../api';
 import { useTheme } from '../context/ThemeContext';
 import { useTenant } from '../context/TenantContext';
@@ -84,11 +84,18 @@ const JobList: React.FC = () => {
 
 // ---------- sign up / sign in ----------
 // One login for the whole journey: apply, accept the offer, complete onboarding. The emailed link signs in too (and confirms a new address).
+const AUTH_VIDEO = 'https://d8j0ntlcm91z4.cloudfront.net/user_38xzZboKViGWJOttwIXH07lWA1P/hf_20260809_012548_ef22562c-c0ae-4816-ad9d-f8922af4e6a7.mp4';
+const STEPS = ['Apply to open roles', 'Accept your offer online', 'Complete onboarding'];
+const iconInput = 'w-full pl-10 pr-3 py-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-white/80 dark:bg-slate-900/60 text-sm text-slate-900 dark:text-slate-100 placeholder:text-slate-400 outline-none transition focus:border-brand-500 focus:ring-4 focus:ring-brand-500/15';
+
 const EmailGate: React.FC<{ jobId?: string; title: string }> = ({ jobId, title }) => {
+  const t = useTenant();
   const [mode, setMode] = useState<'in' | 'up' | 'link'>('in');
   const [f, setF] = useState({ name: '', email: '', password: '' });
+  const [show, setShow] = useState(false);
   const [state, setState] = useState<{ busy?: boolean; sent?: boolean; errors?: Row; error?: string }>({});
   const set = (k: keyof typeof f) => (e: React.ChangeEvent<HTMLInputElement>) => setF({ ...f, [k]: e.target.value });
+  const to = (m: typeof mode) => { setMode(m); setState({}); };
   const submit = async (e: React.FormEvent) => {
     e.preventDefault(); setState({ busy: true });
     try {
@@ -96,19 +103,57 @@ const EmailGate: React.FC<{ jobId?: string; title: string }> = ({ jobId, title }
       await api(mode === 'up' ? '/careers/signup' : '/careers/access', 'POST', { ...f, jobId }); setState({ sent: true });
     } catch (x) { setState(x instanceof ApiError && x.fields ? { errors: x.fields } : { error: fail(x) }); }
   };
-  if (state.sent) return <div className={`${card} p-5 text-sm`}><CheckCircle2 className="w-5 h-5 text-emerald-600 mb-2" /><b>Check your email.</b> If <b>{f.email}</b> can be used, a secure link is on its way{mode === 'up' ? ' to confirm your address' : ''}. It works once and expires in 24 hours.</div>;
-  const tab = (m: typeof mode, label: string) => <button type="button" onClick={() => { setMode(m); setState({}); }} className={`px-3 py-1.5 rounded-lg text-sm cursor-pointer ${mode === m ? 'bg-brand-600 text-white' : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'}`}>{label}</button>;
   const err = state.errors || {};
+  const field = (label: string, key: keyof typeof f, Icon: React.ElementType, o: { type?: string; auto: string; hint?: string }) => (
+    <Field label={label} error={err[key]} hint={o.hint}>
+      <span className="relative block">
+        <Icon className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+        <input type={key === 'password' && show ? 'text' : o.type || 'text'} className={`${iconInput} ${key === 'password' ? 'pr-11' : ''}`} value={f[key]} onChange={set(key)} autoComplete={o.auto} required />
+        {key === 'password' && <button type="button" onClick={() => setShow(!show)} aria-label={show ? 'Hide password' : 'Show password'} className="absolute right-2 top-1/2 -translate-y-1/2 p-1.5 rounded-lg text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 cursor-pointer">{show ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}</button>}
+      </span>
+    </Field>
+  );
   return (
-    <form onSubmit={submit} className={`${card} p-5 space-y-3`}>
-      <div><h2 className="font-semibold">{title}</h2><div className="flex gap-1 mt-2">{tab('in', 'Sign in')}{tab('up', 'Create account')}{tab('link', 'Email me a link')}</div></div>
-      {mode === 'up' && <Field label="Full name" error={err.name} required><input className={inputCls} value={f.name} onChange={set('name')} autoComplete="name" /></Field>}
-      <Field label="Email address" error={err.email} required><input type="email" className={inputCls} value={f.email} onChange={set('email')} autoComplete="email" /></Field>
-      {mode !== 'link' && <Field label="Password" error={err.password} required><input type="password" className={inputCls} value={f.password} onChange={set('password')} autoComplete={mode === 'up' ? 'new-password' : 'current-password'} /></Field>}
-      {state.error && <p className="text-sm text-rose-600">{state.error}</p>}
-      <button className={btnPrimary} disabled={state.busy}>{mode === 'in' ? 'Sign in' : mode === 'up' ? 'Create account' : 'Email me a secure link'}</button>
-      {mode === 'link' && <p className="text-xs text-slate-500 dark:text-slate-400">Forgot your password? Open the link, then set a new one under My applications.</p>}
-    </form>
+    <div className={`${card} overflow-hidden grid lg:grid-cols-5 careers-rise max-w-4xl mx-auto w-full`}>
+      <style>{`@keyframes careers-rise{from{opacity:0;transform:translateY(12px)}to{opacity:1;transform:none}}.careers-rise{animation:careers-rise .5s cubic-bezier(.22,1,.36,1) both}@media (prefers-reduced-motion:reduce){.careers-rise{animation:none}}`}</style>
+      {/* brand panel: looping video over a gradient, so it still looks right if the video cannot load */}
+      <aside className="lg:col-span-2 relative min-h-[11rem] lg:min-h-[32rem] text-white overflow-hidden bg-gradient-to-br from-brand-700 via-brand-900 to-slate-950">
+        <video className="absolute inset-0 w-full h-full object-cover opacity-70 motion-reduce:hidden" src={AUTH_VIDEO} autoPlay muted loop playsInline preload="metadata" aria-hidden="true" />
+        <div className="absolute inset-0 bg-gradient-to-t from-slate-950/85 via-slate-950/40 to-slate-950/20" />
+        <div className="relative h-full p-6 lg:p-8 flex flex-col justify-between gap-6">
+          <div className="flex items-center gap-2.5"><span className="w-9 h-9 rounded-xl bg-white/15 backdrop-blur ring-1 ring-white/25 font-bold flex items-center justify-center">{t?.code?.[0] || 'R'}</span><span className="text-sm font-medium text-white/90">{t?.name}</span></div>
+          <div>
+            <h2 className="text-2xl lg:text-3xl font-semibold tracking-tight leading-tight">One login.<br />From first look to first day.</h2>
+            <ul className="mt-5 space-y-2.5 hidden sm:block">{STEPS.map((x, i) => <li key={x} className="flex items-center gap-3 text-sm text-white/85"><span className="w-6 h-6 shrink-0 rounded-full bg-white/15 ring-1 ring-white/25 text-xs flex items-center justify-center">{i + 1}</span>{x}</li>)}</ul>
+          </div>
+        </div>
+      </aside>
+      <div className="lg:col-span-3 p-6 sm:p-8 lg:p-10 flex flex-col justify-center">
+        {state.sent ? (
+          <div className="text-center max-w-sm mx-auto py-6">
+            <span className="mx-auto w-12 h-12 rounded-full bg-emerald-50 dark:bg-emerald-500/10 flex items-center justify-center"><MailCheck className="w-6 h-6 text-emerald-600" /></span>
+            <h2 className="mt-4 text-lg font-semibold">Check your email</h2>
+            <p className="mt-1.5 text-sm text-slate-500 dark:text-slate-400">If <b className="text-slate-700 dark:text-slate-200">{f.email}</b> can be used, a secure link is on its way{mode === 'up' ? ' to confirm your address' : ''}. It works once and expires in 24 hours.</p>
+            <button className={`${btnGhost} mt-4`} onClick={() => setState({})}>Use a different email</button>
+          </div>
+        ) : (
+          <form onSubmit={submit} className="space-y-4 w-full max-w-md mx-auto" noValidate>
+            <div><h2 className="text-xl font-semibold tracking-tight">{mode === 'up' ? 'Create your account' : mode === 'link' ? 'Get a secure link' : 'Welcome back'}</h2><p className="text-sm text-slate-500 dark:text-slate-400 mt-1">{mode === 'link' ? 'We will email a one-time link that signs you in. Use it to reset a forgotten password.' : title}</p></div>
+            {mode !== 'link' && <div role="tablist" className="grid grid-cols-2 p-1 rounded-xl bg-slate-100 dark:bg-slate-800/70">{([['in', 'Sign in'], ['up', 'Create account']] as const).map(([m, l]) => <button key={m} type="button" role="tab" aria-selected={mode === m} onClick={() => to(m)} className={`py-2 rounded-lg text-sm font-medium cursor-pointer transition ${mode === m ? 'bg-white dark:bg-slate-900 shadow-sm text-slate-900 dark:text-white' : 'text-slate-500 hover:text-slate-700 dark:hover:text-slate-200'}`}>{l}</button>)}</div>}
+            {mode === 'up' && field('Full name', 'name', User, { auto: 'name' })}
+            {field('Email address', 'email', Mail, { type: 'email', auto: 'email' })}
+            {mode !== 'link' && field('Password', 'password', Lock, { auto: mode === 'up' ? 'new-password' : 'current-password', hint: mode === 'up' ? 'At least 9 characters with upper and lower case letters and a symbol.' : undefined })}
+            {state.error && <p className="text-sm text-rose-600 dark:text-rose-400 rounded-lg bg-rose-50 dark:bg-rose-500/10 px-3 py-2" role="alert">{state.error}</p>}
+            <button className={`${btnPrimary} w-full justify-center py-3 rounded-xl`} disabled={state.busy}>{state.busy ? 'Please wait…' : mode === 'in' ? 'Sign in' : mode === 'up' ? 'Create account' : 'Email me a secure link'}<ArrowRight className="w-4 h-4" /></button>
+            <p className="text-center text-xs text-slate-500 dark:text-slate-400">
+              {mode === 'in' && <>Forgot your password? <button type="button" className="text-brand-600 dark:text-brand-400 font-medium cursor-pointer hover:underline" onClick={() => to('link')}>Email me a link</button></>}
+              {mode === 'up' && 'We will email you a link to confirm your address.'}
+              {mode === 'link' && <button type="button" className="text-brand-600 dark:text-brand-400 font-medium cursor-pointer hover:underline" onClick={() => to('in')}>Back to sign in</button>}
+            </p>
+          </form>
+        )}
+      </div>
+    </div>
   );
 };
 
@@ -228,7 +273,7 @@ const JobPage: React.FC<{ id: string; apply: boolean }> = ({ id, apply }) => {
       </div>
       {applied ? <div className={`${card} p-5 text-sm`}>You applied on {fmtDate(applied.appliedAt)}. <button className="text-brand-600 underline cursor-pointer" onClick={() => go(`/careers/portal/${applied.id}`)}>Track your application</button></div>
         : me.data ? <ApplyForm job={j} email={me.data.email} />
-        : <EmailGate jobId={id} title={apply ? 'Your link has expired — get a new one' : 'Apply for this job'} />}
+        : <EmailGate jobId={id} title={apply ? "Your link has expired. Sign in, or get a new one." : "Sign in or create an account to apply for this job."} />}
     </div>
   );
 };
@@ -243,7 +288,7 @@ const Access: React.FC<{ token: string }> = ({ token }) => {
     redeemed.get(token)!.then((r) => { if (live) { history.replaceState(null, '', '/careers'); go(r.jobId ? `/careers/jobs/${r.jobId}` : '/careers/portal'); } }, (x) => live && setErr(fail(x)));
     return () => { live = false; };
   }, [token]);
-  return err ? <div className="space-y-4 max-w-md"><ErrorState error={err} /><EmailGate title="Get a new secure link" /></div> : <Spinner label="Signing you in…" />;
+  return err ? <div className="space-y-4"><ErrorState error={err} /><EmailGate title="That link has expired or was already used. Sign in, or get a new one." /></div> : <Spinner label="Signing you in…" />;
 };
 
 // ---------- the candidate's own portal ----------
@@ -251,7 +296,7 @@ const Portal: React.FC<{ id?: string; submitted: boolean }> = ({ id, submitted }
   const me = useAsync(() => api<Row>('/careers/me').catch((x) => { if (x instanceof ApiError && x.status === 401) return null; throw x; }), [id]);
   if (me.loading) return <Spinner />;
   if (me.error) return <ErrorState error={me.error} onRetry={me.reload} />;
-  if (!me.data) return <div className="max-w-md space-y-3"><h1 className="text-xl font-semibold">My applications</h1><EmailGate title="Sign in with your email" /></div>;
+  if (!me.data) return <div className="space-y-3"><h1 className="text-xl font-semibold">My applications</h1><EmailGate title="Track your applications, accept offers and complete onboarding." /></div>;
   const out = async () => { await api('/careers/access/logout', 'POST').catch(() => {}); go('/careers'); };
   return (
     <div className="space-y-5">
