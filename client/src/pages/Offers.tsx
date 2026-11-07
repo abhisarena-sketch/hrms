@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Download } from 'lucide-react';
+import { Download, FileSignature } from 'lucide-react';
 import { api, ApiError, fmtDate, fmtDateTime, isoDate, qs } from '../api';
 import { useAuth } from '../context/AuthContext';
 import {
@@ -161,11 +161,11 @@ export const OffersPage: React.FC = () => {
   const templates = useAsync(() => api<Row>('/offers/templates'), []);
   return (
     <div className="space-y-4">
-      <PageHeader title="Offers" subtitle="Prepare, approve and send offers" actions={<><button className={tab === 'offers' ? btnPrimary : btnGhost} onClick={() => setTab('offers')}>Offers</button><button className={tab === 'templates' ? btnPrimary : btnGhost} onClick={() => setTab('templates')}>Templates</button></>} />
+      <PageHeader icon={<FileSignature className="w-7 h-7" />} title="Offers" subtitle="Prepare, approve and send offers" actions={<><button className={tab === 'offers' ? btnPrimary : btnGhost} onClick={() => setTab('offers')}>Offers</button><button className={tab === 'templates' ? btnPrimary : btnGhost} onClick={() => setTab('templates')}>Templates</button></>} />
       {!!pend.data?.items.length && <div className="p-3 rounded-lg bg-amber-50 dark:bg-amber-500/10 border border-amber-200 dark:border-amber-500/30 text-sm"><b>Waiting for your approval:</b> {pend.data.items.map((p: Row) => <button key={p.id} className="underline mr-3 cursor-pointer" onClick={() => setOpen(p.offerId)}>{p.candidate} · {p.jobTitle} ({p.stage}{p.reason === 'over_budget' ? ', over budget' : ''})</button>)}</div>}
       {tab === 'offers' ? (<>
         <FilterSelect label="All statuses" value={status} onChange={setStatus} options={['draft', 'pending_approval', 'approved', 'sent', 'viewed', 'negotiation_requested', 'accepted', 'declined', 'expired', 'withdrawn'].map((s) => ({ value: s, label: L(s) }))} />
-        {list.loading && !list.data ? <Spinner /> : list.error ? <ErrorState error={list.error} onRetry={list.reload} /> : !list.data!.items.length ? <EmptyState title="No offers yet" hint="Select a candidate in the pipeline, then choose Prepare offer." /> : (
+        {list.loading && !list.data ? <Spinner /> : list.error ? <ErrorState error={list.error} onRetry={list.reload} /> : !list.data!.items.length ? <EmptyState title="No offers yet" hint="Select a candidate on the job's hiring flow, then choose Prepare offer." /> : (
           <div className={`${card} overflow-x-auto`}><table className="w-full text-sm"><Th cols={['Candidate', 'Role', 'Total / year', 'Version', 'Status', 'Updated']} />
             <tbody className="divide-y divide-slate-100 dark:divide-slate-800">{list.data!.items.map((x: Row) => (
               <tr key={x.id} className="hover:bg-slate-50 dark:hover:bg-slate-800/50 cursor-pointer" onClick={() => setOpen(x.id)}>

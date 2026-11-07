@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { ArrowLeft, Briefcase, CheckCircle2, Clock, Plus, Users } from 'lucide-react';
+import { ArrowLeft, Briefcase, CheckCircle2, Clock, FileText, Plus, Users } from 'lucide-react';
 import { api, ApiError, fmtDate, fmtDateTime, isoDate, qs } from '../api';
 import { useAuth } from '../context/AuthContext';
 import {
@@ -74,7 +74,7 @@ export const RequisitionsPage: React.FC<{ id?: string }> = ({ id }) => {
   const counts: Record<string, number> = { '': Object.values(st).reduce((t: number, n) => t + (n as number), 0), draft: st.draft || 0, pending_approval: st.pending_approval || 0, jobs: approved, rejected: st.rejected || 0 };
   return (
     <div className="space-y-5">
-      <PageHeader title="Requisitions" subtitle="Raise a hiring request. Once every approver signs off, a job opening is created for it automatically." actions={can('requisitionCreate') ? <button className={btnPrimary} onClick={() => setForm(true)}><Plus className="w-4 h-4" />Raise requisition</button> : undefined} />
+      <PageHeader icon={<FileText className="w-7 h-7" />} title="Requisitions" subtitle="Raise a hiring request. Once every approver signs off, a job opening is created for it automatically." actions={can('requisitionCreate') ? <button className={btnPrimary} onClick={() => setForm(true)}><Plus className="w-4 h-4" />Raise requisition</button> : undefined} />
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
         <Tile label="Total requisitions" value={counts['']} icon={<Briefcase className="w-5 h-5" />} tone="bg-brand-50 text-brand-600 dark:bg-brand-500/10" />
         <Tile label="Awaiting approval" value={counts.pending_approval} icon={<Clock className="w-5 h-5" />} tone="bg-amber-50 text-amber-600 dark:bg-amber-500/10" />
@@ -167,33 +167,7 @@ const RequisitionDetail: React.FC<{ id: string }> = ({ id }) => {
   );
 };
 
-// ---------- pipeline and candidate database ----------
-const Card: React.FC<{ a: Row; onOpen: () => void }> = ({ a, onOpen }) => (
-  <button onClick={onOpen} className="w-full text-left p-2.5 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 hover:border-brand-400 cursor-pointer">
-    <div className="text-sm font-medium truncate">{a.name}</div><div className="text-xs text-slate-500 truncate">{a.job}</div>
-    <div className="flex items-center justify-between mt-1 text-[11px] text-slate-400"><span>{fmtDate(a.stageChangedAt)}</span><span className="flex gap-1">{a.knockoutFailed && <span className="text-rose-600" title="Failed a knockout question">⚑</span>}{a.duplicate && <span className="text-amber-600" title="Possible duplicate">⧉</span>}</span></div>
-  </button>
-);
-
-export const PipelinePage: React.FC<{ initialReq?: string }> = ({ initialReq = '' }) => {
-  const [req, setReq] = useState(initialReq);
-  const reqs = useAsync(() => api<Row>('/recruitment/requisitions?jobs=true&limit=100'), []);
-  const board = useAsync(() => api<Row>('/recruitment/pipeline' + qs({ requisitionId: req })), [req]);
-  return (
-    <div className="space-y-4">
-      <PageHeader title="Candidate Pipeline" subtitle="Open a card to review, move or reject a candidate" actions={<FilterSelect label="All jobs" value={req} onChange={setReq} options={(reqs.data?.items || []).filter((r: Row) => r.applications).map((r: Row) => ({ value: r.id, label: `${r.jobCode} ${r.title}` }))} />} />
-      {board.loading && !board.data ? <Spinner /> : board.error ? <ErrorState error={board.error} onRetry={board.reload} /> : (
-        <div className="flex gap-3 overflow-x-auto pb-3">
-          {board.data!.columns.map((c: Row) => (
-            <div key={c.stage} className="w-64 shrink-0 rounded-xl bg-slate-100 dark:bg-slate-800/50 p-2">
-              <div className="flex items-center justify-between px-1 mb-2"><span className="text-sm font-semibold">{c.stage}</span><span className="text-xs text-slate-500">{c.total}</span></div>
-              <div className="space-y-2">{c.items.map((a: Row) => <Card key={a.id} a={a} onOpen={() => go(`application/${a.id}`)} />)}{c.total > c.items.length && <p className="text-xs text-slate-500 px-1">+{c.total - c.items.length} more — search under Candidates</p>}</div>
-            </div>))}
-        </div>)}
-    </div>
-  );
-};
-
+// ---------- candidate database ----------
 export const CandidatesPage: React.FC = () => {
   const [f, setF] = useState({ q: '', duplicates: '' });
   const [page, setPage] = useState(1);
@@ -202,7 +176,7 @@ export const CandidatesPage: React.FC = () => {
   const list = useAsync(() => api<Row>('/recruitment/candidates' + qs({ q: dq, duplicates: f.duplicates, page })), [dq, f.duplicates, page]);
   return (
     <div className="space-y-4">
-      <PageHeader title="Candidate Database" subtitle="Every person who has applied, with their application history" />
+      <PageHeader icon={<Users className="w-7 h-7" />} title="Candidate Database" subtitle="Every person who has applied, with their application history" />
       <div className="flex flex-wrap gap-2">
         <SearchBox label="Search candidates" value={f.q} onChange={(q) => { setF({ ...f, q }); setPage(1); }} />
         <FilterSelect label="All candidates" value={f.duplicates} onChange={(duplicates) => { setF({ ...f, duplicates }); setPage(1); }} options={[{ value: 'true', label: 'Possible duplicates only' }]} />

@@ -22,7 +22,7 @@ import { ShiftsPage } from './pages/Shifts';
 import { ShiftAssignmentPage } from './pages/ShiftAssignment';
 import { ShiftCalendarPage } from './pages/ShiftCalendar';
 import { AttendanceLockPage } from './pages/AttendanceLock';
-import { ApplyLeavePage, LeaveApprovalsPage, LeaveBalancePage, LeaveCalendarPage, MyRequestsPage } from './pages/Leave';
+import { LeaveApprovalsPage, LeaveBalancePage, LeaveCalendarPage } from './pages/Leave';
 import { LeaveManagePage, LeavePoliciesPage } from './pages/LeaveAdmin';
 import { SeparationPage } from './pages/Separation';
 import { SeparationSettingsPage } from './pages/SeparationSettings';
@@ -39,7 +39,7 @@ import { PayrollInputsPage } from './pages/PayrollInputs';
 import { PayrollDashboardPage, PayrollHistoryPage, PayrollPeriodsPage, PayrollProcessPage, PayrollReportsPage } from './pages/Payroll';
 import { FnfCasePage, FnfPage, MyFnfPage } from './pages/Fnf';
 import { CareersApp } from './pages/Careers';
-import { CandidatesPage, PipelinePage, RequisitionsPage } from './pages/Recruitment';
+import { CandidatesPage, RequisitionsPage } from './pages/Recruitment';
 import { ApplicationPage, JobsPage } from './pages/Jobs';
 import { InterviewsPage } from './pages/Interviews';
 import { OffersPage } from './pages/Offers';
@@ -66,7 +66,7 @@ const SOON: Record<string, string> = {
 const PERM_ROUTES: Record<string, string> = { hierarchy: 'orgStructure', 'attendance-config': 'attendanceConfig', 'leave-config': 'leaveConfig', 'approval-workflows': 'approvalWorkflows', shifts: 'shiftManagement', 'shift-assignment': 'shiftManagement', 'attendance-lock': 'attendanceLock', 'leave-policies': 'leavePolicy', 'leave-manage': 'leaveManage',
   integrations: 'attendanceIntegration', 'integration-logs': 'attendanceIntegration', 'employee-mapping': 'attendanceIntegration', 'unmapped-records': 'attendanceIntegration', 'import-attendance': 'attendanceIntegration', 'scheduled-reports': 'reportSchedule',
   'ctc-components': 'ctcConfig', 'minimum-wage': 'ctcConfig', 'formula-builder': 'ctcConfig', 'calculation-preview': 'ctcCalculate', 'ctc-assignment': 'ctcAssign',
-  onboarding: 'onboardingView', 'onboarding-setup': 'onboardingManage', 'hiring-config': 'hiringConfig', 'email-settings': 'systemSettings', 'security-settings': 'systemSettings', 'website-feed': 'hiringConfig', interviews: 'interviewManage', offers: 'offerManage', recruitment: 'recruitmentView', jobs: 'recruitmentView', application: 'recruitmentCandidates', pipeline: 'recruitmentCandidates', candidates: 'recruitmentCandidates', payroll: 'payrollView', 'payroll-periods': 'payrollView', 'payroll-process': 'payrollView', 'payroll-inputs': 'payrollView', 'payroll-history': 'payrollView', 'payroll-reports': 'payrollView', 'payroll-config': 'payrollConfig', 'payroll-control': 'payrollControl', 'year-end': 'yearEnd', 'statutory-config': 'statutoryConfig', 'employee-tax': 'employeeTax', fnf: 'fnfManage', 'import-center': 'importCenter', 'separation-reasons': 'separationConfig', 'separation-flow': 'separationConfig', 'separation-workflows': 'separationConfig' };
+  onboarding: 'onboardingView', 'onboarding-setup': 'onboardingManage', 'hiring-config': 'hiringConfig', 'email-settings': 'systemSettings', 'security-settings': 'systemSettings', 'website-feed': 'hiringConfig', interviews: 'interviewManage', offers: 'offerManage', recruitment: 'recruitmentView', jobs: 'recruitmentView', application: 'recruitmentCandidates', candidates: 'recruitmentCandidates', payroll: 'payrollView', 'payroll-periods': 'payrollView', 'payroll-process': 'payrollView', 'payroll-inputs': 'payrollView', 'payroll-history': 'payrollView', 'payroll-reports': 'payrollView', 'payroll-config': 'payrollConfig', 'payroll-control': 'payrollControl', 'year-end': 'yearEnd', 'statutory-config': 'statutoryConfig', 'employee-tax': 'employeeTax', fnf: 'fnfManage', 'import-center': 'importCenter', 'separation-reasons': 'separationConfig', 'separation-flow': 'separationConfig', 'separation-workflows': 'separationConfig' };
 const ADMIN_ONLY = ['org-settings', 'audit-logs', 'employees/new', 'employees/import', 'system-settings'];
 const NO_EMPLOYEE = ['employees', 'attendance-dashboard', 'leave-approvals', 'reports-dashboard', 'muster-roll', 'scheduled-reports', 'users', 'org-settings', 'day-records', 'approval-workflows', 'audit-logs', 'system-settings', 'ctc-components', 'minimum-wage', 'formula-builder', 'calculation-preview', 'ctc-assignment', 'payroll', 'payroll-periods', 'payroll-process', 'payroll-inputs', 'payroll-history', 'payroll-reports', 'payroll-config', 'payroll-control', 'year-end', 'statutory-config', 'employee-tax', 'fnf'];
 
@@ -106,8 +106,6 @@ const Shell: React.FC = () => {
   else if (key === 'employee-mapping') page = <EmployeeMappingPage />;
   else if (key === 'unmapped-records') page = <UnmappedRecordsPage />;
   else if (key === 'import-attendance') page = <ImportAttendancePage />;
-  else if (key === 'apply-leave') page = <ApplyLeavePage />;
-  else if (key === 'my-requests') page = <MyRequestsPage />;
   else if (key === 'leave-approvals') page = <LeaveApprovalsPage />;
   else if (key === 'leave-calendar') page = <LeaveCalendarPage />;
   else if (key === 'leave-balance') page = <LeaveBalancePage />;
@@ -136,7 +134,6 @@ const Shell: React.FC = () => {
   else if (key === 'recruitment') page = <RequisitionsPage id={seg[1]} />;
   else if (key === 'jobs') page = <JobsPage id={seg[1]} />;
   else if (key === 'application' && seg[1]) page = <ApplicationPage key={seg[1]} id={seg[1]} />;
-  else if (key === 'pipeline') page = <PipelinePage key={query} initialReq={new URLSearchParams(query).get('req') || ''} />;
   else if (key === 'onboarding') page = <OnboardingDashboardPage />;
   else if (key === 'onboarding-setup') page = <OnboardingSetupPage />;
   else if (key === 'hiring-config') page = <HiringConfigPage />;

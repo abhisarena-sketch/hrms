@@ -84,9 +84,9 @@ const RequestDetail: React.FC<{ id: string; onClose: () => void; onChanged: () =
 };
 
 // ======================================================================
-// Leave → Apply Leave
+// Leave → Request leave (opened from the Leave Balance page)
 // ======================================================================
-export const ApplyLeavePage: React.FC = () => {
+const RequestLeaveModal: React.FC<{ onClose: () => void; onDone: () => void }> = ({ onClose, onDone }) => {
   const toast = useToast();
   const { me, isAdmin } = useAuth();
   const [f, setF] = useState({ employeeId: '', leaveTypeId: '', from: '', to: '', halfDay: false, halfDaySession: 'first', reason: '' });
@@ -106,15 +106,15 @@ export const ApplyLeavePage: React.FC = () => {
     setBusy(true); setErrors({});
     try {
       await api('/leave/requests', 'POST', { ...f, employeeId: f.employeeId || undefined, draft, attachment: file || undefined });
-      toast(draft ? 'Draft saved' : 'Leave submitted for approval'); go('my-requests');
+      toast(draft ? 'Draft saved' : 'Leave submitted for approval'); onDone();
     } catch (x) { if (x instanceof ApiError && x.fields) setErrors(x.fields); toast(errText(x), 'error'); } finally { setBusy(false); }
   };
   const err = (k: string) => errors[k] || (p?.field === k ? p.error : undefined);
   return (
-    <div className="space-y-4">
-      <PageHeader title="Apply Leave" subtitle="Leave is counted from your own holiday calendar and weekly off" />
-      <div className="grid lg:grid-cols-3 gap-4">
-        <form className={`${card} p-5 lg:col-span-2 grid sm:grid-cols-2 gap-3 content-start`} onSubmit={(e) => { e.preventDefault(); submit(false); }} noValidate>
+    <Modal title="Request leave" size="lg" onClose={onClose}>
+      <p className="-mt-2 mb-3 text-xs text-slate-500">Leave is counted from your own holiday calendar and weekly off.</p>
+      <div className="grid md:grid-cols-5 gap-4">
+        <form className="md:col-span-3 grid sm:grid-cols-2 gap-3 content-start" onSubmit={(e) => { e.preventDefault(); submit(false); }} noValidate>
           {isAdmin && (
             <Field label="Apply on behalf of" hint="Leave empty to apply for yourself" className="sm:col-span-2">
               <select className={inputCls} value={f.employeeId} onChange={(e) => setF((x) => ({ ...x, employeeId: e.target.value, leaveTypeId: '' }))}><option value="">Myself ({me?.user.name})</option>{people.data?.map((o) => <option key={o.id} value={o.id}>{o.label}</option>)}</select>
@@ -142,7 +142,7 @@ export const ApplyLeavePage: React.FC = () => {
             <button className={btnPrimary} disabled={busy}>Submit for approval</button>
           </div>
         </form>
-        <aside className={`${card} p-5 space-y-3 content-start`} aria-live="polite">
+        <aside className="md:col-span-2 rounded-xl bg-slate-50 dark:bg-slate-800/40 p-4 space-y-3 content-start" aria-live="polite">
           <h2 className="text-sm font-semibold text-slate-900 dark:text-white">Summary</h2>
           {!ready ? <p className="text-sm text-slate-500">Choose a leave type and dates to see what this leave will take.</p> : preview.loading && !p ? <Spinner /> : p && (
             <>
@@ -157,21 +157,20 @@ export const ApplyLeavePage: React.FC = () => {
           )}
         </aside>
       </div>
-    </div>
+    </Modal>
   );
 };
 
 // ======================================================================
-// Leave → My Requests
+// Leave → request history (a tab on the Leave Balance page)
 // ======================================================================
-export const MyRequestsPage: React.FC = () => {
+const RequestHistory: React.FC<{ reloadKey: number }> = ({ reloadKey }) => {
   const [status, setStatus] = useState('');
   const [page, setPage] = useState(1);
   const [open, setOpen] = useState<string | null>(null);
-  const list = useAsync(() => api<Row>('/leave/requests' + qs({ status, page })), [status, page]);
+  const list = useAsync(() => api<Row>('/leave/requests' + qs({ status, page })), [status, page, reloadKey]);
   return (
     <div className="space-y-4">
-      <PageHeader title="My Requests" subtitle="Your leave applications and where they stand" actions={<a href="#/apply-leave" className={btnPrimary}><Plus className="w-4 h-4" />Apply Leave</a>} />
       <section className={card}>
         <div className="p-4 flex"><div className="ml-auto"><FilterSelect label="All statuses" value={status} onChange={(v) => { setStatus(v); setPage(1); }} options={STATUS_FILTER} /></div></div>
         {list.error ? <ErrorState error={list.error} onRetry={list.reload} /> : list.loading && !list.data ? <Spinner /> : !list.data!.items.length ? <EmptyState title="No leave requests" hint="Leave you apply for will appear here." /> : (
@@ -291,51 +290,50 @@ export const LeaveCalendarPage: React.FC = () => {
 // ======================================================================
 // Leave → Leave Balance (and the transaction history behind it)
 // ======================================================================
+const LEAVE_COLORS = ['#c2589e', '#4cbf6b', '#7c6fd9', '#a3c23a', '#5b2fa0', '#e0a43a'];
 const num = (n: number) => (Number.isInteger(n) ? String(n) : n.toFixed(2).replace(/0$/, ''));
 export const LeaveBalancePage: React.FC = () => {
   const { me, isAdmin } = useAuth();
   const [employeeId, setEmployeeId] = useState('');
   const [year, setYear] = useState(new Date().getFullYear());
-  const [typeId, setTypeId] = useState('');
-  const [page, setPage] = useState(1);
+  const [tab, setTab] = useState('Balance');
+  const [req, setReq] = useState(false);
+  const [bump, setBump] = useState(0);
   const people = useEmployeeOptions(isAdmin);
-  const bal = useAsync(() => api<Row>('/leave/balances' + qs({ employeeId, year })), [employeeId, year]);
-  const tx = useAsync(() => api<Row>('/leave/transactions' + qs({ employeeId, year, leaveTypeId: typeId, page })), [employeeId, year, typeId, page, bal.data]);
+  const bal = useAsync(() => api<Row>('/leave/balances' + qs({ employeeId, year })), [employeeId, year, bump]);
   const whose = employeeId ? bal.data?.employee.name : me?.user.name;
   return (
-    <div className="space-y-4">
-      <PageHeader title="Leave Balance" subtitle={whose ? `${whose} · ${year}` : undefined}
+    <div className="space-y-5">
+      <PageHeader plain title="Leave Balance" subtitle={whose ? `${whose} · ${year}` : undefined}
         actions={<>
-          {isAdmin && <select aria-label="Employee" className={inputCls} style={{ width: 'auto' }} value={employeeId} onChange={(e) => { setEmployeeId(e.target.value); setTypeId(''); setPage(1); }}><option value="">Myself</option>{people.data?.map((o) => <option key={o.id} value={o.id}>{o.label}</option>)}</select>}
-          <select aria-label="Leave year" className={inputCls} style={{ width: 'auto' }} value={year} onChange={(e) => { setYear(+e.target.value); setPage(1); }}>{Array.from({ length: 6 }, (_, i) => new Date().getFullYear() + 1 - i).map((y) => <option key={y} value={y}>{y}</option>)}</select>
+          {isAdmin && <select aria-label="Employee" className={inputCls} style={{ width: 'auto' }} value={employeeId} onChange={(e) => setEmployeeId(e.target.value)}><option value="">Myself</option>{people.data?.map((o) => <option key={o.id} value={o.id}>{o.label}</option>)}</select>}
+          <select aria-label="Leave year" className={inputCls} style={{ width: 'auto' }} value={year} onChange={(e) => setYear(+e.target.value)}>{Array.from({ length: 6 }, (_, i) => new Date().getFullYear() + 1 - i).map((y) => <option key={y} value={y}>{y}</option>)}</select>
+          <button className={btnPrimary} onClick={() => setReq(true)}><Plus className="w-4 h-4" />Request leave</button>
         </>} />
-      <section className={`${card} overflow-hidden`}>
-        {bal.error ? <ErrorState error={bal.error} onRetry={bal.reload} /> : bal.loading && !bal.data ? <Spinner /> : !bal.data!.items.length ? <EmptyState title="No leave balances" hint="Balances appear once leave is accrued or granted." /> : (
-          <div className="overflow-x-auto"><table className="w-full text-sm"><Th cols={['Leave Type', 'Entitlement', 'Opening', 'Accrued', 'Adjusted', 'Carried Fwd', 'Used', 'Pending', 'Available']} />
-            <tbody className="divide-y divide-slate-100 dark:divide-slate-800">{bal.data!.items.map((b: Row) => (
-              <tr key={b.leaveType.id} onClick={() => { setTypeId(typeId === b.leaveType.id ? '' : b.leaveType.id); setPage(1); }} className={`cursor-pointer hover:bg-slate-50 dark:hover:bg-slate-800/40 ${typeId === b.leaveType.id ? 'bg-brand-50/60 dark:bg-brand-500/10' : ''}`}>
-                <td className="px-4 py-2.5 font-medium text-slate-900 dark:text-white whitespace-nowrap">{b.leaveType.name} <span className="text-xs text-slate-400 font-mono">{b.leaveType.code}</span></td>
-                <td className="px-4 py-2.5">{num(b.entitlement)}</td><td className="px-4 py-2.5">{num(b.opening)}</td><td className="px-4 py-2.5">{num(b.accrued)}</td><td className="px-4 py-2.5">{num(b.adjusted)}</td>
-                <td className="px-4 py-2.5">{num(b.carriedForward)}</td><td className="px-4 py-2.5">{num(b.used)}</td><td className="px-4 py-2.5">{num(b.pending)}</td>
-                <td className={`px-4 py-2.5 font-semibold ${b.available < 0 ? 'text-rose-600' : 'text-emerald-700 dark:text-emerald-400'}`}>{num(b.available)}</td>
-              </tr>))}</tbody></table></div>
-        )}
-        <p className="px-4 py-2 text-xs text-slate-500 border-t border-slate-100 dark:border-slate-800">Available = Opening + Accrued + Adjusted + Carried Forward − Used − Pending (less anything encashed or lapsed). Select a row to filter the history below.</p>
-      </section>
-      <section className={`${card} overflow-hidden`}>
-        <h2 className="px-4 pt-4 text-sm font-semibold text-slate-900 dark:text-white">Transactions</h2>
-        {tx.error ? <ErrorState error={tx.error} onRetry={tx.reload} /> : tx.loading && !tx.data ? <Spinner /> : !tx.data!.items.length ? <EmptyState title="No transactions" /> : (
-          <>
-            <div className="overflow-x-auto"><table className="w-full text-sm"><Th cols={['Date', 'Leave', 'Type', 'Amount', 'Balance', 'Reason', 'Created By']} />
-              <tbody className="divide-y divide-slate-100 dark:divide-slate-800">{tx.data!.items.map((t: Row) => (
-                <tr key={t.id}><td className="px-4 py-2.5 whitespace-nowrap">{fmtYmd(t.date)}</td><td className="px-4 py-2.5 font-mono text-xs">{t.leaveType.code}</td><td className="px-4 py-2.5">{t.typeLabel}</td>
-                  <td className={`px-4 py-2.5 font-medium ${t.amount < 0 ? 'text-rose-600' : t.amount > 0 ? 'text-emerald-700 dark:text-emerald-400' : ''}`}>{t.amount > 0 ? '+' : ''}{num(t.amount)}</td>
-                  <td className="px-4 py-2.5">{t.balance === undefined ? '—' : num(t.balance)}</td><td className="px-4 py-2.5 max-w-sm truncate" title={t.reason}>{t.reason || '—'}</td><td className="px-4 py-2.5 text-slate-500">{t.createdBy || 'System'}</td></tr>))}</tbody></table></div>
-            <Pagination page={tx.data!.page} pages={tx.data!.pages} total={tx.data!.total} onPage={setPage} />
-          </>
-        )}
-      </section>
+      <Tabs tabs={['Balance', 'History']} value={tab} onChange={setTab} />
+      {tab === 'History' ? <RequestHistory reloadKey={bump} /> : bal.error ? <ErrorState error={bal.error} onRetry={bal.reload} /> : bal.loading && !bal.data ? <Spinner /> : !bal.data!.items.length ? <EmptyState title="No leave balances" hint="Balances appear once leave is accrued or granted." /> : (
+        <div className="space-y-4">
+          <div className={`${card} px-6 py-4 flex flex-wrap items-center gap-x-10 gap-y-2`}>
+            <span className="text-base font-semibold text-slate-900 dark:text-white">My Leave Pattern</span>
+            <span className="text-sm text-slate-600 dark:text-slate-400">Leave utilized: <b className="ml-1 text-base text-slate-900 dark:text-white">{num(bal.data!.items.reduce((t: number, b: Row) => t + b.used, 0))}</b></span>
+            <span className="text-sm text-slate-600 dark:text-slate-400">Pending approval: <b className="ml-1 text-base text-slate-900 dark:text-white">{num(bal.data!.items.reduce((t: number, b: Row) => t + b.pending, 0))}</b></span>
+          </div>
+          <h2 className="text-lg font-bold text-slate-900 dark:text-white">{year === new Date().getFullYear() ? 'Balance as of Today' : `Balance for ${year}`}</h2>
+          <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">{bal.data!.items.map((b: Row, i: number) => (
+            <div key={b.leaveType.id} className={`${card} relative p-6`}>
+              <span className="absolute left-0 top-6 h-14 w-1 rounded-r" style={{ background: LEAVE_COLORS[i % LEAVE_COLORS.length] }} />
+              <div className={`text-3xl font-bold ${b.available < 0 ? 'text-rose-600' : 'text-slate-900 dark:text-white'}`}>{num(b.available)}</div>
+              <div className="mt-2 text-base text-slate-700 dark:text-slate-200">{b.leaveType.name} <span className="text-xs text-slate-400 font-mono">{b.leaveType.code}</span></div>
+              <div className="mt-6 pt-5 border-t border-slate-100 dark:border-slate-800 grid grid-cols-3 gap-3">
+                <div><div className="text-lg font-semibold text-slate-900 dark:text-white">{num(b.accrued + b.opening + b.carriedForward + b.adjusted)}</div><div className="text-xs text-slate-500">Credited this year</div></div>
+                <div><div className="text-lg font-semibold text-slate-900 dark:text-white">{num(b.used)}</div><div className="text-xs text-slate-500">Already taken</div></div>
+                <div><div className="text-lg font-semibold text-slate-900 dark:text-white">{num(b.pending)}</div><div className="text-xs text-slate-500">Applied</div></div>
+              </div>
+            </div>))}</div>
+          <p className="text-xs text-slate-500">Available = Opening + Accrued + Adjusted + Carried Forward − Used − Pending (less anything encashed or lapsed).</p>
+        </div>
+      )}
+      {req && <RequestLeaveModal onClose={() => setReq(false)} onDone={() => { setReq(false); setBump((n) => n + 1); setTab('History'); }} />}
     </div>
   );
 };
-

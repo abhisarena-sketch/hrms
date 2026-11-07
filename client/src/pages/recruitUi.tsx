@@ -32,9 +32,9 @@ export const Tabs: React.FC<{ tabs: { key: string; label: string; count?: number
 );
 
 export const Tile: React.FC<{ label: string; value: React.ReactNode; hint?: string; icon: React.ReactNode; tone: string }> = ({ label, value, hint, icon, tone }) => (
-  <div className={`${card} p-4 flex items-center justify-between gap-3`}>
-    <div><div className="text-xs text-slate-500 dark:text-slate-400">{label}</div><div className="text-2xl font-semibold mt-0.5">{value}</div>{hint && <div className="text-xs text-slate-400 mt-0.5">{hint}</div>}</div>
-    <div className={`w-10 h-10 rounded-full flex items-center justify-center shrink-0 ${tone}`}>{icon}</div>
+  <div className={`${card} p-5 flex items-center gap-4`}>
+    <div className={`w-12 h-12 rounded-full flex items-center justify-center shrink-0 ${tone}`}>{icon}</div>
+    <div><div className="text-sm text-slate-600 dark:text-slate-400">{label}</div><div className="text-3xl font-bold mt-0.5">{value}</div>{hint && <div className="text-xs text-slate-400 mt-0.5">{hint}</div>}</div>
   </div>
 );
 

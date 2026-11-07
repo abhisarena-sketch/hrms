@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Download, Eye, Plus, Trash2 } from 'lucide-react';
+import { Download, Eye, Plus, Trash2, UserPlus } from 'lucide-react';
 import { api, ApiError, fmtDate, fmtDateTime, fmtSize, isoDate, qs, readFile } from '../api';
 import { useAuth } from '../context/AuthContext';
 import { btnDanger, btnGhost, btnPrimary, card, EmptyState, ErrorState, Field, FilterSelect, inputCls, Modal, PageHeader, Spinner, Th, useAsync, useConfirm, useToast } from '../components/ui';
@@ -170,7 +170,7 @@ export const OnboardingDashboardPage: React.FC = () => {
   const s = list.data?.summary;
   return (
     <div className="space-y-4">
-      <PageHeader title="Onboarding" subtitle="New joiners from offer acceptance to day one" />
+      <PageHeader icon={<UserPlus className="w-7 h-7" />} title="Onboarding" subtitle="New joiners from offer acceptance to day one" />
       {s && <div className="grid gap-3 grid-cols-2 sm:grid-cols-4 lg:grid-cols-8"><Tile label="Joiners" n={s.total} /><Tile label="Joining in 30 days" n={s.upcoming} /><Tile label="Ready to join" n={s.ready} tone="text-emerald-600" /><Tile label="Pending forms" n={s.pendingForms} /><Tile label="Pending documents" n={s.pendingDocuments} />
         <Tile label="Need correction" n={s.needsCorrection} tone={s.needsCorrection ? 'text-orange-600' : ''} /><Tile label="Policies pending" n={s.pendingPolicies} /><Tile label="Incomplete tasks" n={s.incompleteTasks} /></div>}
       <div className="flex flex-wrap gap-2 items-end">

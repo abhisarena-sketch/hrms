@@ -22,12 +22,12 @@ const NAV: (Item | Group)[] = [
   { label: 'Recruitment', icon: Briefcase, roles: ['super_admin', 'hr_admin', 'manager', 'hiring_manager', 'recruiter'], items: [
     { path: 'recruitment', label: 'Requisitions', icon: Briefcase, perm: 'recruitmentView' },
     { path: 'jobs', label: 'Job Openings', icon: ClipboardList, perm: 'recruitmentView' },
-    { path: 'pipeline', label: 'Pipeline', icon: Layers, perm: 'recruitmentCandidates' },
     { path: 'candidates', label: 'Candidates', icon: Users, perm: 'recruitmentCandidates' },
     { path: 'interviews', label: 'Interviews', icon: CalendarCheck, perm: 'interviewManage' },
     { path: 'offers', label: 'Offers', icon: FileText, perm: 'offerManage' },
     { path: 'onboarding', label: 'Onboarding', icon: ClipboardList, perm: 'onboardingView' },
   ] },
+  { path: 'leave-approvals', label: 'Approvals', icon: CalendarCheck, roles: ['super_admin', 'hr_admin', 'manager'] },
   { path: 'my-interviews', label: 'My Interviews', icon: CalendarCheck },
   { path: 'onboarding-tasks', label: 'Onboarding Tasks', icon: ClipboardList },
   { label: 'Attendance', icon: Clock, items: [
@@ -38,9 +38,6 @@ const NAV: (Item | Group)[] = [
     { path: 'shift-assignment', label: 'Shift Assignment', icon: Repeat, perm: 'shiftManagement' },
   ] },
   { label: 'Leave', icon: CalendarDays, items: [
-    { path: 'apply-leave', label: 'Apply Leave', icon: CalendarPlus },
-    { path: 'my-requests', label: 'My Requests', icon: ClipboardList },
-    { path: 'leave-approvals', label: 'Approvals', icon: CalendarCheck, roles: ['super_admin', 'hr_admin', 'manager'] },
     { path: 'leave-calendar', label: 'Leave Calendar', icon: CalendarRange },
     { path: 'holiday-calendar', label: 'Holiday Calendar', icon: CalendarDays },
     { path: 'leave-balance', label: 'Leave Balance', icon: Scale },

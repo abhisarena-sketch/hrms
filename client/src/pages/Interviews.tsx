@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { ArrowDown, ArrowUp, Plus, Trash2 } from 'lucide-react';
+import { ArrowDown, ArrowUp, CalendarCheck, Plus, Trash2 } from 'lucide-react';
 import { api, ApiError, fmtDateTime, qs } from '../api';
 import { useAuth } from '../context/AuthContext';
 import {
@@ -224,7 +224,7 @@ export const InterviewsPage: React.FC<{ mine?: boolean }> = ({ mine }) => {
   const list = useAsync(() => api<Row>('/interviews/schedules' + qs({ status, mine: mine ? 'true' : '' })), [status, mine]);
   return (
     <div className="space-y-4">
-      <PageHeader title={mine ? 'My Interviews' : 'Interviews'} subtitle={mine ? 'Interviews you are on the panel for' : 'Every interview across your jobs'} />
+      <PageHeader icon={<CalendarCheck className="w-7 h-7" />} title={mine ? 'My Interviews' : 'Interviews'} subtitle={mine ? 'Interviews you are on the panel for' : 'Every interview across your jobs'} />
       <FilterSelect label="All statuses" value={status} onChange={setStatus} options={['pending', 'scheduled', 'completed', 'rescheduled', 'cancelled', 'feedback_pending'].map((v) => ({ value: v, label: L(v) }))} />
       {list.loading && !list.data ? <Spinner /> : list.error ? <ErrorState error={list.error} onRetry={list.reload} /> : !list.data!.items.length ? <EmptyState title="No interviews" /> : (
         <div className={`${card} overflow-x-auto`}><table className="w-full text-sm"><Th cols={['When', 'Candidate', 'Job', 'Round', 'Panel', 'Status']} />

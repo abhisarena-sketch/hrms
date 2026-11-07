@@ -1,11 +1,11 @@
 import React, { useState } from 'react';
-import { AlertTriangle, ArrowLeft, Check, Download, Pause, Play, Plus, Archive, Trash2 } from 'lucide-react';
+import { AlertTriangle, ArrowLeft, Check, Download, Pause, Play, Plus, Archive, Briefcase, Trash2 } from 'lucide-react';
 import { api, ApiError, fmtDate, fmtDateTime, qs } from '../api';
 import { useAuth } from '../context/AuthContext';
 import { RoundsSection, ScheduleForm, ScheduleModal } from './Interviews';
 import { OfferForm, OfferModal } from './Offers';
 import {
-  Avatar, btnDanger, btnGhost, btnPrimary, card, EmptyState, ErrorState, Field, inputCls, Modal, Pagination, SearchBox, Spinner, Th, useAsync, useConfirm, useDebounced, useToast,
+  Avatar, btnDanger, btnGhost, btnPrimary, card, EmptyState, ErrorState, Field, inputCls, Modal, PageHeader, Pagination, SearchBox, Spinner, Th, useAsync, useConfirm, useDebounced, useToast,
 } from '../components/ui';
 import { Bar, Chip, fail, go, Item, JOB_STATUSES, JobChip, L, Row, Tabs } from './recruitUi';
 
@@ -23,10 +23,7 @@ export const JobsPage: React.FC<{ id?: string }> = ({ id }) => {
   const counts: Record<string, number> = { '': JOB_STATUSES.reduce((t, k) => t + (st[k] || 0), 0), published: st.published || 0, approved: st.approved || 0, on_hold: st.on_hold || 0, closed: st.closed || 0 };
   return (
     <div className="space-y-5">
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div><h1 className="text-xl font-semibold text-slate-900 dark:text-white tracking-tight">Job Openings</h1><p className="text-sm text-slate-500 dark:text-slate-400 mt-0.5">A job is created automatically when its requisition is fully approved. Publish it to start receiving candidates.</p></div>
-        <button className={btnGhost} onClick={() => go('recruitment')}>Go to requisitions</button>
-      </div>
+      <PageHeader icon={<Briefcase className="w-7 h-7" />} title="Job Openings" subtitle="A job is created automatically when its requisition is fully approved. Publish it to start receiving candidates." actions={<button className={btnGhost} onClick={() => go('recruitment')}>Go to requisitions</button>} />
       <div className={card}>
         <div className="px-4 pt-2 flex flex-wrap items-center justify-between gap-2">
           <Tabs tabs={JOB_TABS.map((t) => ({ ...t, count: sum.data ? counts[t.key] : undefined }))} value={f.tab} onChange={(tab) => { setF({ ...f, tab }); setPage(1); }} />
