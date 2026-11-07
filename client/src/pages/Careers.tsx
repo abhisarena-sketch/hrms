@@ -14,12 +14,15 @@ const usePath = () => {
   useEffect(() => { const f = () => setP(location.pathname + location.search); window.addEventListener('popstate', f); window.addEventListener('careers-nav', f); return () => { window.removeEventListener('popstate', f); window.removeEventListener('careers-nav', f); }; }, []);
   return p;
 };
+const signInUrl = () => `/careers/signin?next=${encodeURIComponent(location.pathname + location.search)}`;
 const L = (s: string) => s.replace(/_/g, ' ').replace(/^./, (c) => c.toUpperCase());
 const fail = (x: unknown) => (x instanceof ApiError ? x.message : 'Something went wrong');
 
 const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const { theme, toggleTheme } = useTheme();
   const t = useTenant();
+  const path = usePath();
+  const me = useAsync(() => api<Row>('/careers/me').catch(() => null), [path.split('?')[0]]);
   return (
     <div className="min-h-screen bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100">
       <header className="bg-white dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800">
@@ -29,7 +32,7 @@ const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) => {
             <span className="font-semibold text-sm sm:text-base">{t?.name} <span className="text-slate-400 font-normal">Careers</span></span>
           </button>
           <div className="ml-auto flex items-center gap-1">
-            <button className={btnGhost} onClick={() => go('/careers/portal')}>My applications</button>
+            {me.data ? <button className={btnGhost} onClick={() => go('/careers/portal')}>My applications</button> : !me.loading && !path.startsWith('/careers/signin') && <button className={btnGhost} onClick={() => go(signInUrl())}>Sign in</button>}
             <button onClick={toggleTheme} className="p-2 rounded-lg text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer" aria-label="Toggle theme">{theme === 'light' ? <Moon className="w-4 h-4" /> : <Sun className="w-4 h-4" />}</button>
           </div>
         </div>
@@ -99,7 +102,7 @@ const EmailGate: React.FC<{ jobId?: string; title: string }> = ({ jobId, title }
   const submit = async (e: React.FormEvent) => {
     e.preventDefault(); setState({ busy: true });
     try {
-      if (mode === 'in') { await api('/careers/login', 'POST', { email: f.email, password: f.password }); location.reload(); return; }
+      if (mode === 'in') { await api('/careers/login', 'POST', { email: f.email, password: f.password }); const n = new URLSearchParams(location.search).get('next'); location.assign(n && /^\/careers(\/|$)/.test(n) ? n : location.pathname + location.search); return; }
       await api(mode === 'up' ? '/careers/signup' : '/careers/access', 'POST', { ...f, jobId }); setState({ sent: true });
     } catch (x) { setState(x instanceof ApiError && x.fields ? { errors: x.fields } : { error: fail(x) }); }
   };
@@ -257,6 +260,7 @@ const ApplyForm: React.FC<{ job: Row; email: string }> = ({ job, email }) => {
 const JobPage: React.FC<{ id: string; apply: boolean }> = ({ id, apply }) => {
   const job = useAsync(() => api<Row>(`/careers/jobs/${id}`), [id]);
   const me = useAsync(() => api<Row>('/careers/me').catch(() => null), []);
+  const [open, setOpen] = useState(apply);
   if (job.loading || me.loading) return <Spinner />;
   if (job.error) return <div className="space-y-3"><ErrorState error={job.error} /><button className={btnGhost} onClick={() => go('/careers')}>Back to all jobs</button></div>;
   const j = job.data!;
@@ -272,8 +276,9 @@ const JobPage: React.FC<{ id: string; apply: boolean }> = ({ id, apply }) => {
         {j.skills.length > 0 && <section><h2 className="text-sm font-semibold mb-1.5">Skills</h2><div className="flex flex-wrap gap-1.5">{j.skills.map((s: string) => <span key={s} className="px-2 py-0.5 rounded-full text-xs bg-brand-50 text-brand-700 dark:bg-brand-500/10 dark:text-brand-300">{s}</span>)}</div></section>}
       </div>
       {applied ? <div className={`${card} p-5 text-sm`}>You applied on {fmtDate(applied.appliedAt)}. <button className="text-brand-600 underline cursor-pointer" onClick={() => go(`/careers/portal/${applied.id}`)}>Track your application</button></div>
-        : me.data ? <ApplyForm job={j} email={me.data.email} />
-        : <EmailGate jobId={id} title={apply ? "Your link has expired. Sign in, or get a new one." : "Sign in or create an account to apply for this job."} />}
+        : !me.data ? <div className="flex"><button className={btnPrimary} onClick={() => go(signInUrl())}>Sign in to apply</button></div>
+        : open ? <ApplyForm job={j} email={me.data.email} />
+        : <div className="flex"><button className={btnPrimary} onClick={() => setOpen(true)}>Apply</button></div>}
     </div>
   );
 };
@@ -289,6 +294,14 @@ const Access: React.FC<{ token: string }> = ({ token }) => {
     return () => { live = false; };
   }, [token]);
   return err ? <div className="space-y-4"><ErrorState error={err} /><EmailGate title="That link has expired or was already used. Sign in, or get a new one." /></div> : <Spinner label="Signing you in…" />;
+};
+
+// ---------- sign in page (the header's Sign in and a job's Sign in to apply land here, then return to where they were) ----------
+const SignIn: React.FC<{ next: string }> = ({ next }) => {
+  const me = useAsync(() => api<Row>('/careers/me').catch(() => null), []);
+  useEffect(() => { if (me.data) go(/^\/careers(\/|$)/.test(next) ? next : '/careers/portal'); }, [me.data]);
+  if (me.loading || me.data) return <Spinner />;
+  return <EmailGate title="Sign in or create an account to apply, accept offers and complete onboarding." />;
 };
 
 // ---------- the candidate's own portal ----------
@@ -482,6 +495,7 @@ export const CareersApp: React.FC = () => {
   let page: React.ReactNode;
   if (seg[0] === 'access') page = <Access token={sp.get('token') || ''} />;
   else if (seg[0] === 'jobs' && seg[1]) page = <JobPage key={seg[1]} id={seg[1]} apply={sp.has('apply')} />;
+  else if (seg[0] === 'signin') page = <SignIn next={sp.get('next') || ''} />;
   else if (seg[0] === 'portal') page = <Portal id={seg[1]} submitted={sp.has('submitted')} />;
   else page = <JobList />;
   return <Layout>{page}</Layout>;
