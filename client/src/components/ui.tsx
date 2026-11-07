@@ -4,10 +4,10 @@ import { ApiError, STATUS_LABEL } from '../api';
 
 // ---------- styles ----------
 export const inputCls = 'w-full px-3 py-2 bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-lg text-sm text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-hidden focus:ring-2 focus:ring-brand-500 focus:border-brand-500 disabled:opacity-60 disabled:cursor-not-allowed';
-export const btnPrimary = 'inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-lg bg-brand-600 hover:bg-brand-500 text-white text-sm font-medium transition-colors disabled:opacity-60 disabled:cursor-not-allowed cursor-pointer';
+export const btnPrimary = 'inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-lg bg-brand-600 hover:bg-brand-500 text-white text-sm font-medium shadow-sm transition-colors disabled:opacity-60 disabled:cursor-not-allowed cursor-pointer';
 export const btnGhost = 'inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 text-sm font-medium transition-colors disabled:opacity-60 cursor-pointer';
 export const btnDanger = 'inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-lg bg-rose-600 hover:bg-rose-500 text-white text-sm font-medium transition-colors disabled:opacity-60 cursor-pointer';
-export const card = 'bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl';
+export const card = 'bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl shadow-sm';
 
 // ---------- toasts ----------
 type ToastKind = 'success' | 'error';
@@ -107,12 +107,12 @@ export const ComingSoon: React.FC<{ title: string; note?: string; compact?: bool
 );
 
 export const PageHeader: React.FC<{ title: string; subtitle?: string; actions?: React.ReactNode }> = ({ title, subtitle, actions }) => (
-  <div className="flex flex-wrap items-start justify-between gap-3">
+  <div className="flex flex-wrap items-start justify-between gap-3 rounded-2xl bg-gradient-to-br from-brand-50 via-white to-brand-100/60 dark:from-brand-500/10 dark:via-slate-900 dark:to-brand-500/5 border border-brand-100 dark:border-slate-800 p-5 sm:p-6">
     <div>
-      <h1 className="text-xl font-semibold text-slate-900 dark:text-white tracking-tight">{title}</h1>
-      {subtitle && <p className="text-sm text-slate-500 dark:text-slate-400 mt-0.5">{subtitle}</p>}
+      <h1 className="text-3xl font-bold text-slate-900 dark:text-white tracking-tight">{title}</h1>
+      {subtitle && <p className="text-sm text-slate-600 dark:text-slate-400 mt-1">{subtitle}</p>}
     </div>
-    {actions && <div className="flex items-center gap-2">{actions}</div>}
+    {actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}
   </div>
 );
 

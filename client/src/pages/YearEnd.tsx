@@ -38,7 +38,7 @@ export const YearEndPage: React.FC = () => {
         </>} />
       {error ? <ErrorState error={error} onRetry={reload} /> : loading && !d ? <Spinner /> : d && (<>
         <ol className="flex flex-wrap gap-2" aria-label="Closure workflow">
-          {d.stages.map((s: Row, i: number) => <li key={s.key} className={`px-3 py-1.5 rounded-lg text-xs font-medium ${i < step || d.closed ? 'bg-emerald-50 text-emerald-700' : i === step ? 'bg-indigo-600 text-white' : 'bg-slate-100 text-slate-500'}`}>{i + 1}. {s.label}</li>)}
+          {d.stages.map((s: Row, i: number) => <li key={s.key} className={`px-3 py-1.5 rounded-lg text-xs font-medium ${i < step || d.closed ? 'bg-emerald-50 text-emerald-700' : i === step ? 'bg-brand-600 text-white' : 'bg-slate-100 text-slate-500'}`}>{i + 1}. {s.label}</li>)}
         </ol>
         <Tabs tabs={['Overview', 'Employee tax records', 'Reports', 'History']} value={tab} onChange={setTab} />
         {tab === 'Overview' && <Overview d={d} />}

@@ -1,19 +1,19 @@
 @import "tailwindcss";
 
-/* Brand palette from the Stitch design system (primary #3B5BDB at brand-600). Replaces the old indigo accent. */
+/* Brand palette from the Stitch design system (violet, primary #6D3AE8 at brand-600), matching the Employees page mockup. */
 @theme {
   --font-sans: "Inter", ui-sans-serif, system-ui, sans-serif;
-  --color-brand-50: #edf2ff;
-  --color-brand-100: #dbe4ff;
-  --color-brand-200: #bac8ff;
-  --color-brand-300: #91a7ff;
-  --color-brand-400: #748ffc;
-  --color-brand-500: #5c7cfa;
-  --color-brand-600: #3b5bdb;
-  --color-brand-700: #364fc7;
-  --color-brand-800: #2f44a8;
-  --color-brand-900: #283a86;
-  --color-brand-950: #1b2862;
+  --color-brand-50: #f5f3ff;
+  --color-brand-100: #ede9fe;
+  --color-brand-200: #ddd6fe;
+  --color-brand-300: #c4b5fd;
+  --color-brand-400: #a78bfa;
+  --color-brand-500: #8b5cf6;
+  --color-brand-600: #6d3ae8;
+  --color-brand-700: #5b2fd0;
+  --color-brand-800: #4c27ab;
+  --color-brand-900: #3f2287;
+  --color-brand-950: #271259;
 }
 
 @custom-variant dark (&:where([data-theme=dark], [data-theme=dark] *, .dark, .dark *));
