@@ -10,8 +10,8 @@ type Row = Record<string, any>;
 export const L = (s?: string) => (s || '').replace(/_/g, ' ').replace(/^./, (c) => c.toUpperCase());
 export const fail = (x: unknown) => (x instanceof ApiError ? x.message : 'Something went wrong');
 export const Chip: React.FC<{ s: string; tone?: string; label?: string }> = ({ s, tone, label }) => {
-  const t = tone || ({ scheduled: 'bg-sky-50 text-sky-700', completed: 'bg-emerald-50 text-emerald-700', pending: 'bg-amber-50 text-amber-700', rescheduled: 'bg-violet-50 text-violet-700', cancelled: 'bg-slate-100 text-slate-500', feedback_pending: 'bg-orange-50 text-orange-700',
-    draft: 'bg-slate-100 text-slate-600', pending_approval: 'bg-amber-50 text-amber-700', approved: 'bg-sky-50 text-sky-700', sent: 'bg-brand-50 text-brand-700', viewed: 'bg-brand-50 text-brand-700', negotiation_requested: 'bg-violet-50 text-violet-700',
+  const t = tone || ({ scheduled: 'bg-sky-50 text-sky-700', completed: 'bg-emerald-50 text-emerald-700', pending: 'bg-amber-50 text-amber-700', rescheduled: 'bg-blue-50 text-blue-700', cancelled: 'bg-slate-100 text-slate-500', feedback_pending: 'bg-orange-50 text-orange-700',
+    draft: 'bg-slate-100 text-slate-600', pending_approval: 'bg-amber-50 text-amber-700', approved: 'bg-sky-50 text-sky-700', sent: 'bg-brand-50 text-brand-700', viewed: 'bg-brand-50 text-brand-700', negotiation_requested: 'bg-blue-50 text-blue-700',
     accepted: 'bg-emerald-50 text-emerald-700', declined: 'bg-rose-50 text-rose-700', expired: 'bg-slate-100 text-slate-500', withdrawn: 'bg-slate-100 text-slate-500', rejected: 'bg-rose-50 text-rose-700' } as Record<string, string>)[s] || 'bg-brand-50 text-brand-700';
   return <span className={`inline-block px-2 py-0.5 rounded-full text-xs font-medium whitespace-nowrap ${t}`}>{label ?? L(s)}</span>;
 };
@@ -197,7 +197,7 @@ export const ScheduleModal: React.FC<{ id: string; onClose: () => void; onChange
             <div className="sm:col-span-3"><Item label="Panel" value={d!.interviewers.map((i: Row) => `${i.name}${i.feedbackSubmitted ? ' ✓' : ''}`).join(', ')} /></div>
             {d!.instructions && <div className="sm:col-span-3"><Item label="Instructions" value={d!.instructions} /></div>}{d!.notes && <div className="sm:col-span-3"><Item label="Internal notes" value={d!.notes} /></div>}
             {d!.candidateBackground && <div className="sm:col-span-3"><Item label="Candidate background" value={[...(d!.candidateBackground.experience || []).map((e: Row) => `${e.title} at ${e.company}`), ...(d!.candidateBackground.education || []).map((e: Row) => `${e.degree}, ${e.institution}`)].join(' · ')} /></div>}</div>
-          {d!.rescheduleRequest && <div className="p-3 rounded-lg bg-violet-50 dark:bg-violet-500/10 text-violet-800 dark:text-violet-300">Candidate asked to reschedule: “{d!.rescheduleRequest.reason}”{d!.rescheduleRequest.preferred ? ` (prefers ${d!.rescheduleRequest.preferred})` : ''}</div>}
+          {d!.rescheduleRequest && <div className="p-3 rounded-lg bg-blue-50 dark:bg-blue-500/10 text-blue-800 dark:text-blue-300">Candidate asked to reschedule: “{d!.rescheduleRequest.reason}”{d!.rescheduleRequest.preferred ? ` (prefers ${d!.rescheduleRequest.preferred})` : ''}</div>}
           {manage && !['completed', 'cancelled'].includes(d!.status) && (
             <div className="p-3 rounded-lg border border-slate-200 dark:border-slate-800 space-y-3">
               <div className="flex flex-wrap gap-2 items-end"><Field label="Book / move to"><input type="datetime-local" className={inputCls} value={when} onChange={(e) => setWhen(e.target.value)} /></Field><button className={btnPrimary} disabled={!when} onClick={() => act('book', { start: new Date(when).toISOString() }, 'Booked; invitations sent')}>Book</button></div>

@@ -9,7 +9,7 @@ import { Row } from './Shifts';
 
 const CODE_CLS: Record<string, string> = {
   P: 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300', A: 'bg-rose-100 text-rose-800 dark:bg-rose-950/60 dark:text-rose-300', L: 'bg-blue-100 text-blue-800 dark:bg-blue-950/60 dark:text-blue-300',
-  WO: 'bg-slate-100 text-slate-500 dark:bg-slate-800/80 dark:text-slate-400', H: 'bg-purple-100 text-purple-800 dark:bg-purple-950/60 dark:text-purple-300', HD: 'bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300',
+  WO: 'bg-slate-100 text-slate-500 dark:bg-slate-800/80 dark:text-slate-400', H: 'bg-blue-100 text-blue-800 dark:bg-blue-950/60 dark:text-blue-300', HD: 'bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300',
   WFH: 'bg-cyan-100 text-cyan-800 dark:bg-cyan-950/60 dark:text-cyan-300', OD: 'bg-brand-100 text-brand-800 dark:bg-brand-950/60 dark:text-brand-300', MP: 'bg-orange-100 text-orange-800 dark:bg-orange-950/60 dark:text-orange-300',
 };
 const META = { range: 'month', filters: ['month', 'employeeId', 'employeeCode', 'departmentId', 'locationId', 'businessUnitId', 'employeeTypeId', 'shiftId', 'q'] };

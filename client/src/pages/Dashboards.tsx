@@ -105,18 +105,19 @@ const EmployeeDashboard: React.FC<{ d: any }> = ({ d }) => (
 
 // ---------- Home: headline numbers and one tile per app ----------
 const COPY: Record<string, { text: string; tint: string; ink: string }> = {
-  'Employee Core': { text: 'Manage employee records, org structure and workforce data.', tint: 'from-violet-100/80 via-violet-50 to-white dark:from-violet-950/40 dark:via-slate-900 dark:to-slate-900', ink: 'text-violet-300 dark:text-violet-800' },
-  Recruitment: { text: 'Requisitions, pipelines, candidates and hiring workflows.', tint: 'from-indigo-100/80 via-indigo-50 to-white dark:from-indigo-950/40 dark:via-slate-900 dark:to-slate-900', ink: 'text-indigo-300 dark:text-indigo-800' },
+  'Employee Core': { text: 'Manage employee records, org structure and workforce data.', tint: 'from-blue-100/80 via-blue-50 to-white dark:from-blue-950/40 dark:via-slate-900 dark:to-slate-900', ink: 'text-blue-300 dark:text-blue-800' },
+  Recruitment: { text: 'Requisitions, pipelines, candidates and hiring workflows.', tint: 'from-blue-100/80 via-blue-50 to-white dark:from-blue-950/40 dark:via-slate-900 dark:to-slate-900', ink: 'text-blue-300 dark:text-blue-800' },
   Attendance: { text: 'Track attendance, regularize and view dashboards.', tint: 'from-emerald-100/70 via-emerald-50 to-white dark:from-emerald-950/30 dark:via-slate-900 dark:to-slate-900', ink: 'text-emerald-300 dark:text-emerald-800' },
   Leave: { text: 'Apply, approve and manage leave requests.', tint: 'from-rose-100/70 via-rose-50 to-white dark:from-rose-950/30 dark:via-slate-900 dark:to-slate-900', ink: 'text-rose-300 dark:text-rose-800' },
   Compensation: { text: 'Manage CTC, salary structures and compensation changes.', tint: 'from-amber-100/70 via-amber-50 to-white dark:from-amber-950/30 dark:via-slate-900 dark:to-slate-900', ink: 'text-amber-300 dark:text-amber-800' },
   Reports: { text: 'Access workforce, payroll and statutory reports.', tint: 'from-sky-100/70 via-sky-50 to-white dark:from-sky-950/30 dark:via-slate-900 dark:to-slate-900', ink: 'text-sky-300 dark:text-sky-800' },
   Payroll: { text: 'Run payroll, manage periods, and ensure statutory compliance.', tint: 'from-blue-100/70 via-blue-50 to-white dark:from-blue-950/30 dark:via-slate-900 dark:to-slate-900', ink: 'text-blue-300 dark:text-blue-800' },
-  Administration: { text: 'Manage system settings, day records and audit logs.', tint: 'from-purple-100/70 via-purple-50 to-white dark:from-purple-950/30 dark:via-slate-900 dark:to-slate-900', ink: 'text-purple-300 dark:text-purple-800' },
-  'My Space': { text: 'Your interviews, onboarding tasks and action items.', tint: 'from-fuchsia-100/60 via-violet-50 to-white dark:from-fuchsia-950/30 dark:via-slate-900 dark:to-slate-900', ink: 'text-fuchsia-300 dark:text-fuchsia-800' },
+  Administration: { text: 'Manage system settings, day records and audit logs.', tint: 'from-blue-100/70 via-blue-50 to-white dark:from-blue-950/30 dark:via-slate-900 dark:to-slate-900', ink: 'text-blue-300 dark:text-blue-800' },
+  'My Space': { text: 'Your interviews, onboarding tasks and action items.', tint: 'from-blue-100/60 via-blue-50 to-white dark:from-blue-950/30 dark:via-slate-900 dark:to-slate-900', ink: 'text-blue-300 dark:text-blue-800' },
 };
 const SPAN: Record<string, string> = { 'Employee Core': 'lg:col-span-6', Recruitment: 'lg:col-span-6', Attendance: 'lg:col-span-3', Leave: 'lg:col-span-3', Compensation: 'lg:col-span-3', Reports: 'lg:col-span-3', Payroll: 'lg:col-span-4', Administration: 'lg:col-span-4', 'My Space': 'lg:col-span-4' };
 
+const SPAN2: Record<string, string> = { Recruitment: 'lg:col-span-7', Attendance: 'lg:col-span-4', Leave: 'lg:col-span-3', Compensation: 'lg:col-span-5', Reports: 'lg:col-span-7', Payroll: 'lg:col-span-4', Administration: 'lg:col-span-4', 'My Space': 'lg:col-span-4' };
 const PAYROLL_STATUS: Record<string, [string, string]> = {
   draft: ['Draft', 'slate'], processing: ['Processing', 'amber'], calculated: ['Calculated', 'amber'], under_review: ['Under review', 'amber'], approved: ['Approved', 'sky'],
   finalized: ['Finalized', 'emerald'], locked: ['Locked', 'emerald'], failed: ['Failed', 'rose'],
@@ -152,33 +153,44 @@ export const Home: React.FC = () => {
   const first = (me?.user.name || '').split(' ')[0];
   const todo = attention(sum.data || {}, role);
   return (
-    <div className="relative rounded-3xl p-5 sm:p-8 -mt-2 overflow-hidden bg-linear-to-br from-violet-100/50 via-indigo-50/40 to-white dark:from-slate-900 dark:via-slate-900 dark:to-slate-900 border border-white/60 dark:border-slate-800">
-      <div aria-hidden className="pointer-events-none absolute -top-24 -right-16 w-96 h-96 rounded-full bg-orange-200/[0.28] blur-3xl dark:hidden" />
-      <div aria-hidden className="pointer-events-none absolute -top-10 right-40 w-72 h-72 rounded-full bg-violet-300/[0.21] blur-3xl dark:hidden" />
-      <div className="relative space-y-6">
-        <header>
-          <h1 className="text-3xl font-semibold text-slate-900 dark:text-white">{greeting()}, <span className="text-brand-600">{first}</span></h1>
-          <p className="text-slate-500 mt-1">{role === 'employee' ? "Here's what you can do today." : "Here's what's happening across your workforce today."}</p>
+    <div className="home-paper relative rounded-[28px] px-5 py-8 sm:px-10 sm:py-12 -mt-2 overflow-hidden">
+      <div className="relative space-y-10">
+        <header className="rise grid gap-6 lg:grid-cols-[1fr_auto] lg:items-end">
+          <div>
+            <div className="home-label">{new Date().toLocaleDateString('en-IN', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}</div>
+            <h1 className="font-display mt-4 text-[clamp(2.75rem,7vw,5.5rem)] leading-[0.92] tracking-[-0.03em] text-[var(--ink)]">{greeting()},<br /><em className="text-brand-600 not-italic">{first}.</em></h1>
+          </div>
+          <p className="max-w-xs text-[15px] leading-relaxed text-[var(--ink-2)] lg:text-right">{role === 'employee' ? "Here's what you can do today." : "Here's what's happening across your workforce today."}</p>
         </header>
-        {me?.user.employeeId && <TodayPunch />}
+        {me?.user.employeeId && <div className="rise" style={{ animationDelay: '80ms' }}><TodayPunch /></div>}
         {todo.length > 0 && (
-          <section aria-label="Needs your attention" className="flex flex-wrap items-center gap-2">
-            <span className="text-xs font-semibold uppercase tracking-wide text-slate-500 mr-1">Needs your attention</span>
-            {todo.map((t) => <a key={t.text} href={t.href} className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-white dark:bg-slate-900 border border-amber-200 dark:border-amber-900 text-sm text-slate-800 dark:text-slate-100 shadow-[0_1px_2px_rgba(15,23,42,0.04)] hover:-translate-y-0.5 hover:shadow-[0_6px_14px_rgba(15,23,42,0.07)] transition-all"><span className="w-2 h-2 rounded-full bg-amber-500" />{t.text}</a>)}
+          <section aria-label="Needs your attention" className="rise" style={{ animationDelay: '120ms' }}>
+            <div className="home-label mb-3">Needs your attention</div>
+            <ul className="border-t border-[var(--line)]">
+              {todo.map((t, i) => (
+                <li key={t.text}><a href={t.href} className="group flex items-center gap-4 py-3.5 border-b border-[var(--line)] hover:pl-2 transition-[padding] duration-300 ease-[cubic-bezier(0.16,1,0.3,1)]">
+                  <span className="font-display text-xl text-brand-600 tabular-nums w-8">{String(i + 1).padStart(2, '0')}</span>
+                  <span className="flex-1 text-[15px] text-[var(--ink)]">{t.text}</span>
+                  <ArrowRight className="w-4 h-4 text-[var(--ink-3)] -translate-x-2 opacity-0 group-hover:translate-x-0 group-hover:opacity-100 transition-all duration-300" />
+                </a></li>))}
+            </ul>
           </section>)}
-        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-12">
-          {apps.map((a) => {
+        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-12">
+          {apps.map((a, i) => {
             const c = COPY[a.label] || COPY['My Space'];
             const m = metricOf(a.label, sum.data || {}, role);
+            const hero = bespoke && i === 0;
             return (
-              <a key={a.label} href={`#/${a.items[0].path}`} className={`group relative overflow-hidden rounded-2xl border border-white/70 dark:border-slate-800 bg-linear-to-br ${c.tint} p-6 min-h-44 flex flex-col justify-between shadow-[0_1px_2px_rgba(15,23,42,0.04)] hover:shadow-[0_8px_20px_rgba(15,23,42,0.07)] hover:-translate-y-1 transition-all duration-200 ${bespoke ? SPAN[a.label] : apps.length <= 3 ? 'lg:col-span-4' : 'lg:col-span-3'}`}>
+              <a key={a.label} href={`#/${a.items[0].path}`} style={{ animationDelay: `${160 + i * 60}ms` }}
+                className={`rise group relative overflow-hidden rounded-3xl p-6 sm:p-7 flex flex-col justify-between transition-[transform,box-shadow] duration-500 ease-[cubic-bezier(0.16,1,0.3,1)] hover:-translate-y-1 ${hero ? 'home-tile-ink min-h-72 lg:row-span-2' : 'home-tile min-h-52'} ${bespoke ? (hero ? 'lg:col-span-5' : SPAN2[a.label]) : apps.length <= 3 ? 'lg:col-span-4' : 'lg:col-span-3'}`}>
                 <div className="flex items-start justify-between gap-3">
-                  <span className="w-10 h-10 rounded-xl bg-white/90 dark:bg-slate-800 text-brand-700 dark:text-brand-300 flex items-center justify-center shadow-xs"><a.icon className="w-5 h-5" /></span>
-                  {m && <div className="text-right leading-tight"><div className={`text-3xl font-semibold tabular-nums ${NUM_TONE[m.tone || ''] || 'text-slate-900 dark:text-white'}`}>{m.value}</div><div className="text-xs text-slate-500 mt-0.5">{m.caption}</div></div>}
+                  <span className="home-label !text-current opacity-60">{String(i + 1).padStart(2, '0')} — {a.label}</span>
+                  <span className="shrink-0 w-10 h-10 rounded-full border border-current/20 flex items-center justify-center group-hover:bg-brand-600 group-hover:border-brand-600 group-hover:text-white transition-colors duration-300"><ArrowRight className="w-4 h-4 -rotate-45 group-hover:rotate-0 transition-transform duration-500 ease-[cubic-bezier(0.16,1,0.3,1)]" /></span>
                 </div>
-                <div className="flex items-end justify-between gap-3 mt-4">
-                  <div><div className="text-lg font-semibold text-slate-900 dark:text-white">{a.label}</div><p className="text-sm text-slate-600 dark:text-slate-400 mt-1 max-w-xs">{c.text}</p></div>
-                  <span className="shrink-0 w-9 h-9 rounded-full bg-white dark:bg-slate-800 text-brand-700 flex items-center justify-center shadow-xs group-hover:bg-brand-600 group-hover:text-white transition-colors"><ArrowRight className="w-4 h-4" /></span>
+                <div className="mt-8">
+                  {m && <div className="flex items-baseline gap-3"><span className={`font-display tabular-nums leading-none tracking-[-0.03em] ${hero ? 'text-[clamp(4.5rem,9vw,8rem)]' : 'text-6xl'} ${NUM_TONE[m.tone || ''] || ''}`}>{m.value}</span><span className="text-sm opacity-70">{m.caption}</span></div>}
+                  <p className={`text-sm leading-relaxed max-w-xs opacity-70 ${m ? 'mt-3' : ''}`}>{c.text}</p>
+                  {!m && <a.icon className="w-7 h-7 mt-5 opacity-50" strokeWidth={1.5} />}
                 </div>
               </a>);
           })}

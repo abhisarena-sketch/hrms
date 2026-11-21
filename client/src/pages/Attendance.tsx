@@ -16,7 +16,7 @@ const STATUS: Record<string, { label: string; short: string; cls: string }> = {
   absent: { label: 'Absent', short: 'A', cls: 'bg-rose-100 dark:bg-rose-950/60 text-rose-800 dark:text-rose-300 border-rose-300 dark:border-rose-800' },
   half_day: { label: 'Half Day', short: 'HD', cls: 'bg-amber-100 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300 border-amber-300 dark:border-amber-800' },
   weekly_off: { label: 'Weekly Off', short: 'WO', cls: 'bg-slate-100 dark:bg-slate-800/80 text-slate-500 border-slate-200 dark:border-slate-700' },
-  holiday: { label: 'Holiday', short: 'H', cls: 'bg-purple-100 dark:bg-purple-950/60 text-purple-800 dark:text-purple-300 border-purple-300 dark:border-purple-800' },
+  holiday: { label: 'Holiday', short: 'H', cls: 'bg-blue-100 dark:bg-blue-950/60 text-blue-800 dark:text-blue-300 border-blue-300 dark:border-blue-800' },
   leave: { label: 'Leave', short: 'L', cls: 'bg-blue-100 dark:bg-blue-950/60 text-blue-800 dark:text-blue-300 border-blue-300 dark:border-blue-800' },
   wfh: { label: 'Work From Home', short: 'WFH', cls: 'bg-cyan-100 dark:bg-cyan-950/60 text-cyan-800 dark:text-cyan-300 border-cyan-300 dark:border-cyan-800' },
   on_duty: { label: 'On Duty', short: 'OD', cls: 'bg-brand-100 dark:bg-brand-950/60 text-brand-800 dark:text-brand-300 border-brand-300 dark:border-brand-800' },

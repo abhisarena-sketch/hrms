@@ -94,7 +94,7 @@ export const ShiftCalendarPage: React.FC = () => {
                       {c.off
                         ? <span className="inline-block px-1.5 py-0.5 rounded text-[11px] font-semibold bg-slate-100 text-slate-500 dark:bg-slate-800">{view === 'month' ? 'WO' : 'Weekly off'}</span>
                         : <span className={`inline-block px-1.5 py-0.5 rounded text-[11px] font-semibold ${shiftColor(c.code)}`}>{view === 'day' ? `${c.name} · ${timing(c.start, c.end, c.flexible)}` : c.code || 'DEF'}</span>}
-                      {c.holiday && !c.off && <div className="text-[10px] text-purple-600">{view === 'month' ? 'H' : c.holiday}</div>}
+                      {c.holiday && !c.off && <div className="text-[10px] text-blue-600">{view === 'month' ? 'H' : c.holiday}</div>}
                     </td>))}
                 </tr>))}</tbody>
             </table></div>

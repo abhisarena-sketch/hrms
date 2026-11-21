@@ -261,9 +261,9 @@ export const LeaveCalendarPage: React.FC = () => {
               {d.days.map((x: Row) => {
                 const leaves = d.leaves.filter((l: Row) => l.dates.includes(x.date));
                 return (
-                  <div key={x.date} className={`min-h-20 rounded-lg border p-1.5 text-xs ${x.holiday ? 'bg-purple-50 dark:bg-purple-950/40 border-purple-200 dark:border-purple-900' : x.weeklyOff ? 'bg-slate-100 dark:bg-slate-800/60 border-slate-200 dark:border-slate-700' : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800'}`}>
+                  <div key={x.date} className={`min-h-20 rounded-lg border p-1.5 text-xs ${x.holiday ? 'bg-blue-50 dark:bg-blue-950/40 border-blue-200 dark:border-blue-900' : x.weeklyOff ? 'bg-slate-100 dark:bg-slate-800/60 border-slate-200 dark:border-slate-700' : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800'}`}>
                     <div className="font-medium text-slate-700 dark:text-slate-300">{+x.date.slice(8)}</div>
-                    {x.holiday && <div className="text-purple-700 dark:text-purple-300 truncate" title={x.holiday}>{x.holiday}</div>}
+                    {x.holiday && <div className="text-blue-700 dark:text-blue-300 truncate" title={x.holiday}>{x.holiday}</div>}
                     {x.weeklyOff && !x.holiday && <div className="text-slate-400">Weekly off</div>}
                     <div className="mt-0.5 space-y-0.5">{leaves.slice(0, 3).map((l: Row) => (
                       <div key={l.id} title={`${l.employee.name} — ${l.leaveType.name} (${l.status})`}
@@ -276,7 +276,7 @@ export const LeaveCalendarPage: React.FC = () => {
             <div className="flex flex-wrap gap-4 mt-4 text-xs text-slate-600 dark:text-slate-400" aria-label="Legend">
               <span className="flex items-center gap-1.5"><i className="w-3 h-3 rounded bg-emerald-200 dark:bg-emerald-900" />Approved</span>
               <span className="flex items-center gap-1.5"><i className="w-3 h-3 rounded bg-amber-200 dark:bg-amber-900 border border-dashed border-amber-500" />Pending</span>
-              <span className="flex items-center gap-1.5"><i className="w-3 h-3 rounded bg-purple-200 dark:bg-purple-900" />Holiday</span>
+              <span className="flex items-center gap-1.5"><i className="w-3 h-3 rounded bg-blue-200 dark:bg-blue-900" />Holiday</span>
               <span className="flex items-center gap-1.5"><i className="w-3 h-3 rounded bg-slate-200 dark:bg-slate-700" />Weekly off</span>
               <span className="text-slate-400">{me?.user.name}</span>
             </div>

@@ -274,7 +274,7 @@ const JobDetail: React.FC<{ id: string }> = ({ id }) => {
 
 // ---------- one candidate's application ----------
 const ROUND_BADGE: Record<string, [string, string]> = {
-  scheduled: ['Scheduled', 'bg-sky-50 text-sky-700'], pending: ['Waiting for candidate to pick a time', 'bg-amber-50 text-amber-700'], rescheduled: ['Reschedule requested', 'bg-violet-50 text-violet-700'],
+  scheduled: ['Scheduled', 'bg-sky-50 text-sky-700'], pending: ['Waiting for candidate to pick a time', 'bg-amber-50 text-amber-700'], rescheduled: ['Reschedule requested', 'bg-blue-50 text-blue-700'],
   feedback_pending: ['Feedback pending', 'bg-orange-50 text-orange-700'], completed: ['Completed', 'bg-emerald-50 text-emerald-700'],
 };
 

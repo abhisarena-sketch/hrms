@@ -13,7 +13,7 @@ const tbody = 'divide-y divide-slate-100 dark:divide-slate-800';
 const STAGES = ['Calculated', 'Reconciliation Pending', 'Exceptions Review', 'Reconciled', 'Approved', 'Finalized'];
 const SEV: Record<string, string> = { critical: 'bg-rose-100 text-rose-800', error: 'bg-rose-50 text-rose-700', warning: 'bg-amber-50 text-amber-700', info: 'bg-slate-100 text-slate-600' };
 const STATE: Record<string, string> = { open: 'bg-rose-50 text-rose-700', investigating: 'bg-sky-50 text-sky-700', resolved: 'bg-emerald-50 text-emerald-700', dismissed: 'bg-slate-100 text-slate-600', cleared: 'bg-slate-100 text-slate-500' };
-const CHECK: Record<string, string> = { passed: 'bg-emerald-50 text-emerald-700', warning: 'bg-amber-50 text-amber-700', failed: 'bg-rose-50 text-rose-700', overridden: 'bg-violet-50 text-violet-700', not_run: 'bg-slate-100 text-slate-500' };
+const CHECK: Record<string, string> = { passed: 'bg-emerald-50 text-emerald-700', warning: 'bg-amber-50 text-amber-700', failed: 'bg-rose-50 text-rose-700', overridden: 'bg-blue-50 text-blue-700', not_run: 'bg-slate-100 text-slate-500' };
 const CHECK_LABEL: Record<string, string> = { passed: 'Passed', warning: 'Warnings', failed: 'Failed', overridden: 'Overridden', not_run: 'Not run' };
 const label = (s?: string) => (s || '').replace(/_/g, ' ');
 const Chip: React.FC<{ tone?: string; children: React.ReactNode }> = ({ tone = 'bg-slate-100 text-slate-600', children }) => <span className={`inline-block px-2 py-0.5 rounded-full text-xs font-medium whitespace-nowrap capitalize ${tone}`}>{children}</span>;
@@ -130,7 +130,7 @@ const Overview: React.FC<{ d: Row }> = ({ d }) => {
       <section className={`${card} p-4 space-y-2`}>
         <h2 className="text-sm font-semibold flex items-center gap-2"><ListChecks className="w-4 h-4" />Finalization controls</h2>
         <ul className="space-y-1.5">{d.readiness.items.map((i: Row) => <li key={i.key} className="flex items-start gap-2 text-sm">{i.passed ? <CheckCircle2 className="w-4 h-4 mt-0.5 text-emerald-600 shrink-0" /> : <XCircle className="w-4 h-4 mt-0.5 text-rose-600 shrink-0" />}<span><span className="font-medium">{i.label}</span><span className="block text-xs text-slate-500">{i.detail}</span></span></li>)}</ul>
-        {d.reconciliation.overridden && <p className="text-xs text-violet-700 bg-violet-50 rounded-lg p-2">Reconciled with an explicit override by {d.reconciliation.completedByName}: {d.reconciliation.overrideReason}</p>}
+        {d.reconciliation.overridden && <p className="text-xs text-blue-700 bg-blue-50 rounded-lg p-2">Reconciled with an explicit override by {d.reconciliation.completedByName}: {d.reconciliation.overrideReason}</p>}
       </section>
     </div>
   );
@@ -186,7 +186,7 @@ const Exceptions: React.FC<{ d: Row; onChanged: () => void }> = ({ d, onChanged 
                 <td className={td}><Chip tone={SEV[x.severity]}>{x.severityLabel}</Chip></td>
                 <td className={`${td} max-w-sm`}>{x.description}</td><td className={`${td} text-xs text-slate-500`}>{x.related ? `${x.related.type}${x.related.label ? `: ${x.related.label}` : ''}` : '—'}</td>
                 <td className={`${td} text-right tabular-nums`}>{x.financialImpact == null ? '—' : money(x.financialImpact)}</td>
-                <td className={td}><Chip tone={STATE[x.status]}>{x.status}</Chip>{x.overridden && <span className="block text-xs text-violet-700 mt-1">Overridden</span>}</td>
+                <td className={td}><Chip tone={STATE[x.status]}>{x.status}</Chip>{x.overridden && <span className="block text-xs text-blue-700 mt-1">Overridden</span>}</td>
                 <td className={`${td} max-w-[12rem] text-xs text-slate-500`}>{x.remarks || '—'}</td>
                 <td className={td}><div className="flex flex-wrap gap-1">
                   {can(x) && x.status === 'open' && <button className={btnGhost} onClick={() => setAct({ x, action: 'investigate' })}>Investigate</button>}

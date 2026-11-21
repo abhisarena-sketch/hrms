@@ -79,7 +79,7 @@ export const RequisitionsPage: React.FC<{ id?: string }> = ({ id }) => {
         <Tile label="Total requisitions" value={counts['']} icon={<Briefcase className="w-5 h-5" />} tone="bg-brand-50 text-brand-600 dark:bg-brand-500/10" />
         <Tile label="Awaiting approval" value={counts.pending_approval} icon={<Clock className="w-5 h-5" />} tone="bg-amber-50 text-amber-600 dark:bg-amber-500/10" />
         <Tile label="Jobs created" value={approved} hint="approved requisitions" icon={<CheckCircle2 className="w-5 h-5" />} tone="bg-emerald-50 text-emerald-600 dark:bg-emerald-500/10" />
-        <Tile label="Positions" value={sum.data?.positions ?? 0} hint={`${sum.data?.filled ?? 0} filled`} icon={<Users className="w-5 h-5" />} tone="bg-violet-50 text-violet-600 dark:bg-violet-500/10" />
+        <Tile label="Positions" value={sum.data?.positions ?? 0} hint={`${sum.data?.filled ?? 0} filled`} icon={<Users className="w-5 h-5" />} tone="bg-blue-50 text-blue-600 dark:bg-blue-500/10" />
       </div>
       {!!pending.data?.items.length && (
         <div className="p-3 rounded-lg bg-amber-50 dark:bg-amber-500/10 border border-amber-200 dark:border-amber-500/30 text-sm">
