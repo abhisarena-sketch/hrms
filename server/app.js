@@ -58,6 +58,7 @@ app.use('/api', require('./routes/reports'));
 app.use('/api/compensation', require('./routes/compensation'));
 app.use('/api/payroll-inputs', require('./routes/payrollInputs')); // Phase 7: bulk payroll inputs, adjustments, corrections and reversals (Super Admin only)
 app.use('/api/payroll-config', require('./routes/payrollConfig')); // Phase 6: Payroll Configuration & Rules Center (Super Admin only)
+app.use('/api/agents', require('./routes/agents')); // Configuration and Payroll Processing agents (rule-based, Super Admin only)
 app.use('/api/payroll/control', require('./routes/payrollControl')); // Phase 8: Payroll Control & Reconciliation Center (Super Admin only); before /api/payroll
 app.use('/api/payroll/year-end', require('./routes/yearEnd')); // Phase 10: year-end payroll and tax closure (Super Admin only); before /api/payroll
 app.use('/api/payroll/outputs', require('./routes/payrollOutputs')); // before /api/payroll so its limiter and auth run once per request

@@ -6,6 +6,7 @@ import { PlatformApp } from './pages/Platform';
 import { ThemeProvider } from './context/ThemeContext';
 import { ComingSoon, ErrorState, Spinner, UiProvider } from './components/ui';
 import { AppBar, ModeBanner, Navbar, SettingsBack } from './components/Layout';
+import { AgentAssistant } from './components/AgentAssistant';
 import { ForgotPage, LoginPage, ResetPage } from './pages/AuthPages';
 import { Dashboard, Home } from './pages/Dashboards';
 import { EmployeeList } from './pages/Employees';
@@ -169,6 +170,7 @@ const Shell: React.FC = () => {
       <Navbar />
       <AppBar route={route} />
       <main className="flex-1"><div className="p-4 sm:p-6 lg:p-8 max-w-7xl mx-auto" key={`${me!.user.mode}`}><SettingsBack route={route} />{page}</div></main>
+      <AgentAssistant />
     </div>
   );
 };
