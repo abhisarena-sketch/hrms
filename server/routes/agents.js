@@ -6,6 +6,7 @@ const { HttpError, auth, audit } = require('../lib');
 const F = require('../agents/framework');
 require('../agents/configAgent');
 require('../agents/payrollAgent');
+require('../agents/hrmsAgent'); // HRMS Configuration Agent: the non-payroll modules (payroll requests are routed to the two payroll agents)
 
 router.use(auth);
 router.use(async (req, _res, next) => {

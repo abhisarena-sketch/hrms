@@ -198,6 +198,9 @@ const handleMessage = async (ctx, { agentId, text, replyTo, choose }) => {
   const ex = await newExec(ctx, agentId, text);
   await audit(ctx.req, 'Agent Instruction', { detail: `${agentId}`.slice(0, 100) });
   const hits = choose ? [{ c: commands.get(choose), score: 99 }].filter((h) => h.c?.agent === agentId) : matchCommands(text, agentId);
+  // Nothing here matches but another agent clearly owns it: say so (and let the UI switch), never run it from the wrong agent.
+  const other = !hits.length && !choose && [...agents.values()].filter((a) => a.id !== agentId).map((a) => ({ a, hit: matchCommands(text, a.id)[0] })).filter((x) => x.hit).sort((x, y) => y.hit.score - x.hit.score)[0];
+  if (other) return view(await save(ex, 'clarification', 'belongs to another agent', { clarification: { kind: 'agent', question: `That looks like a request for the ${other.a.name}, not the ${agent.name}. Nothing was changed.`, switchTo: other.a.id, switchLabel: other.a.name, resend: text } }));
   if (!hits.length) return view(await save(ex, 'clarification', 'not recognised', { clarification: { kind: 'command', question: 'I could not map that to a supported action. Which of these did you mean?',
     options: optionsFor(agentId, agent.commands.map((id) => ({ c: commands.get(id) }))) } }));
   if (hits.length > 1 && hits[0].score - hits[1].score < 0.15) return view(await save(ex, 'clarification', 'ambiguous', { clarification: { kind: 'command', question: 'That could mean more than one action. Which did you intend?', options: optionsFor(agentId, hits) } }));

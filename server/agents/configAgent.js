@@ -192,5 +192,5 @@ const statutoryRefusal = {
   async execute() { return { message: '' }; },
 };
 
-registerAgent({ id: 'config', name: 'Configuration Agent', description: 'Configures salary components, PF, payroll cut-offs and LOP rules through the existing configuration services. Super Admin only.',
+registerAgent({ id: 'config', name: 'Payroll Configuration Agent', description: 'Configures salary components, PF, payroll cut-offs and LOP rules through the existing configuration services. Super Admin only. (Other HRMS modules: HRMS Configuration Agent.)',
   examples: ['Set Basic to 50% of CTC', 'Make HRA 50% of Basic', 'Show the current PF configuration'], commands: [componentRule, addAllowance, pfRate, cutoff, lopRule, show, statutoryRefusal] });

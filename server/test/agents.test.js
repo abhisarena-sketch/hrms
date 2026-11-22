@@ -102,7 +102,7 @@ describe('access control', () => {
     }
     assert.equal((await request(app).get(AG)).status, 401);
     assert.ok(await AuditLog.countDocuments({ organizationId: orgId, action: 'Agent Access Denied' }));
-    assert.equal(ok(await sa.get(AG)).agents.length, 2);
+    assert.equal(ok(await sa.get(AG)).agents.length, 3); // Payroll Configuration, Payroll Processing, HRMS Configuration
   });
   test('a Super Admin in Employee Mode is refused as well', async () => {
     ok(await sa.put('/api/auth/mode').send({ mode: 'employee' }));

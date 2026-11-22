@@ -1,19 +1,19 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { AlertTriangle, Bot, CheckCircle2, Clock, History, Loader2, Maximize2, Minimize2, Send, Settings2, Trash2, Wallet, X } from 'lucide-react';
+import { AlertTriangle, Bot, Building2, CheckCircle2, Clock, History, Loader2, Maximize2, Minimize2, Send, Settings2, Trash2, Wallet, X } from 'lucide-react';
 import { api, fmtDateTime } from '../api';
 import { useAuth } from '../context/AuthContext';
 import { btnGhost, btnPrimary, errMsg } from './ui';
 
-// Floating assistant for the Super Admin: Configuration Agent and Payroll Processing Agent. It only ever shows for the effective Super Admin
+// Floating assistant for the Super Admin: HRMS Configuration, Payroll Configuration and Payroll Processing agents. It only ever shows for the effective Super Admin
 // role; every call is checked again by the server (/api/agents refuses any other role). The conversation lives here, so it survives
 // minimizing, switching agent and moving between pages.
 type Opt = { commandId?: string; label?: string; example?: string } | string;
-type Item = { id: string; status: string; message?: string; commandName?: string; clarification?: { kind: string; param?: string; question: string; options?: Opt[] };
+type Item = { id: string; status: string; message?: string; commandName?: string; clarification?: { kind: string; param?: string; question: string; options?: Opt[]; switchTo?: string; switchLabel?: string; resend?: string };
   plan?: { summary: string; details: Record<string, unknown>; warnings: string[]; errors: string[] }; result?: { message: string; data?: any } };
 type Msg = { who: 'me' | 'agent'; text?: string; item?: Item; busy?: boolean; done?: 'confirmed' | 'cancelled' };
 type AgentInfo = { id: string; name: string; description: string; examples: string[] };
 
-const ICON: Record<string, React.ReactNode> = { config: <Settings2 className="w-4 h-4" />, payroll: <Wallet className="w-4 h-4" /> };
+const ICON: Record<string, React.ReactNode> = { config: <Settings2 className="w-4 h-4" />, payroll: <Wallet className="w-4 h-4" />, hrms: <Building2 className="w-4 h-4" /> };
 const hideKeys = new Set(['next', 'data', 'preview', 'sample']);
 const label = (k: string) => k.replace(/([A-Z])/g, ' $1').replace(/^./, (c) => c.toUpperCase());
 const show = (v: unknown): string => (v == null ? '—' : typeof v === 'object' ? Object.entries(v as object).filter(([, x]) => x != null).map(([k, x]) => `${label(k)}: ${show(x)}`).join(', ') : String(v));
@@ -57,13 +57,15 @@ export const AgentAssistant: React.FC = () => {
   const openItem = last?.item && ['clarification', 'awaiting_confirmation'].includes(last.item.status) && !last.done ? last.item : undefined;
   const fail = (agent: string, e: unknown) => add(agent, { who: 'agent', item: { id: `e${Date.now()}`, status: 'failed', message: errMsg(e) } });
 
-  const send = async (t: string, choose?: string) => {
-    const agent = active, body = t.trim();
+  const send = async (t: string, choose?: string, to?: string) => {
+    const agent = to || active, body = t.trim();
     if (!body || sending) return;
     setText(''); setSending(true); add(agent, { who: 'me', text: body });
-    try { const it = await api<Item>(`/agents/${agent}/messages`, 'POST', { text: body, replyTo: openItem?.id, choose }); add(agent, { who: 'agent', item: it }); }
+    try { const it = await api<Item>(`/agents/${agent}/messages`, 'POST', { text: body, replyTo: to ? undefined : openItem?.id, choose }); add(agent, { who: 'agent', item: it }); }
     catch (e) { fail(agent, e); } finally { setSending(false); }
   };
+  // A request that belongs to another agent: open that agent and ask it there (the other agent's own conversation is untouched).
+  const switchTo = (to: string, again: string) => { setActive(to); setShowHistory(false); send(again, undefined, to); };
   const decide = async (it: Item, yes: boolean) => {
     const agent = active; patch(agent, it.id, (m) => ({ ...m, busy: true }));
     try { const r = await api<Item>(`/agents/executions/${it.id}/${yes ? 'confirm' : 'cancel'}`, 'POST', {}); patch(agent, it.id, (m) => ({ ...m, busy: false, done: yes ? 'confirmed' : 'cancelled' })); add(agent, { who: 'agent', item: r }); }
@@ -83,7 +85,7 @@ export const AgentAssistant: React.FC = () => {
             <button aria-label={wide ? 'Make the panel smaller' : 'Expand the panel'} title={wide ? 'Smaller' : 'Expand'} onClick={() => setWide((w) => !w)} className="p-1.5 rounded-md hover:bg-white/15 cursor-pointer hidden sm:block">{wide ? <Minimize2 className="w-4 h-4" /> : <Maximize2 className="w-4 h-4" />}</button>
             <button aria-label="Minimize" title="Minimize (the conversation is kept)" onClick={() => setOpen(false)} className="p-1.5 rounded-md hover:bg-white/15 cursor-pointer"><X className="w-4 h-4" /></button>
           </header>
-          <div role="tablist" aria-label="Choose an agent" className="grid grid-cols-2 gap-1 p-1.5 bg-slate-50 dark:bg-slate-950 border-b border-slate-200 dark:border-slate-800">
+          <div role="tablist" aria-label="Choose an agent" style={{ gridTemplateColumns: `repeat(${Math.max(agents.length, 2)}, minmax(0, 1fr))` }} className="grid gap-1 p-1.5 bg-slate-50 dark:bg-slate-950 border-b border-slate-200 dark:border-slate-800">
             {agents.map((a) => (
               <button key={a.id} role="tab" aria-selected={a.id === active} onClick={() => { setActive(a.id); setShowHistory(false); }} className={`flex items-center justify-center gap-1.5 px-2 py-1.5 rounded-lg text-xs font-medium transition-colors cursor-pointer ${a.id === active ? 'bg-white dark:bg-slate-800 text-brand-700 dark:text-brand-300 shadow-sm ring-1 ring-brand-200 dark:ring-slate-700' : 'text-slate-500 hover:text-slate-800 dark:hover:text-slate-200'}`}>{ICON[a.id]}{a.name.replace(' Agent', '')}{a.id === active && <span className="sr-only"> (active)</span>}</button>))}
           </div>
@@ -103,6 +105,8 @@ export const AgentAssistant: React.FC = () => {
                           <p className="whitespace-pre-line break-words">{m.item.message}</p>
                           {m.item.status === 'clarification' && !!m.item.clarification?.options?.length && !m.done && (
                             <div className="flex flex-wrap gap-1.5">{m.item.clarification.options.map((o, k) => { const opt = typeof o === 'string' ? { label: o } : o; return <button key={k} disabled={sending} onClick={() => send(opt.label || opt.commandId || '', opt.commandId)} className="text-xs px-2.5 py-1 rounded-full border border-brand-300 text-brand-700 dark:text-brand-300 hover:bg-brand-50 dark:hover:bg-slate-800 cursor-pointer disabled:opacity-50">{opt.label}</button>; })}</div>)}
+                          {(() => { const sw = m.item.clarification?.switchTo ? m.item.clarification : m.item.status === 'executed' && m.item.result?.data?.switchTo ? { switchTo: m.item.result.data.switchTo, switchLabel: m.item.result.data.switchLabel, resend: m.item.result.data.resend } : null;
+                            return sw && !m.done && sw.switchTo && sw.resend ? <button disabled={sending} onClick={() => switchTo(sw.switchTo!, sw.resend!)} className="text-xs px-2.5 py-1 rounded-full border border-brand-300 text-brand-700 dark:text-brand-300 hover:bg-brand-50 dark:hover:bg-slate-800 cursor-pointer disabled:opacity-50">Ask the {sw.switchLabel} instead</button> : null; })()}
                           {m.item.status === 'executed' && m.item.result?.data?.links?.length > 0 && (
                             <ul className="text-xs max-h-28 overflow-y-auto space-y-0.5">{m.item.result.data.links.slice(0, 50).map((l: any) => <li key={l.url}><a className="text-brand-700 dark:text-brand-300 underline" href={l.url} target="_blank" rel="noreferrer">Payslip {l.employee}</a></li>)}</ul>)}
                         </div>))}
