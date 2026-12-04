@@ -16,6 +16,7 @@ const me = async (req) => {
       isPrimary: req.user.isPrimary, lastLoginAt: req.user.lastLoginAt, employeeId: emp?._id, employeeCode: emp?.employeeId, avatar: emp?.profilePicture },
     org: { name: org.name, code: org.code, subdomain: org.subdomain, country: org.country, currency: org.currency, timezone: org.timezone, logo: org.logo },
     permissions: permissionsFor(req.role),
+    modules: [...(await require('../modules').enabledSet(req.org))],
   };
 };
 

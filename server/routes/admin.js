@@ -165,7 +165,9 @@ router.get('/dashboard/summary', async (req, res) => {
     req.role === 'super_admin' ? PayrollPeriod.findOne({ organizationId: req.org, status: { $ne: 'cancelled' } }).sort({ payrollMonth: -1 }).select('payrollMonth status').lean() : null,
     OnboardingTask.countDocuments({ organizationId: req.org, assigneeUserIds: req.user._id, status: 'pending' }),
   ]);
-  res.json({ employees, leavePending, requisitionsOpen: open, requisitionsAwaiting: awaiting, payroll: period ? { month: period.payrollMonth, status: period.status } : null, myTasks: tasks });
+  const on = await require('../modules').enabledSet(req.org); // a disabled module contributes no figures
+  res.json({ employees, leavePending: on.has('leave') ? leavePending : null, requisitionsOpen: on.has('recruitment') ? open : null, requisitionsAwaiting: on.has('recruitment') ? awaiting : null,
+    payroll: on.has('payroll') && period ? { month: period.payrollMonth, status: period.status } : null, myTasks: on.has('onboarding') ? tasks : null });
 });
 
 // ---------- dashboards (real data only) ----------

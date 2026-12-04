@@ -5,6 +5,7 @@ import { useAuth } from '../context/AuthContext';
 import { Avatar, card, ErrorState, PageHeader, Spinner, useAsync } from '../components/ui';
 import { go, visibleApps } from '../components/Layout';
 import { TodayPunch } from './Attendance';
+import { moduleOn } from '../modules';
 
 const Panel: React.FC<{ title: string; children: React.ReactNode }> = ({ title, children }) => (
   <section className={`${card} p-4`}><h2 className="text-sm font-semibold text-slate-900 dark:text-white mb-3">{title}</h2>{children}</section>
@@ -41,7 +42,7 @@ const Kpi: React.FC<{ label: string; value: React.ReactNode; hint?: string; tone
 );
 
 const AdminDashboard: React.FC<{ d: any }> = ({ d }) => {
-  const pendingReq = useAsync(() => api<any>('/leave/requests?status=pending'), []);
+  const pendingReq = useAsync(async () => (moduleOn('leave') ? api<any>('/leave/requests?status=pending') : null), []);
   const max = Math.max(1, ...d.byDepartment.map((x: any) => x.count));
   const active = d.byStatus.active || 0;
   const pending = pendingReq.data ? (pendingReq.data.total ?? pendingReq.data.items?.length ?? 0) : '…';
@@ -53,7 +54,7 @@ const AdminDashboard: React.FC<{ d: any }> = ({ d }) => {
         <div><div className="text-2xl font-semibold text-slate-900 dark:text-white">{greeting()}, {me?.user.name.split(' ')[0]}</div><div className="text-sm text-slate-500 mt-1">Here is your workforce at a glance.</div></div>
       </section>
       <Kpi label="Employees" value={d.total} hint={`${active} active`} tone="text-teal-700 dark:text-teal-400" />
-      <Kpi label="Pending approvals" value={pending} hint={pending === 0 ? 'Nothing waiting' : 'Need a decision'} tone="text-amber-700 dark:text-amber-400" />
+      {moduleOn('leave') && <Kpi label="Pending approvals" value={pending} hint={pending === 0 ? 'Nothing waiting' : 'Need a decision'} tone="text-amber-700 dark:text-amber-400" />}
       <div className="sm:col-span-2"><Notifs items={d.notifications} /></div>
       {d.recentActivity.length > 0 && (
         <div className="sm:col-span-2"><Panel title="Recent activity">
@@ -77,16 +78,17 @@ const nextHoliday = async () => {
 };
 
 const EmployeeSummary: React.FC = () => {
-  const bal = useAsync(() => api<any>('/leave/balances'), []);
+  const leave = moduleOn('leave');
+  const bal = useAsync(async () => (leave ? api<any>('/leave/balances') : null), [leave]);
   const hol = useAsync(nextHoliday, []);
-  const req = useAsync(() => api<any>('/leave/requests?status=pending'), []);
+  const req = useAsync(async () => (leave ? api<any>('/leave/requests?status=pending') : null), [leave]);
   const available = bal.data ? Math.round(bal.data.items.reduce((n: number, b: any) => n + b.available, 0) * 100) / 100 : '…';
   const pending = req.data ? (req.data.total ?? req.data.items?.length ?? 0) : '…';
   return (
     <div className="grid md:grid-cols-3 gap-4">
-      <Panel title="Leave Balance"><Big v={available} hint="Paid leave available" /></Panel>
+      {leave && <Panel title="Leave Balance"><Big v={available} hint="Paid leave available" /></Panel>}
       <Panel title="Upcoming Holiday"><Big v={hol.loading ? '…' : hol.data ? hol.data.name : 'NA'} hint={hol.data ? fmtDate(hol.data.date) : undefined} /></Panel>
-      <Panel title="Pending Requests">{pending === 0 ? <p className="text-sm text-slate-500">No pending requests</p> : <Big v={pending} hint="Awaiting approval" />}</Panel>
+      {leave && <Panel title="Pending Requests">{pending === 0 ? <p className="text-sm text-slate-500">No pending requests</p> : <Big v={pending} hint="Awaiting approval" />}</Panel>}
     </div>
   );
 };
@@ -97,7 +99,7 @@ const EmployeeDashboard: React.FC<{ d: any }> = ({ d }) => (
       <div className="text-xs text-slate-500">{new Date().toLocaleDateString('en-IN', { weekday: 'long', day: 'numeric', month: 'long' })}</div>
       <div><div className="text-2xl font-semibold text-slate-900 dark:text-white">{greeting()}, {String(d.name).split(' ')[0]}</div>{d.employeeId && <div className="text-sm text-slate-500 mt-1">Employee ID {d.employeeId}</div>}</div>
     </section>
-    <div className="sm:col-span-2"><TodayPunch /></div>
+    {moduleOn('attendance') && <div className="sm:col-span-2"><TodayPunch /></div>}
     <div className="sm:col-span-2 lg:col-span-4"><EmployeeSummary /></div>
     <div className="sm:col-span-2"><Notifs items={d.notifications} /></div>
   </div>
@@ -109,13 +111,14 @@ const COPY: Record<string, { text: string; tint: string; ink: string }> = {
   Recruitment: { text: 'Requisitions, pipelines, candidates and hiring workflows.', tint: 'from-blue-100/80 via-blue-50 to-white dark:from-blue-950/40 dark:via-slate-900 dark:to-slate-900', ink: 'text-blue-300 dark:text-blue-800' },
   Attendance: { text: 'Track attendance, regularize and view dashboards.', tint: 'from-emerald-100/70 via-emerald-50 to-white dark:from-emerald-950/30 dark:via-slate-900 dark:to-slate-900', ink: 'text-emerald-300 dark:text-emerald-800' },
   Leave: { text: 'Apply, approve and manage leave requests.', tint: 'from-rose-100/70 via-rose-50 to-white dark:from-rose-950/30 dark:via-slate-900 dark:to-slate-900', ink: 'text-rose-300 dark:text-rose-800' },
+  Holidays: { text: 'View the holiday calendar.', tint: 'from-rose-100/70 via-rose-50 to-white dark:from-rose-950/30 dark:via-slate-900 dark:to-slate-900', ink: 'text-rose-300 dark:text-rose-800' },
   Compensation: { text: 'Manage CTC, salary structures and compensation changes.', tint: 'from-amber-100/70 via-amber-50 to-white dark:from-amber-950/30 dark:via-slate-900 dark:to-slate-900', ink: 'text-amber-300 dark:text-amber-800' },
   Reports: { text: 'Access workforce, payroll and statutory reports.', tint: 'from-sky-100/70 via-sky-50 to-white dark:from-sky-950/30 dark:via-slate-900 dark:to-slate-900', ink: 'text-sky-300 dark:text-sky-800' },
   Payroll: { text: 'Run payroll, manage periods, and ensure statutory compliance.', tint: 'from-blue-100/70 via-blue-50 to-white dark:from-blue-950/30 dark:via-slate-900 dark:to-slate-900', ink: 'text-blue-300 dark:text-blue-800' },
   Administration: { text: 'Manage system settings, day records and audit logs.', tint: 'from-blue-100/70 via-blue-50 to-white dark:from-blue-950/30 dark:via-slate-900 dark:to-slate-900', ink: 'text-blue-300 dark:text-blue-800' },
   'My Space': { text: 'Your interviews, onboarding tasks and action items.', tint: 'from-blue-100/60 via-blue-50 to-white dark:from-blue-950/30 dark:via-slate-900 dark:to-slate-900', ink: 'text-blue-300 dark:text-blue-800' },
 };
-const SPAN: Record<string, string> = { 'Employee Core': 'lg:col-span-6', Recruitment: 'lg:col-span-6', Attendance: 'lg:col-span-3', Leave: 'lg:col-span-3', Compensation: 'lg:col-span-3', Reports: 'lg:col-span-3', Payroll: 'lg:col-span-4', Administration: 'lg:col-span-4', 'My Space': 'lg:col-span-4' };
+const SPAN: Record<string, string> = { 'Employee Core': 'lg:col-span-6', Recruitment: 'lg:col-span-6', Attendance: 'lg:col-span-3', Leave: 'lg:col-span-3', Holidays: 'lg:col-span-3', Compensation: 'lg:col-span-3', Reports: 'lg:col-span-3', Payroll: 'lg:col-span-4', Administration: 'lg:col-span-4', 'My Space': 'lg:col-span-4' };
 
 const PAYROLL_STATUS: Record<string, [string, string]> = {
   draft: ['Draft', 'slate'], processing: ['Processing', 'amber'], calculated: ['Calculated', 'amber'], under_review: ['Under review', 'amber'], approved: ['Approved', 'sky'],
@@ -160,7 +163,7 @@ export const Home: React.FC = () => {
           <h1 className="text-3xl font-semibold text-slate-900 dark:text-white">{greeting()}, <span className="text-brand-600">{first}</span></h1>
           <p className="text-slate-500 mt-1">{role === 'employee' ? "Here's what you can do today." : "Here's what's happening across your workforce today."}</p>
         </header>
-        {me?.user.employeeId && <TodayPunch />}
+        {me?.user.employeeId && moduleOn('attendance') && <TodayPunch />}
         {todo.length > 0 && (
           <section aria-label="Needs your attention" className="flex flex-wrap items-center gap-2">
             <span className="text-xs font-semibold uppercase tracking-wide text-slate-500 mr-1">Needs your attention</span>

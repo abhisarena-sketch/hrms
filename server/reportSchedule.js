@@ -58,6 +58,7 @@ const parseSchedule = async (env, b) => {
   if (!name) errors.name = 'Enter a name';
   d.name = name;
   const rep = b.reportId === R.MUSTER.id ? R.MUSTER : R.REPORTS[b.reportId];
+  if (rep) await require('./modules').assertModules(env.org, require('./modules').reportNeeds(b.reportId));
   if (!rep) errors.reportId = 'Choose a report'; else if (!rep.roles.includes(env.role)) errors.reportId = 'You do not have access to this report';
   d.reportId = b.reportId;
   const f = {};
@@ -101,6 +102,7 @@ const runSchedule = async (s, { now = new Date() } = {}) => {
   try {
     const user = await User.findOne({ _id: s.createdBy, organizationId: s.organizationId, status: 'active' });
     if (!user || !R.HRR.includes(user.role)) { await ReportSchedule.updateOne({ _id: s._id }, { active: false }); throw new Error('The person who created this schedule no longer has access, so it was switched off'); }
+    await require('./modules').assertModules(s.organizationId, require('./modules').reportNeeds(s.reportId));
     env = await R.envForUser(user);
     const muster = s.reportId === R.MUSTER.id, d = muster ? R.MUSTER : R.defOf(s.reportId, env), q = queryFor(s, env.ctx.today), f = R.parseFilters(q, env, d);
     Object.assign(run, { from: f.from, to: f.to });
@@ -122,8 +124,8 @@ const runSchedule = async (s, { now = new Date() } = {}) => {
     await R.logAudit(env, muster ? 'Muster Roll Generated' : 'Report Generated', `Report: ${s.reportId}; Scheduled: yes; Rows: ${rows}`);
     await R.logAudit(env, muster ? 'Muster Roll Exported' : 'Report Exported', `Report: ${s.reportId}; Format: ${s.format}; Scheduled: yes; Rows: ${rows}`);
   } catch (e) {
-    run.error = run.error || (e instanceof HttpError || e.message?.startsWith('The person') ? e.message : 'The report could not be generated');
-    if (!(e instanceof HttpError) && !e.message?.startsWith('The person')) console.error('scheduled report failed:', e.name, String(e.message).slice(0, 200));
+    run.error = run.error || (e instanceof HttpError || e.code === 'MODULE_DISABLED' || e.message?.startsWith('The person') ? e.message : 'The report could not be generated');
+    if (!(e instanceof HttpError) && e.code !== 'MODULE_DISABLED' && !e.message?.startsWith('The person')) console.error('scheduled report failed:', e.name, String(e.message).slice(0, 200));
   }
   const rec = await ReportRun.create(run);
   await ReportSchedule.updateOne({ _id: s._id }, { lastRunAt: now, lastStatus: run.status });
@@ -139,6 +141,7 @@ const runDue = async (now = new Date()) => {
   const due = await ReportSchedule.find({ active: true, organizationId: { $nin: off }, nextRunAt: { $lte: now } }).limit(25).lean();
   const done = [];
   for (const s of due) {
+    if (await require('./modules').missing(s.organizationId, require('./modules').reportNeeds(s.reportId))) continue; // waits, untouched, until the module is back
     const tz = (await A.loadCtx(s.organizationId)).tz;
     const claimed = await ReportSchedule.findOneAndUpdate({ _id: s._id, nextRunAt: s.nextRunAt }, { nextRunAt: nextRun(s, now, tz) });
     if (claimed) done.push(await runSchedule(claimed, { now }));

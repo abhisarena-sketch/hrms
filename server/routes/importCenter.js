@@ -368,12 +368,14 @@ const analyse = async (req, spec, file) => {
 const strip = ({ data, ...rest }) => rest;
 
 router.get('/', async (req, res) => {
-  const types = Object.entries(TYPES).filter(([, s]) => allowed(req, s)).map(([key, s]) => ({
+  const M = require('../modules'), on = await M.enabledSet(req.org);
+  const open = (type) => !M.unmet(on, M.IMPORT_NEEDS[type] || []);
+  const types = Object.entries(TYPES).filter(([key, s]) => allowed(req, s) && open(key)).map(([key, s]) => ({
     key, label: s.label, group: s.group, hint: s.hint, href: s.href, destructive: !!s.destructive,
     columns: s.cols ? s.cols().map((c) => ({ label: c.label, required: c.required })) : [], extraColumns: !!s.dynamic,
   }));
   const history = await ImportLog.find({ organizationId: req.org }).sort({ createdAt: -1 }).limit(15).lean();
-  res.json({ types, history: history.map((h) => ({ id: h._id, type: h.type, label: TYPES[h.type]?.label || h.type, fileName: h.fileName, created: h.created, skipped: h.skipped, total: h.total, by: h.byName, at: h.createdAt })) });
+  res.json({ types, history: history.filter((h) => open(h.type)).map((h) => ({ id: h._id, type: h.type, label: TYPES[h.type]?.label || h.type, fileName: h.fileName, created: h.created, skipped: h.skipped, total: h.total, by: h.byName, at: h.createdAt })) });
 });
 
 router.get('/:type/template', async (req, res) => {

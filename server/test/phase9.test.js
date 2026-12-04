@@ -11,6 +11,7 @@ const app = require('../app');
 const scope = require('../tenantScope');
 const { parseHost, RESERVED } = require('../tenant');
 const M = require('../models');
+const platformLogin = require('./platformLogin');
 const { Employee, User, Session, Organization, PlatformAuditLog, PlatformAdmin, AuditLog } = M;
 
 const PW = process.env.SEED_PASSWORD || 'Demo@12345';
@@ -30,7 +31,7 @@ before(async () => {
   await Promise.all([Organization.init(), User.init(), Employee.init(), PlatformAdmin.init()]);
   royOrg = await Organization.findOne({ subdomain: 'rlc' });
   platform = at(ADMIN);
-  ok(await platform.post('/api/platform/auth/login').send({ email: 'platform@workfonic.com', password: PW }));
+  await platformLogin(platform, 'platform@workfonic.com', PW);
 });
 after(async () => { await mongoose.connection.dropDatabase(); await mongoose.disconnect(); });
 

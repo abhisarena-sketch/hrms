@@ -34,8 +34,11 @@ const LEAVE_LABEL = { draft: 'Draft', pending: 'Pending', approved: 'Approved', 
 
 // ---------- environment: who is asking ----------
 // role is the *effective* role (a Super Admin in Employee Mode is an employee). Scheduled runs build this from the schedule's creator.
-const envFor = async (req) => ({ org: req.org, role: req.role, empId: req.user.employeeId, user: req.user, ctx: await A.loadCtx(req.org) });
-const envForUser = async (user) => ({ org: user.organizationId, role: user.role, empId: user.employeeId, user, ctx: await A.loadCtx(user.organizationId) });
+// a report is visible only when the module that owns its data is on
+const MOD = () => require('./modules');
+const envFor = async (req) => ({ org: req.org, role: req.role, empId: req.user.employeeId, user: req.user, ctx: await A.loadCtx(req.org), modules: await MOD().enabledSet(req.org) });
+const envForUser = async (user) => ({ org: user.organizationId, role: user.role, empId: user.employeeId, user, ctx: await A.loadCtx(user.organizationId), modules: await MOD().enabledSet(user.organizationId) });
+const moduleOn = (env, id) => !MOD().unmet(env.modules, MOD().reportNeeds(id));
 
 // The employees this role may see. Never matches "null" managers: an unlinked account sees nobody.
 const scopeOf = (env) => (HRR.includes(env.role) ? {} : !env.empId ? { _id: null } : env.role === 'manager' ? { reportingManagerId: env.empId } : { _id: env.empId });
@@ -179,11 +182,12 @@ const MUSTER = { id: 'muster-roll', title: 'Muster Roll', description: 'Monthly 
 const defOf = (id, env) => {
   const d = REPORTS[id];
   if (!d) throw new HttpError(404, 'Report not found');
+  if (!moduleOn(env, id)) throw MOD().unavailable(MOD().reportNeeds(id)[0]);
   if (!d.roles.includes(env.role)) throw new HttpError(403, 'You do not have permission to view this report');
   return d;
 };
 
-const catalogFor = (env) => [...Object.values(REPORTS), MUSTER].filter((d) => d.roles.includes(env.role)).map((d) => ({
+const catalogFor = (env) => [...Object.values(REPORTS), MUSTER].filter((d) => d.roles.includes(env.role) && moduleOn(env, d.id)).map((d) => ({
   id: d.id, title: d.title, description: d.description, group: d.group, kind: d.kind, link: d.link, range: d.range, filters: d.filters, statuses: d.statuses, types: d.types,
   columns: d.columns.filter((c) => colVisible(env, c)).map((c) => ({ key: c.key, label: c.label, num: !!c.num, sortable: sortable(d, c) })), defaultColumns: d.defaultColumns,
 }));

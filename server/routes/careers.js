@@ -220,7 +220,8 @@ const mine = async (req) => {
 const stageKind = async (orgId, name) => (await R.stages(orgId)).find((s) => s.name === name)?.kind || 'open';
 
 router.get('/me', candidate, async (req, res) => {
-  const { profile, apps } = await mine(req);
+  const { profile, apps: all } = await mine(req);
+  const apps = (await require('../modules').isEnabled(req.org, 'recruitment')) ? all : []; // sign-in is shared with onboarding; applications are Recruitment's
   const jobs = new Map((await M.JobRequisition.find({ _id: { $in: apps.map((a) => a.requisitionId) } }).select('title').lean()).map((j) => [String(j._id), j.title]));
   res.json({ email: req.candidate.email, profile: profile && { name: profile.name, phone: profile.phone, location: profile.location },
     applications: apps.map((a) => ({ id: a._id, job: jobs.get(String(a.requisitionId)), stage: a.stage, appliedAt: a.appliedAt, updatedAt: a.stageChangedAt })) });

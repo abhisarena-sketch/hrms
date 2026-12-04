@@ -46,7 +46,8 @@ export const AgentAssistant: React.FC = () => {
   const add = (agent: string, ...m: Msg[]) => setChats((c) => ({ ...c, [agent]: [...(c[agent] || []), ...m] }));
   const patch = (agent: string, id: string, f: (m: Msg) => Msg) => setChats((c) => ({ ...c, [agent]: (c[agent] || []).map((m) => (m.item?.id === id ? f(m) : m)) }));
 
-  useEffect(() => { if (allowed && open && !agents.length) api<{ agents: AgentInfo[] }>('/agents').then((r) => { setAgents(r.agents); setActive((a) => (r.agents.some((x) => x.id === a) ? a : r.agents[0].id)); }).catch(() => {}); }, [allowed, open, agents.length]);
+  const modules = String(me?.modules || []); // the agent list follows module changes
+  useEffect(() => { if (allowed && open) api<{ agents: AgentInfo[] }>('/agents').then((r) => { setAgents(r.agents); setActive((a) => (r.agents.some((x) => x.id === a) ? a : r.agents[0].id)); }).catch(() => {}); }, [allowed, open, modules]);
   useEffect(() => { end.current?.scrollIntoView({ block: 'end' }); }, [msgs.length, open, active, showHistory]);
   useEffect(() => { if (open && !showHistory) input.current?.focus(); }, [open, active, showHistory]);
   useEffect(() => { if (!allowed) { setOpen(false); setChats({}); } }, [allowed]); // leaving Super Admin (or Employee Mode) clears everything on screen

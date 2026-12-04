@@ -8,6 +8,7 @@ const R = require('../reports');
 const X = require('../reportExport');
 const S = require('../reportSchedule');
 const storage = require('../storage');
+const M = require('../modules');
 
 router.use(auth);
 router.use('/reports', (req, res, next) => (req.role === 'employee' ? next(new HttpError(403, 'Reports are not available to employees')) : next()));
@@ -54,11 +55,13 @@ router.post('/reports/muster-roll/unlock', can('musterLock'), async (req, res) =
 const mine = async (req) => {
   const s = isId(req.params.id) && (await ReportSchedule.findOne({ _id: req.params.id, organizationId: req.org }));
   if (!s) throw new HttpError(404, 'Schedule not found');
+  await M.assertModules(req.org, M.reportNeeds(s.reportId));
   return s;
 };
 router.get('/reports/schedules', can('reportSchedule'), async (req, res) => {
   const items = await ReportSchedule.find({ organizationId: req.org }).sort({ name: 1 }).lean();
-  res.json({ items: items.map(S.scheduleView), periods: S.PERIODS });
+  const on = await M.enabledSet(req.org);
+  res.json({ items: items.filter((s) => !M.unmet(on, M.reportNeeds(s.reportId))).map(S.scheduleView), periods: S.PERIODS });
 });
 router.post('/reports/schedules', can('reportSchedule'), async (req, res) => {
   const e = await env(req), d = await S.parseSchedule(e, req.body);

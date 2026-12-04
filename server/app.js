@@ -1,7 +1,8 @@
 const path = require('path');
 const fs = require('fs');
 const express = require('express');
-const { HttpError, platformAudit } = require('./lib');
+const { HttpError, platformAudit, auth } = require('./lib');
+const modules = require('./modules');
 const { resolveTenant, tenantOnly, platformOnly } = require('./tenant');
 const { limiters } = require('./ratelimit');
 
@@ -31,10 +32,14 @@ app.use('/api/platform', async (req, _res, next) => {
   next(new HttpError(403, 'You do not have permission to do this'));
 });
 app.use('/api/platform/auth/login', limiters.login);
+app.use('/api/platform/auth/mfa', limiters.login);
 app.use('/api/platform/auth/reset', limiters.reset);
 app.use('/api/platform', platformOnly, require('./routes/platform'));
 // Everything below is a client HRMS route and only exists on a client host.
 app.use('/api', tenantOnly);
+// Module entitlements: one check for every module-owned path, before any router or service runs.
+app.use('/api', modules.enforce);
+app.get('/api/modules', auth, async (req, res) => res.json({ modules: [...(await modules.enabledSet(req.org))] }));
 app.use('/api/careers', require('./routes/careers')); // Recruitment: public career portal and passwordless candidate access (no staff login)
 app.use('/api/careers/me/onboarding', require('./routes/onboardingPortal')); // Recruitment Phase 3: the new-hire onboarding hub (candidate session, signed offer required)
 app.use('/api/auth/login', limiters.login);
@@ -88,7 +93,7 @@ app.use((err, _req, res, _next) => {
   if (err.type === 'entity.too.large') err = new HttpError(413, 'Request too large');
   const status = err.status || 500;
   if (status === 500) console.error('server error:', err.name, err.message.slice(0, 200));
-  res.status(status).json({ error: status === 500 ? 'Something went wrong' : err.message, fields: err.fields });
+  res.status(status).json({ error: status === 500 && !err.expose ? 'Something went wrong' : err.message, fields: err.fields, code: err.code === 'MODULE_DISABLED' ? err.code : undefined, module: err.module });
 });
 
 module.exports = app;

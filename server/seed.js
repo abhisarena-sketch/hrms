@@ -61,7 +61,7 @@ const aadhaar = (i) => String(2 + (i % 7)) + String(100000000 + i * 7919123).sli
 const pan = (i) => `ABCPD${String(1000 + i * 37).slice(0, 4)}${'FGHJKLMNPQRS'[i % 12]}`;
 
 async function seed({ reset = false, accrue = false } = {}) {
-  if (reset) await Promise.all([PlatformAdmin, PlatformSession, PlatformAuditLog, Session, Organization, Counter, User, Master, Employee, PreviousEmployment, Notification, HolidayCalendar, AttendanceCode, AttendanceConfig, LeaveType, ApprovalWorkflow, EmployeeDocument, Attendance, AttendancePunch, Regularization, LeaveRecord, AttendanceRecord, Shift, ShiftRotation, ShiftAssignment, ShiftChange, AttendanceLock, AttendanceChange, LeavePolicy, LeaveRequest, LeaveBalance, LeaveTransaction].map((m) => m.deleteMany({})));
+  if (reset) await Promise.all([require('./models').OrganizationModule, PlatformAdmin, PlatformSession, PlatformAuditLog, Session, Organization, Counter, User, Master, Employee, PreviousEmployment, Notification, HolidayCalendar, AttendanceCode, AttendanceConfig, LeaveType, ApprovalWorkflow, EmployeeDocument, Attendance, AttendancePunch, Regularization, LeaveRecord, AttendanceRecord, Shift, ShiftRotation, ShiftAssignment, ShiftChange, AttendanceLock, AttendanceChange, LeavePolicy, LeaveRequest, LeaveBalance, LeaveTransaction].map((m) => m.deleteMany({})));
   if (await Organization.findOne()) return { skipped: true };
 
   const org = await Organization.create({ name: 'Roy Legal Consultants', code: 'RLC', subdomain: 'rlc', legalName: 'Roy Legal Consultants', primaryContact: 'Rajesh Iyer', primaryEmail: 'admin@demohrms.com', status: 'active', country: 'India', currency: 'INR', timezone: 'Asia/Kolkata' });

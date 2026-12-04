@@ -88,7 +88,8 @@ const redeemLink = async (orgId, t) => {
 // Every candidate link points at the careers host (careers.<org>.<BASE_DOMAIN>); a host that is not under BASE_DOMAIN (local dev) is used as is.
 const origin = (req) => {
   const host = req.get('host');
-  const careers = /^careers\./.test(host) || !host.split(':')[0].endsWith('.' + require('./tenant').baseDomain());
+  const T = require('./tenant'), name = host.split(':')[0];
+  const careers = /^careers\./.test(host) || !(name.endsWith('.' + T.baseDomain()) || T.tenantHosts().has(name));
   return `${req.protocol}://${careers ? '' : 'careers.'}${host}`;
 };
 

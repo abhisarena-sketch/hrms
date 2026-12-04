@@ -413,7 +413,8 @@ router.get('/approval-workflows', can('approvalWorkflows'), async (req, res) => 
   if (status === 'active' || status === 'inactive') filter.active = status === 'active';
   if (REQUEST_TYPES.includes(requestType)) filter.requestType = requestType;
   if (q) filter.name = { $regex: esc(str(q).slice(0, 100)), $options: 'i' };
-  const items = await ApprovalWorkflow.find(filter).sort({ requestType: 1, name: 1 }).lean();
+  const MD = require('../modules'), on = await MD.enabledSet(req.org);
+  const items = (await ApprovalWorkflow.find(filter).sort({ requestType: 1, name: 1 }).lean()).filter((w) => !MD.unmet(on, MD.WORKFLOW_NEEDS[w.requestType] || []));
   const people = await approverNames(req.org, items);
   res.json(items.map((w) => wfView(w, people)));
 });
@@ -444,6 +445,9 @@ const saveWorkflow = async (req, existing) => {
   levels.sort((a, b) => a.sequence - b.sequence);
   const w = existing || new ApprovalWorkflow({ organizationId: req.org });
   const next = { name, requestType: b.requestType, levels };
+  // a disabled module's workflows cannot be created, changed or repurposed
+  const MD = require('../modules');
+  await MD.assertModules(req.org, [...new Set([b.requestType, existing?.requestType].flatMap((t) => MD.WORKFLOW_NEEDS[t] || []))]);
   const before = existing && existing.toObject();
   const lv = (ls) => JSON.stringify(ls.map((l) => [l.sequence, l.approverType, l.role || '', String(l.approverId || ''), l.active]));
   const changed = existing ? [...(before.name !== name ? ['name'] : []), ...(before.requestType !== b.requestType ? ['requestType'] : []),

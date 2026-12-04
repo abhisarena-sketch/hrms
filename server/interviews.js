@@ -4,7 +4,7 @@ const { Master, Employee, User, Organization } = require('./models');
 const M = require('./recruitmentModels');
 const X = require('./interviewModels');
 const R = require('./recruitment');
-const { baseDomain } = require('./tenant');
+const { baseDomain, hostFor } = require('./tenant');
 const { HttpError } = require('./lib');
 
 const clip = (v, n) => String(v ?? '').trim().slice(0, n);
@@ -179,12 +179,13 @@ const notifyOwner = async (offer, title, text) => {
 // A request-shaped object for work done outside a request (expiry job)
 const asRequest = async (orgId) => {
   const org = await Organization.findById(orgId).select('subdomain').lean();
-  return { org: orgId, protocol: 'https', get: () => `${org?.subdomain || 'app'}.${baseDomain()}` };
+  return { org: orgId, protocol: 'https', get: () => hostFor(org?.subdomain || 'app') };
 };
 // Marks overdue offers expired and tells the candidate and the preparer. Idempotent; orgId omitted = every organization (cron).
 const expireOffers = async (orgId, req) => {
   const due = await X.OfferRecord.find({ ...(orgId ? { organizationId: orgId } : {}), status: { $in: X.OFFER_OPEN }, expiresAt: { $lt: new Date() } });
   for (const o of due) {
+    if (!(await require('./modules').isEnabled(o.organizationId, 'recruitment'))) continue;
     const hit = await X.OfferRecord.findOneAndUpdate({ _id: o._id, status: { $in: X.OFFER_OPEN } }, { status: 'expired', decidedAt: new Date() });
     if (!hit) continue;
     await offerLog(o.organizationId, o, 'System', 'expired', 'The offer passed its validity date');

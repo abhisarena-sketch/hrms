@@ -22,6 +22,7 @@
     "lint": "npm --prefix client run lint",
     "start": "NODE_ENV=production node server/index.js",
     "migrate:tenancy": "node server/migrateTenancy.js",
+    "migrate:modules": "node server/migrateModules.js",
     "platform:admin": "node server/platformAdmin.js"
   },
   "repository": {
@@ -47,6 +48,7 @@
     "nodemailer": "^10.0.14",
     "pdfkit": "^0.20.2",
     "pg": "^8.23.1",
+    "qrcode": "^1.5.4",
     "ssh2-sftp-client": "^12.1.1"
   },
   "devDependencies": {

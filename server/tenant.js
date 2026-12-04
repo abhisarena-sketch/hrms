@@ -21,6 +21,17 @@ const subdomainProblem = (s) => {
   return null;
 };
 
+// Dedicated hostnames, for installations whose address is not <sub>.<BASE_DOMAIN>:
+//   PLATFORM_HOST=console.hrms.theroylegalconsultants.com     the Master Admin Console
+//   TENANT_HOSTS=hrms.theroylegalconsultants.com=rlc          host=subdomain, comma separated; careers.<host> is its candidate site
+const platformHost = () => String(process.env.PLATFORM_HOST || '').toLowerCase();
+const tenantHosts = () => new Map(String(process.env.TENANT_HOSTS || '').toLowerCase().split(',').map((p) => p.split('=').map((s) => s.trim())).filter(([h, s]) => h && s));
+const scheme = () => process.env.PUBLIC_SCHEME || 'https';
+// The one place links get their host from.
+const hostFor = (sub) => [...tenantHosts()].find(([, s]) => s === sub)?.[0] || `${sub}.${baseDomain()}`;
+const clientUrl = (sub) => `${scheme()}://${hostFor(sub)}`;
+const platformUrl = () => `${scheme()}://${platformHost() || `${PLATFORM_SUB}.${baseDomain()}`}`;
+
 // Development/test only: a host that is not under BASE_DOMAIN (127.0.0.1, bare localhost) falls back to this organization.
 // Never honoured in production, so production hostnames always decide the tenant.
 const devDefault = () => (process.env.NODE_ENV === 'production' ? '' : process.env.DEFAULT_TENANT || (process.env.NODE_ENV === 'test' ? 'rlc' : ''));
@@ -29,6 +40,10 @@ const devDefault = () => (process.env.NODE_ENV === 'production' ? '' : process.e
 const parseHost = (hostname) => {
   const host = String(hostname || '').toLowerCase().replace(/\.$/, '');
   const base = baseDomain();
+  if (host && host === platformHost()) return { kind: 'platform' };
+  const mapped = tenantHosts(), careersOf = host.startsWith('careers.') && mapped.get(host.slice(8));
+  if (mapped.has(host)) return { kind: 'tenant', sub: mapped.get(host), careers: false };
+  if (careersOf) return { kind: 'tenant', sub: careersOf, careers: true };
   if (host.endsWith('.' + base)) {
     const label = host.slice(0, -(base.length + 1));
     if (label === PLATFORM_SUB) return { kind: 'platform' };
@@ -58,4 +73,4 @@ const resolveTenant = async (req, _res, next) => {
 const tenantOnly = (req, _res, next) => (req.tenant?.kind === 'tenant' ? next() : next(new HttpError(404, 'Not found')));
 const platformOnly = (req, _res, next) => (req.tenant?.kind === 'platform' ? next() : next(new HttpError(404, 'Not found')));
 
-module.exports = { baseDomain, RESERVED, subdomainProblem, parseHost, resolveTenant, tenantOnly, platformOnly };
+module.exports = { tenantHosts, hostFor, clientUrl, platformUrl, baseDomain, RESERVED, subdomainProblem, parseHost, resolveTenant, tenantOnly, platformOnly };

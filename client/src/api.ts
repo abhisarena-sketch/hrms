@@ -19,6 +19,7 @@ export async function api<T = any>(path: string, method = 'GET', body?: unknown)
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {
     if (res.status === 401 && !path.startsWith('/auth/') && !path.startsWith('/platform/auth/') && path !== '/tenant') window.dispatchEvent(new Event('session-expired'));
+    if (data.code === 'MODULE_DISABLED') window.dispatchEvent(new Event('modules-changed'));
     throw new ApiError(res.status, data.error || 'Something went wrong', data.fields);
   }
   return data as T;
@@ -52,6 +53,7 @@ export interface Me {
   user: { id: string; name: string; email: string; role: string; effectiveRole: string; mode: 'admin' | 'employee'; isPrimary: boolean; lastLoginAt?: string; employeeId?: string; employeeCode?: string; avatar?: string };
   org: { name: string; code: string; subdomain?: string; country: string; currency: string; timezone: string; logo?: string };
   permissions: string[];
+  modules?: string[]; // enabled modules
 }
 
 export const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];

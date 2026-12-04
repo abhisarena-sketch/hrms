@@ -32,6 +32,10 @@ function tenantScope(schema) {
     const set = u && (u.$set?.organizationId ?? u.organizationId ?? u.$setOnInsert?.organizationId);
     if (set != null && String(set) !== org) throw forbidden();
   });
+  // module entitlements are re-validated before anything is persisted (ctx.guard is set by modules.js)
+  const guard = async () => { await als.getStore()?.guard?.(); };
+  schema.pre(['save', 'insertMany', 'bulkWrite', ...WRITES.filter((w) => !['updateOne', 'deleteOne'].includes(w))], guard);
+  schema.pre(['updateOne', 'deleteOne'], { document: true, query: true }, guard);
   schema.pre('aggregate', function () {
     const org = tenantOrg();
     if (org) this.pipeline().unshift({ $match: { organizationId: new mongoose.Types.ObjectId(org) } });

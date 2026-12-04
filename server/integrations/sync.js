@@ -141,6 +141,7 @@ const syncDue = async () => {
   const off = await Organization.find({ status: 'inactive' }).distinct('_id'); // inactive organizations run nothing
   const due = await AttendanceIntegration.find({ enabled: true, organizationId: { $nin: off }, scheduleMinutes: { $gt: 0 }, $or: [{ nextSyncAt: null }, { nextSyncAt: { $lte: new Date() } }] });
   for (const integ of due) {
+    if (!(await require('../modules').isEnabled(integ.organizationId, 'attendance'))) continue;
     try { await runSync(integ, { trigger: 'scheduled' }); } catch (e) { if (e.status !== 409) console.error('scheduled sync failed:', e.message); }
   }
 };

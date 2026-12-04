@@ -4,25 +4,28 @@
 const router = require('express').Router();
 const crypto = require('crypto');
 const bcrypt = require('bcryptjs');
-const { PlatformAdmin, PlatformSession, PlatformAuditLog, Organization, User, Session, Employee } = require('../models');
+const { OrganizationModule, PlatformAdmin, PlatformSession, PlatformAuditLog, Organization, User, Session, Employee } = require('../models');
 const { token, hash } = require('../crypto');
 const { HttpError, bad, SESSION_MS, cookieOpts, readCookie, platformAudit, isId, esc, paging } = require('../lib');
-const { baseDomain, subdomainProblem } = require('../tenant');
+const { baseDomain, subdomainProblem, clientUrl } = require('../tenant');
+const QRCode = require('qrcode');
+const totp = require('../totp');
+const M = require('../modules');
+const { encrypt, decrypt } = require('../crypto');
 const { seedDefaults } = require('../defaults');
 const { strong } = require('./auth');
 
 const PCOOKIE = 'psid';
-const MAX_FAILS = 5, LOCK_MS = 15 * 60 * 1000, SETUP_MS = 72 * 60 * 60 * 1000;
+const MAX_FAILS = 5, LOCK_MS = 15 * 60 * 1000, MFA_MS = 10 * 60 * 1000, SETUP_MS = 72 * 60 * 60 * 1000;
 const DUMMY = bcrypt.hashSync('not-a-real-password', 10);
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-const clientUrl = (sub) => `${process.env.PUBLIC_SCHEME || 'https'}://${sub}.${baseDomain()}`;
 
 // ---------- platform authentication (separate cookie, separate sessions, separate accounts) ----------
 const pauth = async (req, _res, next) => {
   const sid = readCookie(req, PCOOKIE);
   const session = sid && (await PlatformSession.findOne({ tokenHash: hash(sid) }));
   const admin = session && (await PlatformAdmin.findById(session.adminId));
-  if (!admin || admin.status !== 'active') {
+  if (!admin || admin.status !== 'active' || !admin.mfaEnabledAt) {
     if (session) await session.deleteOne();
     throw new HttpError(401, 'Please sign in');
   }
@@ -53,14 +56,41 @@ router.post('/auth/login', async (req, res) => {
   }
   if (!admin || !ok) return fail(admin ? 'wrong password' : 'unknown email');
   if (admin.status !== 'active') return fail('inactive account');
-  admin.failedAttempts = 0; admin.lockUntil = undefined;
-  const prev = admin.lastLoginAt; admin.lastLoginAt = new Date();
+  // The password alone never opens a session. First sign-in: hand out the QR code to set up an authenticator; afterwards: ask for its code.
+  const ticket = token();
+  admin.mfaTicketHash = hash(ticket); admin.mfaTicketExpires = new Date(Date.now() + MFA_MS);
+  const out = { mfa: admin.mfaEnabledAt ? 'verify' : 'enroll', ticket };
+  if (!admin.mfaEnabledAt) {
+    const secret = totp.newSecret();
+    admin.mfaSecretEnc = encrypt(secret); admin.mfaLastStep = undefined;
+    Object.assign(out, { secret, qr: await QRCode.toDataURL(totp.uri(secret, admin.email), { margin: 1, width: 220 }) });
+  }
   await admin.save();
+  res.json(out);
+});
+
+// Second step. Wrong codes count towards the same lock as wrong passwords.
+router.post('/auth/mfa', async (req, res) => {
+  const { ticket, code } = req.body;
+  const admin = typeof ticket === 'string' && ticket && (await PlatformAdmin.findOne({ mfaTicketHash: hash(ticket), mfaTicketExpires: { $gt: new Date() } }));
+  if (!admin || admin.status !== 'active' || admin.lockUntil > new Date()) throw new HttpError(401, 'Your sign-in expired. Enter your email and password again.');
+  const step = /^\d{6}$/.test(String(code)) ? totp.verify(decrypt(admin.mfaSecretEnc), code, admin.mfaLastStep || 0) : null;
+  if (step === null) {
+    admin.failedAttempts += 1;
+    if (admin.failedAttempts >= MAX_FAILS) { admin.lockUntil = new Date(Date.now() + LOCK_MS); admin.failedAttempts = 0; admin.mfaTicketHash = undefined; }
+    await admin.save();
+    await platformAudit('Failed Platform Login', { actor: admin.email, detail: 'wrong authenticator code' });
+    throw new HttpError(401, 'That code is not correct. Try the next one from your authenticator app.');
+  }
+  // claimed atomically: one ticket opens one session
+  const claimed = await PlatformAdmin.findOneAndUpdate({ _id: admin._id, mfaTicketHash: hash(ticket) }, { $unset: { mfaTicketHash: 1, mfaTicketExpires: 1, lockUntil: 1 }, $set: { mfaLastStep: step, failedAttempts: 0, lastLoginAt: new Date(), mfaEnabledAt: admin.mfaEnabledAt || new Date() } });
+  if (!claimed) throw new HttpError(401, 'Your sign-in expired. Enter your email and password again.');
   const sid = token();
   await PlatformSession.create({ tokenHash: hash(sid), adminId: admin._id, expiresAt: new Date(Date.now() + SESSION_MS) });
   res.cookie(PCOOKIE, sid, cookieOpts());
+  if (!admin.mfaEnabledAt) await platformAudit('Platform Admin MFA Enrolled', { admin });
   await platformAudit('Platform Admin Login', { admin });
-  res.json({ admin: { ...adminView(admin), lastLoginAt: prev } });
+  res.json({ admin: { ...adminView(admin), lastLoginAt: admin.lastLoginAt } });
 });
 
 router.post('/auth/logout', async (req, res) => {
@@ -170,6 +200,32 @@ router.post('/organizations/:id/status', async (req, res) => {
   res.json(view(o));
 });
 
+// ---------- module entitlements (the control plane) ----------
+const moduleState = async (org) => {
+  const rows = new Map((await OrganizationModule.find({ organizationId: org._id }).lean()).map((r) => [r.moduleKey, r]));
+  const modules = M.MODULE_KEYS.map((key) => {
+    const r = rows.get(key);
+    return { key, name: M.MODULES[key].name, description: M.MODULES[key].description, impact: M.MODULES[key].impact, isEnabled: !!r?.isEnabled,
+      enabledAt: r?.enabledAt, disabledAt: r?.disabledAt, updatedAt: r?.updatedAt, updatedBy: r?.updatedByName };
+  });
+  const activity = await PlatformAuditLog.find({ targetOrgId: org._id }).sort({ at: -1 }).limit(10).lean();
+  return { organization: view(org), modules, enabled: modules.filter((m) => m.isEnabled).length, disabled: modules.filter((m) => !m.isEnabled).length,
+    lastUpdate: modules.map((m) => m.updatedAt).filter(Boolean).sort((a, b) => b - a)[0],
+    activity: activity.map((a) => ({ id: a._id, at: a.at, actor: a.actor, action: a.action, detail: a.detail, reason: a.reason })) };
+};
+
+router.get('/organizations/:id/modules', async (req, res) => res.json(await moduleState(await find(req))));
+
+router.put('/organizations/:id/modules/:key', async (req, res) => {
+  const o = await find(req);
+  if (!M.MODULE_KEYS.includes(req.params.key)) throw new HttpError(404, 'Unknown module');
+  if (typeof req.body.isEnabled !== 'boolean') throw bad({ isEnabled: 'Must be true or false' });
+  const reason = String(req.body.reason || '').trim().slice(0, 300);
+  if (!req.body.isEnabled && !reason) throw bad({ reason: 'Give a reason for disabling this module' });
+  await M.setModule(o._id, req.params.key, req.body.isEnabled, req.admin, reason || undefined);
+  res.json(await moduleState(o));
+});
+
 // ---------- client Super Admin ----------
 const adminOut = (u) => ({ id: u.id, name: u.name, email: u.email, status: u.status, isPrimary: u.isPrimary, lastLoginAt: u.lastLoginAt });
 // No password is ever chosen, shown or stored by the platform: the account gets an unusable hash and a one-time set-password link.
@@ -219,7 +275,7 @@ router.get('/audit-logs', async (req, res) => {
   const [items, total] = await Promise.all([PlatformAuditLog.find(q).sort({ at: -1 }).skip(skip).limit(limit).lean(), PlatformAuditLog.countDocuments(q)]);
   const orgs = new Map((await Organization.find({ _id: { $in: items.flatMap((i) => [i.targetOrgId, i.sourceOrgId]).filter(Boolean) } }).select('name code').lean()).map((o) => [String(o._id), o]));
   const label = (id) => (id ? orgs.get(String(id))?.code || 'unknown' : undefined);
-  res.json({ items: items.map((i) => ({ id: i._id, at: i.at, actor: i.actor, action: i.action, detail: i.detail, organization: label(i.targetOrgId), source: label(i.sourceOrgId) })), total, page, pages: Math.ceil(total / limit) || 1 });
+  res.json({ items: items.map((i) => ({ id: i._id, at: i.at, actor: i.actor, action: i.action, detail: i.detail, reason: i.reason, previousStatus: i.previousStatus, newStatus: i.newStatus, organization: label(i.targetOrgId), source: label(i.sourceOrgId) })), total, page, pages: Math.ceil(total / limit) || 1 });
 });
 
 module.exports = router;

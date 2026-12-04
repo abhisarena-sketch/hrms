@@ -23,7 +23,8 @@ const target = async (req, src) => {
 router.get('/day-records', allow('super_admin', 'hr_admin'), async (req, res) => {
   const { date, emp } = await target(req, req.query);
   const q = { organizationId: req.org, employee: emp._id, date };
-  const [leave, attendance] = await Promise.all([LeaveRecord.findOne(q).lean(), AttendanceRecord.findOne(q).lean()]);
+  const on = await require('../modules').enabledSet(req.org);
+  const [leave, attendance] = await Promise.all([on.has('leave') ? LeaveRecord.findOne(q).lean() : null, on.has('attendance') ? AttendanceRecord.findOne(q).lean() : null]);
   const [lt, ac] = await Promise.all([leave && LeaveType.findById(leave.leaveTypeId).lean(), attendance && AttendanceCode.findById(attendance.codeId).lean()]);
   res.json({ leave: leave ? { id: leave._id, type: lt?.name } : null, attendance: attendance ? { id: attendance._id, code: ac?.code, name: ac?.name } : null });
 });

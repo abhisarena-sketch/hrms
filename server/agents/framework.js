@@ -5,6 +5,7 @@
 // selects a registered command id and its structured parameters. Free text is never turned into code, queries or URLs.
 const http = require('http');
 const { HttpError, audit } = require('../lib');
+const M = require('../modules'); // the same entitlement service the APIs use; the agents keep no status of their own
 const { AgentExecution } = require('../agentModels');
 const { Organization, Master, CtcComponent, Employee, PayrollPeriod } = require('../models');
 
@@ -20,8 +21,10 @@ const registerAgent = (a) => {
     commands.set(c.id, { required: [], optional: [], labels: {}, not: [], confirm: true, ...c, agent: a.id });
   }
 };
-const listAgents = () => [...agents.values()].map((a) => ({ id: a.id, name: a.name, description: a.description, examples: a.examples,
-  commands: a.commands.map((id) => { const c = commands.get(id); return { id, name: c.name, description: c.description, example: c.examples?.[0], confirm: c.confirm, required: c.required }; }) }));
+// `on` = the organization's enabled modules: agents and fixed-module commands that are off are not offered (execution is checked separately).
+const offered = (on, id) => { const c = commands.get(id); return !on || !M.unmet(on, M.commandNeeds(c.id)); };
+const listAgents = (on) => [...agents.values()].filter((a) => !on || !M.unmet(on, M.AGENT_NEEDS[a.id] || [])).map((a) => ({ id: a.id, name: a.name, description: a.description, examples: a.examples,
+  commands: a.commands.filter((id) => offered(on, id)).map((id) => { const c = commands.get(id); return { id, name: c.name, description: c.description, example: c.examples?.[0], confirm: c.confirm, required: c.required }; }) }));
 
 // ---------------------------------------------------------------- text helpers
 const SYNONYMS = [[/\bpay[\s-]?slips?\b|\bsalary (?:slips?|statements?)\b/g, 'payslip'], [/\bf\s*&\s*f\b|\bfnf\b|\bfull (?:and|&) final\b/g, 'fnf'], [/\bloss of pay\b/g, 'lop'],
@@ -115,6 +118,13 @@ const view = (ex, extra = {}) => {
 const event = (status, note) => ({ at: new Date(), status, note });
 const save = (ex, status, note, set = {}) => { ex.set({ status, ...set }); ex.events.push(event(status, note)); return ex.save(); };
 
+// Refuses an instruction whose module is off: recorded, nothing planned or executed.
+const blocked = async (ctx, ex, moduleKey, set = {}) => {
+  await M.logDenied(ctx.org, moduleKey.split('|')[0], `agent ${ex.agentId}${ex.commandId ? `: ${ex.commandId}` : ''}`, ctx.user);
+  return save(ex, 'rejected', 'module disabled', { ...set, problems: [M.UNAVAILABLE], clarification: undefined, plan: undefined });
+};
+const refusal = (ctx, commandId, params) => M.missing(ctx.org, M.commandNeeds(commandId, params));
+
 const loadLookups = async (ctx) => {
   const [org, deps, comps] = await Promise.all([Organization.findById(ctx.org).select('code').lean(), Master.find({ organizationId: ctx.org, kind: 'department' }).select('name').lean(),
     CtcComponent.find({ organizationId: ctx.org }).select('code name basicWage').lean()]);
@@ -136,6 +146,8 @@ const resolveMonthName = async (ctx, ex, p) => {
 // Takes a recognised command and its parameters as far as they can go: ask for what is missing, validate, then plan.
 const advance = async (ctx, ex, cmd, params) => {
   const p = { ...params };
+  const off = await refusal(ctx, cmd.id, p);
+  if (off) return blocked(ctx, ex, off, { commandId: cmd.id, commandName: cmd.name });
   if (p.monthName && !p.month) { const q = await resolveMonthName(ctx, ex, p); if (q) return save(ex, 'clarification', 'month year needed', { commandId: cmd.id, commandName: cmd.name, params: p, clarification: q }); }
   const missing = cmd.required.find((k) => p[k] === undefined || p[k] === null || p[k] === '' || (Array.isArray(p[k]) && !p[k].length));
   if (missing) {
@@ -153,6 +165,8 @@ const advance = async (ctx, ex, cmd, params) => {
 };
 
 const run = async (ctx, ex, cmd, plan, readOnly = false) => {
+  const off = await refusal(ctx, cmd.id, ex.params);
+  if (off) return blocked(ctx, ex, off);
   try {
     const out = await cmd.execute(ctx, ex.params, plan);
     await audit(ctx.req, readOnly ? 'Agent Query Run' : 'Agent Action Executed', { detail: `${ex.agentId}: ${cmd.id}${out.affected?.length ? `; ${out.affected.map((a) => a.ref).join(', ')}` : ''}`.slice(0, 280) });
@@ -173,6 +187,8 @@ const handleMessage = async (ctx, { agentId, text, replyTo, choose }) => {
   if (!agent) throw new HttpError(404, 'Unknown agent');
   text = String(text || '').trim().slice(0, 500);
   if (!text && !choose) throw new HttpError(400, 'Type an instruction');
+  const agentOff = await M.missing(ctx.org, M.AGENT_NEEDS[agentId] || []);
+  if (agentOff) return view(await blocked(ctx, await newExec(ctx, agentId, text), agentOff)); // also covers replies to a conversation opened earlier
   const base = { organizationId: ctx.org, userId: ctx.user._id, agentId };
   const pending = replyTo && /^[a-f0-9]{24}$/i.test(replyTo) ? await AgentExecution.findOne({ ...base, _id: replyTo, status: { $in: ['clarification', 'awaiting_confirmation'] } }) : null;
   const lk = await loadLookups(ctx);
@@ -200,9 +216,10 @@ const handleMessage = async (ctx, { agentId, text, replyTo, choose }) => {
   const hits = choose ? [{ c: commands.get(choose), score: 99 }].filter((h) => h.c?.agent === agentId) : matchCommands(text, agentId);
   // Nothing here matches but another agent clearly owns it: say so (and let the UI switch), never run it from the wrong agent.
   const other = !hits.length && !choose && [...agents.values()].filter((a) => a.id !== agentId).map((a) => ({ a, hit: matchCommands(text, a.id)[0] })).filter((x) => x.hit).sort((x, y) => y.hit.score - x.hit.score)[0];
+  if (other) { const off = await refusal(ctx, other.hit.c.id, build(other.hit.c, text, lk)); if (off) return view(await blocked(ctx, ex, off)); }
   if (other) return view(await save(ex, 'clarification', 'belongs to another agent', { clarification: { kind: 'agent', question: `That looks like a request for the ${other.a.name}, not the ${agent.name}. Nothing was changed.`, switchTo: other.a.id, switchLabel: other.a.name, resend: text } }));
   if (!hits.length) return view(await save(ex, 'clarification', 'not recognised', { clarification: { kind: 'command', question: 'I could not map that to a supported action. Which of these did you mean?',
-    options: optionsFor(agentId, agent.commands.map((id) => ({ c: commands.get(id) }))) } }));
+    options: optionsFor(agentId, await M.enabledSet(ctx.org).then((on) => agent.commands.filter((id) => offered(on, id)).map((id) => ({ c: commands.get(id) })))) } }));
   if (hits.length > 1 && hits[0].score - hits[1].score < 0.15) return view(await save(ex, 'clarification', 'ambiguous', { clarification: { kind: 'command', question: 'That could mean more than one action. Which did you intend?', options: optionsFor(agentId, hits) } }));
   const cmd = hits[0].c, params = build(cmd, text, lk);
   if (!params.month && !params.monthName && cmd.required.includes('month') && /\b(it|that|same|this payroll|the payroll)\b/i.test(text)) { // follow-up: "validate it" after a command that named a month
@@ -233,6 +250,8 @@ const confirm = async (ctx, id) => {
   // atomic: two clicks (or two tabs) cannot both execute it
   const locked = await AgentExecution.findOneAndUpdate({ _id: ex._id, organizationId: ctx.org, status: 'awaiting_confirmation' }, { $set: { status: 'executing', confirmation: { byId: ctx.user._id, byName: ctx.user.name, at: new Date() } }, $push: { events: event('confirmed', ctx.user.name) } }, { new: true });
   if (!locked) throw new HttpError(409, 'This action has already been confirmed');
+  const off = await refusal(ctx, cmd.id, locked.params); // the module may have been switched off since the preview
+  if (off) return view(await blocked(ctx, locked, off));
   await audit(ctx.req, 'Agent Action Confirmed', { detail: `${ex.agentId}: ${cmd.id}`.slice(0, 280) });
   let plan;
   try { plan = await cmd.plan(ctx, locked.params); } catch (e) { plan = { errors: [e instanceof HttpError ? e.message : 'The situation could not be re-checked'] }; } // state may have changed since the preview
@@ -245,6 +264,12 @@ const cancel = async (ctx, id, note = 'Cancelled by the Super Admin') => {
   await audit(ctx.req, 'Agent Action Cancelled', { detail: `${ex.agentId}: ${ex.commandId || 'no command'}`.slice(0, 280) });
   return view(await save(ex, 'cancelled', note));
 };
-const history = async (ctx, { agentId, limit = 30 }) => (await AgentExecution.find({ organizationId: ctx.org, ...(agentId && { agentId }) }).sort({ createdAt: -1 }).limit(Math.min(limit, 100)).lean()).map((e) => ({ ...view(e), userName: e.userName, affected: e.affected, confirmation: e.confirmation }));
+const history = async (ctx, { agentId, limit = 30 }) => {
+  const on = await M.enabledSet(ctx.org);
+  const rows = await AgentExecution.find({ organizationId: ctx.org, ...(agentId && { agentId }) }).sort({ createdAt: -1 }).limit(Math.min(limit, 100)).lean();
+  // past conversations about a disabled module are kept but not shown
+  const open = (e) => !M.unmet(on, M.AGENT_NEEDS[e.agentId] || []) && (!commands.has(e.commandId) || !M.unmet(on, M.commandNeeds(e.commandId, e.params || {})));
+  return rows.filter(open).map((e) => ({ ...view(e), userName: e.userName, affected: e.affected, confirmation: e.confirmation }));
+};
 
 module.exports = { registerAgent, listAgents, agents, commands, handleMessage, confirm, cancel, history, callService, extract, matchCommands, norm, redact, monthOf, AGENT_ROLES, view, nowMonth };

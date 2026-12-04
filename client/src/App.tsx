@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { AuthProvider, useAuth } from './context/AuthContext';
+import { routeOn, UNAVAILABLE } from './modules';
 import { TenantInfo, TenantProvider } from './context/TenantContext';
 import { api } from './api';
 import { PlatformApp } from './pages/Platform';
@@ -81,7 +82,8 @@ const Shell: React.FC = () => {
 
   let page: React.ReactNode;
   const denied = (['super_admin', 'hr_admin'].includes(role) ? [] : ADMIN_ONLY).includes(path.replace(/\/$/, '') || key) || (role === 'employee' && NO_EMPLOYEE.includes(path.replace(/\/$/, ''))) || (role !== 'super_admin' && (key === 'users' || key === 'day-records')) || (MASTER_KINDS[key] ? !can(MASTER_KINDS[key].perm) : PERM_ROUTES[key] ? !can(PERM_ROUTES[key]) : false);
-  if (denied) page = <ErrorState error="You do not have access to this page." />;
+  if (!routeOn(route === 'employees' ? 'employees' : key)) page = <ErrorState error={UNAVAILABLE} />; // direct links and bookmarks too
+  else if (denied) page = <ErrorState error="You do not have access to this page." />;
   else if (key === 'dashboard') page = <Home />;
   else if (key === 'overview') page = <Dashboard />;
   else if (key === 'employees' && seg[1] === 'new') page = <EmployeeForm />;

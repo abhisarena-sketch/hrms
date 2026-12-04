@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { ArrowLeft, Search } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
-import { SETTINGS } from '../components/Layout';
+import { itemAllowed, SETTINGS } from '../components/Layout';
 import { card, EmptyState, inputCls, PageHeader } from '../components/ui';
 
 import { settingsSlug as slug } from '../components/Layout';
@@ -11,7 +11,7 @@ export const SystemSettingsPage: React.FC<{ group?: string }> = ({ group }) => {
   const { role, can } = useAuth();
   const [q, setQ] = useState('');
   const term = q.trim().toLowerCase();
-  const ok = (i: { roles?: string[]; perm?: string }) => (!i.roles || i.roles.includes(role)) && (!i.perm || can(i.perm));
+  const ok = (i: { path: string; roles?: string[]; perm?: string }) => itemAllowed(role, can, i);
   const areas = SETTINGS.map((g) => ({ ...g, items: g.items.filter(ok) })).filter((g) => g.items.length);
   const open = group ? areas.find((g) => slug(g.label) === group) : undefined;
   const tile = (key: string, href: string, Icon: React.ElementType, title: string, sub?: string) => (

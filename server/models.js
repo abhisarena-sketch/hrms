@@ -17,7 +17,19 @@ const Organization = mongoose.model('Organization', new Schema({
   weekStartDay: { type: Number, default: 1 }, // 0 = Sunday
   defaultWorkingDays: { type: [Number], default: [1, 2, 3, 4, 5] },
   defaultHolidayCalendarId: { type: ObjectId, ref: 'HolidayCalendar' },
-}, { timestamps: true }).index({ subdomain: 1 }, { unique: true, partialFilterExpression: { subdomain: { $type: 'string' } } }));
+}, { timestamps: true }).index({ subdomain: 1 }, { unique: true, partialFilterExpression: { subdomain: { $type: 'string' } } })
+  // a new organization starts with every module on; the Master Admin Console switches them off
+  .pre('save', function () { this.$locals.wasNew = this.isNew; })
+  .post('save', async function () { if (this.$locals.wasNew) await mongoose.model('OrganizationModule').insertMany(MODULE_KEYS.map((moduleKey) => ({ organizationId: this._id, moduleKey, isEnabled: true, enabledAt: new Date() }))); }));
+
+// Which modules an organization has. Read and changed only through modules.js.
+const MODULE_KEYS = ['attendance', 'leave', 'payroll', 'recruitment', 'onboarding'];
+const OrganizationModule = mongoose.model('OrganizationModule', new Schema({
+  organizationId: org,
+  moduleKey: { type: String, enum: MODULE_KEYS, required: true },
+  isEnabled: { type: Boolean, required: true },
+  enabledAt: Date, disabledAt: Date, updatedBy: { type: ObjectId, ref: 'PlatformAdmin' }, updatedByName: String,
+}, { timestamps: true }).index({ organizationId: 1, moduleKey: 1 }, { unique: true }));
 
 // Atomic per-org sequence (employee IDs)
 const Counter = mongoose.model('Counter', new Schema({ _id: String, seq: { type: Number, default: 0 } }));
@@ -53,6 +65,8 @@ const PlatformAdmin = mongoose.model('PlatformAdmin', new Schema({
   passwordHash: { type: String, required: true },
   status: { type: String, enum: ['active', 'inactive'], default: 'active' },
   lastLoginAt: Date, failedAttempts: { type: Number, default: 0 }, lockUntil: Date, resetTokenHash: String, resetExpires: Date,
+  // MFA is mandatory: the secret is encrypted; mfaTicket* bridges the password step and the code step; mfaLastStep stops code replay
+  mfaSecretEnc: String, mfaEnabledAt: Date, mfaLastStep: Number, mfaTicketHash: String, mfaTicketExpires: Date,
 }, { timestamps: true }));
 const PlatformSession = mongoose.model('PlatformSession', new Schema({
   tokenHash: { type: String, unique: true },
@@ -64,6 +78,7 @@ const PlatformAuditLog = mongoose.model('PlatformAuditLog', new Schema({
   adminId: { type: ObjectId, ref: 'PlatformAdmin' }, actor: String, // actor: admin name, or the attempted email for failed attempts; never a password or token
   action: { type: String, required: true, index: true }, detail: String,
   targetOrgId: { type: ObjectId, index: true }, sourceOrgId: ObjectId,
+  moduleKey: String, previousStatus: String, newStatus: String, reason: String, // module changes
   at: { type: Date, default: Date.now, index: true },
 }));
 
@@ -1370,4 +1385,4 @@ const YearEndTaxRecord = mongoose.model('YearEndTaxRecord', (() => {
   return s;
 })(), 'year_end_tax_records');
 
-module.exports = { YearEndClosure, YearEndTaxRecord, YE_STAGES, PayrollReconRun, PayrollReconException, RECON_STATUSES, PayrollImport, PayrollAdjustment, PayrollInputHistory, PayrollConfiguration, PayrollRuleVersion, PAYROLL_CONFIG_TYPES, FnfConfig, FnfCase, FnfCalculation, FnfAdjustment, FnfRecovery, FnfException, FnfPaymentRecord, FnfCalculationHistory, FNF_STATUSES, FNF_LIVE, FNF_PAYMENT, FNF_ADJ_KINDS, PayrollOutput, BankDisbursement, BANK_STATUSES, PayrollArrear, PayrollRecovery, PayrollCalculationHistory, ARREAR_TYPES, ARREAR_STATUS, RECOVERY_TYPES, CLOSED_PERIOD, SYSTEM_INPUT_TYPES, NON_DISMISSIBLE, StatutoryRule, EmployeeTaxDetail, PayrollStatutoryRecord, STATUTORY_TYPES, STAT_FREQ, STATUTORY_TARGETS, PayrollConfig, PayrollPeriod, PayrollRecord, PayrollInput, PayrollException, PAYROLL_STATUSES, ACTIVE_PERIOD, PAYROLL_INPUT_TYPES, PROMETHOD, PAYROLL_EXC, CtcAssignment, CtcComponent, PfConfig, WageRule, CTC_TYPES, CTC_CALC, CTC_FREQ, CTC_CATEGORIES, WAGE_PERIODS, WAGE_ENFORCEMENT, Separation, SEP_TYPES, CLEARANCE, PlatformAdmin, PlatformSession, PlatformAuditLog, ReportSchedule, ReportRun, REPORT_FORMATS, REPORT_FREQUENCIES, AttendanceIntegration, IntegrationSync, EmployeeMapping, ExternalPunch, INTEGRATION_TYPES, INTEGRATION_HEALTH, LeavePolicy, LeaveRequest, LeaveBalance, LeaveTransaction, LEAVE_STATUSES, TXN_TYPES, SHIFT_TYPES, Shift, ShiftRotation, ShiftAssignment, ShiftChange, AttendanceLock, AttendanceChange, SOURCES, ATT_STATUSES, REG_TYPES, Attendance, AttendancePunch, Regularization, Organization, Counter, User, Session, Master, KINDS, HolidayCalendar, AttendanceCode, AttendanceConfig, LeaveType, ApprovalWorkflow, LeaveRecord, AttendanceRecord, Employee, EmployeeDocument, FORMER, PreviousEmployment, AuditLog, Notification };
+module.exports = { OrganizationModule, MODULE_KEYS, YearEndClosure, YearEndTaxRecord, YE_STAGES, PayrollReconRun, PayrollReconException, RECON_STATUSES, PayrollImport, PayrollAdjustment, PayrollInputHistory, PayrollConfiguration, PayrollRuleVersion, PAYROLL_CONFIG_TYPES, FnfConfig, FnfCase, FnfCalculation, FnfAdjustment, FnfRecovery, FnfException, FnfPaymentRecord, FnfCalculationHistory, FNF_STATUSES, FNF_LIVE, FNF_PAYMENT, FNF_ADJ_KINDS, PayrollOutput, BankDisbursement, BANK_STATUSES, PayrollArrear, PayrollRecovery, PayrollCalculationHistory, ARREAR_TYPES, ARREAR_STATUS, RECOVERY_TYPES, CLOSED_PERIOD, SYSTEM_INPUT_TYPES, NON_DISMISSIBLE, StatutoryRule, EmployeeTaxDetail, PayrollStatutoryRecord, STATUTORY_TYPES, STAT_FREQ, STATUTORY_TARGETS, PayrollConfig, PayrollPeriod, PayrollRecord, PayrollInput, PayrollException, PAYROLL_STATUSES, ACTIVE_PERIOD, PAYROLL_INPUT_TYPES, PROMETHOD, PAYROLL_EXC, CtcAssignment, CtcComponent, PfConfig, WageRule, CTC_TYPES, CTC_CALC, CTC_FREQ, CTC_CATEGORIES, WAGE_PERIODS, WAGE_ENFORCEMENT, Separation, SEP_TYPES, CLEARANCE, PlatformAdmin, PlatformSession, PlatformAuditLog, ReportSchedule, ReportRun, REPORT_FORMATS, REPORT_FREQUENCIES, AttendanceIntegration, IntegrationSync, EmployeeMapping, ExternalPunch, INTEGRATION_TYPES, INTEGRATION_HEALTH, LeavePolicy, LeaveRequest, LeaveBalance, LeaveTransaction, LEAVE_STATUSES, TXN_TYPES, SHIFT_TYPES, Shift, ShiftRotation, ShiftAssignment, ShiftChange, AttendanceLock, AttendanceChange, SOURCES, ATT_STATUSES, REG_TYPES, Attendance, AttendancePunch, Regularization, Organization, Counter, User, Session, Master, KINDS, HolidayCalendar, AttendanceCode, AttendanceConfig, LeaveType, ApprovalWorkflow, LeaveRecord, AttendanceRecord, Employee, EmployeeDocument, FORMER, PreviousEmployment, AuditLog, Notification };

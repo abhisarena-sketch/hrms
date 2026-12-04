@@ -4,7 +4,7 @@ const scope = require('./tenantScope');
 const { hash } = require('./crypto');
 
 class HttpError extends Error {
-  constructor(status, message, fields) { super(message); this.status = status; this.fields = fields; }
+  constructor(status, message, fields, code) { super(message); this.status = status; this.fields = fields; this.code = code; }
 }
 const bad = (fields) => new HttpError(400, 'Validation failed', fields);
 

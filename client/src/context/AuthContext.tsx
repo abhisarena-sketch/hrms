@@ -1,5 +1,6 @@
 import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
 import { api, Me } from '../api';
+import { setEnabledModules } from '../modules';
 
 interface AuthCtx {
   me: Me | null;
@@ -32,6 +33,18 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     return () => window.removeEventListener('session-expired', expired);
   }, [refresh]);
 
+  // Module changes made in the Master Admin Console reach open tabs without a new sign-in: re-read on navigation, on focus, every 30 s
+  // and whenever the server refuses a call. The server enforces regardless; this only keeps the screens honest.
+  const signedIn = !!me;
+  useEffect(() => {
+    if (!signedIn) return;
+    const sync = () => api<{ modules: string[] }>('/modules').then((r) => setMe((m) => (m && String([...(m.modules || [])].sort()) !== String([...r.modules].sort()) ? { ...m, modules: r.modules } : m)), () => {});
+    const events = ['hashchange', 'focus', 'modules-changed'];
+    events.forEach((e) => window.addEventListener(e, sync));
+    const timer = setInterval(sync, 30000);
+    return () => { events.forEach((e) => window.removeEventListener(e, sync)); clearInterval(timer); };
+  }, [signedIn]);
+  setEnabledModules(me?.modules || []);
   const role = me?.user.effectiveRole || 'employee';
   return (
     <Ctx.Provider value={{

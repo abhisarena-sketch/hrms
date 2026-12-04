@@ -7,6 +7,7 @@ import { useAuth } from '../context/AuthContext';
 import { useTheme } from '../context/ThemeContext';
 import { api, ROLE_LABEL } from '../api';
 import { Avatar } from './ui';
+import { moduleOn, routeOn } from '../modules';
 
 export const go = (path: string) => { location.hash = '#/' + path.replace(/^\//, ''); };
 
@@ -160,17 +161,19 @@ export const APPS: Group[] = [
     ...NAV.filter((x): x is Item => !isGroup(x) && x.path !== 'dashboard'),
   ] },
 ];
-export const itemAllowed = (role: string, can: (p: string) => boolean, it: { roles?: string[]; perm?: string }) => (!it.roles || it.roles.includes(role)) && (!it.perm || can(it.perm));
+export const itemAllowed = (role: string, can: (p: string) => boolean, it: { path: string; roles?: string[]; perm?: string }) => routeOn(it.path) && (!it.roles || it.roles.includes(role)) && (!it.perm || can(it.perm));
 export const visibleApps = (role: string, can: (p: string) => boolean) => APPS
   .map((a) => ({ ...a, items: a.items.filter((i) => itemAllowed(role, can, i)) }))
-  .filter((a) => a.items.length && (!a.roles || a.roles.includes(role)));
+  .filter((a) => a.items.length && (!a.roles || a.roles.includes(role)))
+  // Holiday calendars are core, so with Leave off the group keeps only them and must not still call itself Leave.
+  .map((a) => (a.label === 'Leave' && !moduleOn('leave') ? { ...a, label: 'Holidays' } : a));
 // The app a screen belongs to. Setup screens live under System Settings, which belongs to Administration.
 export const appOf = (route: string) => APPS.find((a) => a.items.some((i) => i.path === route)) || (SETTINGS_PATHS.includes(route) ? APPS.find((a) => a.label === 'Administration') : undefined);
 
 // The open app's submenu, along the top. Home shows only the app tiles, so there is nothing here on Home.
 export const AppBar: React.FC<{ route: string }> = ({ route }) => {
   const { role, can } = useAuth();
-  const app = visibleApps(role, can).find((a) => a.label === appOf(route)?.label);
+  const app = visibleApps(role, can).find((a) => a.items.some((i) => i.path === route)) || visibleApps(role, can).find((a) => a.label === appOf(route)?.label);
   if (!app) return null;
   return (
     <nav aria-label={app.label} className="bg-white dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 px-4 sm:px-6 lg:px-8">
