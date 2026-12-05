@@ -13,18 +13,20 @@ One Vercel project serves both applications; the hostname decides which one you 
 
 ## DNS and hosting (manual)
 
-Add these domains to the Vercel project, then create the records Vercel shows (normally CNAME) in the DNS zone of `theroylegalconsultants.com`. Vercel issues the HTTPS certificates.
+Add these domains to the Vercel project, then create the records Vercel shows (normally CNAME) in the DNS zone of `theroylegalconsultant.com`. Vercel issues the HTTPS certificates.
 
-- `hrms.theroylegalconsultants.com` (HRMS)
-- `console.hrms.theroylegalconsultants.com` (Master Admin Console)
-- `careers.hrms.theroylegalconsultants.com` (public careers site)
+- `hrms.theroylegalconsultant.com` (HRMS)
+- `console.hrms.theroylegalconsultant.com` (Master Admin Console)
+- `careers.hrms.theroylegalconsultant.com` (public careers site)
 
 ## Environment variables (Vercel, Production)
 
+Production already defaults to the two addresses in the code; set these only to override them.
+
 | Name | Value |
 |---|---|
-| `PLATFORM_HOST` | `console.hrms.theroylegalconsultants.com` |
-| `TENANT_HOSTS` | `hrms.theroylegalconsultants.com=rlc` |
+| `PLATFORM_HOST` | `console.hrms.theroylegalconsultant.com` |
+| `TENANT_HOSTS` | `hrms.theroylegalconsultant.com=rlc` |
 | `PUBLIC_SCHEME` | `https` |
 | `BASE_DOMAIN` | keep the current value |
 | `ENCRYPTION_KEY` | keep the current value. It now also protects MFA secrets, so changing it forces re-enrolment |
@@ -43,9 +45,9 @@ Run it with the production `MONGODB_URI`, `PLATFORM_HOST` and `PUBLIC_SCHEME`. I
 
 After the new domains work, set Vercel domain redirects:
 
-- `rlc.hrms.workfonic.com` → `hrms.theroylegalconsultants.com`
-- `careers.rlc.hrms.workfonic.com` → `careers.hrms.theroylegalconsultants.com`
-- `admin.hrms.workfonic.com` → `console.hrms.theroylegalconsultants.com`
+- `rlc.hrms.workfonic.com` → `hrms.theroylegalconsultant.com`
+- `careers.rlc.hrms.workfonic.com` → `careers.hrms.theroylegalconsultant.com`
+- `admin.hrms.workfonic.com` → `console.hrms.theroylegalconsultant.com`
 
 Also check anything outside this repository that points at the old addresses: website links, the careers job feed, integration or device callbacks, bookmarks.
 

@@ -22,10 +22,12 @@ const subdomainProblem = (s) => {
 };
 
 // Dedicated hostnames, for installations whose address is not <sub>.<BASE_DOMAIN>:
-//   PLATFORM_HOST=console.hrms.theroylegalconsultants.com     the Master Admin Console
-//   TENANT_HOSTS=hrms.theroylegalconsultants.com=rlc          host=subdomain, comma separated; careers.<host> is its candidate site
-const platformHost = () => String(process.env.PLATFORM_HOST || '').toLowerCase();
-const tenantHosts = () => new Map(String(process.env.TENANT_HOSTS || '').toLowerCase().split(',').map((p) => p.split('=').map((s) => s.trim())).filter(([h, s]) => h && s));
+//   PLATFORM_HOST=console.hrms.theroylegalconsultant.com     the Master Admin Console
+//   TENANT_HOSTS=hrms.theroylegalconsultant.com=rlc          host=subdomain, comma separated; careers.<host> is its candidate site
+// These are the production addresses unless the environment says otherwise.
+const live = (v) => (process.env.NODE_ENV === 'production' ? v : '');
+const platformHost = () => String(process.env.PLATFORM_HOST || live('console.hrms.theroylegalconsultant.com')).toLowerCase();
+const tenantHosts = () => new Map(String(process.env.TENANT_HOSTS || live('hrms.theroylegalconsultant.com=rlc')).toLowerCase().split(',').map((p) => p.split('=').map((s) => s.trim())).filter(([h, s]) => h && s));
 const scheme = () => process.env.PUBLIC_SCHEME || 'https';
 // The one place links get their host from.
 const hostFor = (sub) => [...tenantHosts()].find(([, s]) => s === sub)?.[0] || `${sub}.${baseDomain()}`;

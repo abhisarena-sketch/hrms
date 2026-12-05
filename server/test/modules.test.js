@@ -72,12 +72,12 @@ describe('classification (a new route or bot command cannot ship unclassified)',
 
 describe('domains', () => {
   test('dedicated hostnames resolve and generate links', () => {
-    Object.assign(process.env, { PLATFORM_HOST: 'console.hrms.theroylegalconsultants.com', TENANT_HOSTS: 'hrms.theroylegalconsultants.com=rlc' });
+    Object.assign(process.env, { PLATFORM_HOST: 'console.hrms.theroylegalconsultant.com', TENANT_HOSTS: 'hrms.theroylegalconsultant.com=rlc' });
     try {
-      assert.deepEqual(parseHost('console.hrms.theroylegalconsultants.com'), { kind: 'platform' });
-      assert.deepEqual(parseHost('hrms.theroylegalconsultants.com'), { kind: 'tenant', sub: 'rlc', careers: false });
-      assert.deepEqual(parseHost('careers.hrms.theroylegalconsultants.com'), { kind: 'tenant', sub: 'rlc', careers: true });
-      assert.equal(clientUrl('rlc'), 'https://hrms.theroylegalconsultants.com');
+      assert.deepEqual(parseHost('console.hrms.theroylegalconsultant.com'), { kind: 'platform' });
+      assert.deepEqual(parseHost('hrms.theroylegalconsultant.com'), { kind: 'tenant', sub: 'rlc', careers: false });
+      assert.deepEqual(parseHost('careers.hrms.theroylegalconsultant.com'), { kind: 'tenant', sub: 'rlc', careers: true });
+      assert.equal(clientUrl('rlc'), 'https://hrms.theroylegalconsultant.com');
     } finally { delete process.env.PLATFORM_HOST; delete process.env.TENANT_HOSTS; }
   });
 });
