@@ -53,7 +53,7 @@ describe('employee profile', () => {
     });
     const g = (await hr.get(`/api/employees/${e.employeeId}`)).body;
     assert.equal(g.maritalStatus, 'married'); assert.equal(g.bloodGroup, 'O+'); assert.equal(g.nationality, 'Indian'); assert.equal(g.alternatePhone, '+91 33 2222 3333');
-    assert.equal(g.personalEmail, 'tanvi.p@gmail.com');
+    assert.equal(g.personalEmail, g.officialEmail); // one e-mail per employee
     assert.equal(g.emergencyContacts.length, 2);
     assert.equal(g.emergencyContacts[0].alternatePhone, '9822222222');
     // "same as current" copies every address part
@@ -302,11 +302,10 @@ describe('search, filters and pagination', () => {
   });
   const ids = async (qs, who = hr) => (await who.get(`/api/employees?${qs}`)).body.items.map((i) => i.employeeId);
   const find = async (qs, who = hr) => (await ids(qs, who)).length > 0;
-  test('Employee ID, name, official/personal email and mobile', async () => {
+  test('Employee ID, name, email and mobile', async () => {
     assert.deepEqual(await ids('q=RLC0005'), ['RLC0005']);
     assert.ok(await find('q=zaveri'));
     assert.ok(await find('q=zubin.z@roy'));
-    assert.ok(await find('q=zubin.private'));
     assert.ok(await find('q=9123456780'));
     assert.ok(!(await find('q=no-such-person-xyz')));
   });
@@ -334,13 +333,13 @@ describe('search, filters and pagination', () => {
     assert.equal(p1.items.length, 5); assert.ok(p1.total > 5 && p1.pages === Math.ceil(p1.total / 5));
     assert.ok(p1.items.every((a) => p2.items.every((b) => a.employeeId !== b.employeeId)));
   });
-  test('managers see only their team and cannot search by personal email or phone', async () => {
+  test('managers see only their team and cannot search by phone', async () => {
     const team = await ids('limit=100', mgr);
     assert.ok(team.includes('RLC0004') && !team.includes('RLC0001'));
     assert.ok(!(await find('q=zubin', mgr)));
-    const personal = (await Employee.findOne({ employeeId: 'RLC0004' })).personalEmail;
-    assert.ok(await find(`q=${personal}`, hr));
-    assert.ok(!(await find(`q=${personal}`, mgr)));
+    const phone = (await Employee.findOne({ employeeId: 'RLC0004' })).mobile;
+    assert.ok(await find(`q=${phone}`, hr));
+    assert.ok(!(await find(`q=${phone}`, mgr)));
     assert.equal((await emp.get('/api/employees')).status, 403);
   });
   test('regex characters in the search box are treated as text', async () => {

@@ -17,7 +17,7 @@ const EMPTY: Record<string, any> = {
 const DATE_KEYS = ['dateOfBirth', 'dateOfJoining', 'confirmationDate'];
 const REQUIRED = ['firstName', 'lastName', 'officialEmail', 'dateOfJoining'];
 // What an employee may change on their own profile; everything else is HR-controlled (the server enforces this too)
-const SELF = ['preferredName', 'personalEmail', 'mobile', 'alternatePhone', 'maritalStatus', 'bloodGroup', 'nationality', ...ADDR_KEYS, 'permanentSameAsCurrent', 'emergencyContacts', 'profilePicture', 'aadhaar', 'pan'];
+const SELF = ['preferredName', 'mobile', 'alternatePhone', 'maritalStatus', 'bloodGroup', 'nationality', ...ADDR_KEYS, 'permanentSameAsCurrent', 'emergencyContacts', 'profilePicture', 'aadhaar', 'pan'];
 const BLANK_CONTACT = { name: '', relationship: '', phone: '', alternatePhone: '', address: '' };
 
 // Downscale to a small JPEG so the data URL stays well under the server limit
@@ -134,7 +134,7 @@ export const EmployeeForm: React.FC<{ code?: string }> = ({ code }) => {
         {text('nationality', 'Nationality')}
       </>)}
       {section('Contact Information', <>
-        {text('officialEmail', 'Official Email', { type: 'email' })}{text('personalEmail', 'Personal Email', { type: 'email' })}
+        {text('officialEmail', 'Email', { type: 'email' })}
         {text('mobile', 'Mobile Number', { type: 'tel', placeholder: '9876543210' })}{text('alternatePhone', 'Alternate Phone Number', { type: 'tel' })}
       </>)}
       {section('Employment Information', <>

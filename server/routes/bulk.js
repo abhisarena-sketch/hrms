@@ -89,7 +89,7 @@ const readFile = async (file, { headerOf = HEADER_OF, required = REQUIRED, label
 const analyse = async (req, file) => {
   const { rows, ignored } = await readFile(file);
   const [masters, people] = await Promise.all([
-    Master.find({ organizationId: req.org, kind: { $in: ['department', 'designation', 'location', 'businessUnit', 'employeeType'] } }).select('kind name active').lean(),
+    Master.find({ organizationId: req.org, kind: { $in: ['department', 'designation', 'location', 'businessUnit', 'employeeType'] } }).select('kind name active departmentId').lean(),
     Employee.find({ organizationId: req.org }).select('employeeId officialEmail firstName lastName').lean(),
   ]);
   const byKind = (kind) => new Map(masters.filter((m) => m.kind === kind).map((m) => [m.name.toLowerCase(), m]));
@@ -121,7 +121,14 @@ const analyse = async (req, file) => {
     const doj = toDate(v.dateOfJoining);
     if (!v.dateOfJoining) err('dateOfJoining', 'Required'); else if (!doj) err('dateOfJoining', 'Use YYYY-MM-DD or DD/MM/YYYY'); else data.dateOfJoining = doj;
     for (const k of Object.keys(lists)) if (v[k]) {
-      const m = lists[k].get(String(v[k]).toLowerCase());
+      let m = lists[k].get(String(v[k]).toLowerCase());
+      if (k === 'designation') { // the same title can exist in several departments: the row's department decides
+        const same = masters.filter((x) => x.kind === k && x.name.toLowerCase() === String(v[k]).toLowerCase());
+        if (same.length > 1) {
+          m = same.find((x) => data.departmentId && String(x.departmentId) === String(data.departmentId));
+          if (!m) { err(k, `"${v[k]}" exists in several departments. Give a matching Department`); continue; }
+        }
+      }
       if (!m) err(k, `"${v[k]}" is not a configured ${LABELS[k].toLowerCase()}`); else if (!m.active) err(k, `"${v[k]}" is inactive`); else data[FIELD[k]] = m._id;
     }
     for (const [k, field] of [['manager', 'reportingManagerId'], ['hrManager', 'hrManagerId']]) if (v[k]) {

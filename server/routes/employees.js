@@ -12,7 +12,7 @@ const ADMIN = ['super_admin', 'hr_admin'];
 const ADDR = ['Address', 'City', 'State', 'Country', 'Pincode'];
 const ADDR_FIELDS = ['current', 'permanent'].flatMap((p) => ADDR.map((a) => p + a));
 // Everything else (ID, department, designation, business unit, type, managers, status, dates, DOB, gender) is HR-controlled
-const SELF_EDITABLE = ['preferredName', 'personalEmail', 'mobile', 'alternatePhone', 'maritalStatus', 'bloodGroup', 'nationality', ...ADDR_FIELDS, 'permanentSameAsCurrent', 'emergencyContacts', 'profilePicture', 'aadhaar', 'pan'];
+const SELF_EDITABLE = ['preferredName', 'mobile', 'alternatePhone', 'maritalStatus', 'bloodGroup', 'nationality', ...ADDR_FIELDS, 'permanentSameAsCurrent', 'emergencyContacts', 'profilePicture', 'aadhaar', 'pan'];
 const TEXT = ['firstName', 'middleName', 'lastName', 'preferredName', 'nationality', ...ADDR_FIELDS.filter((f) => !f.endsWith('Pincode'))];
 const DATES = ['dateOfBirth', 'dateOfJoining', 'confirmationDate'];
 const MASTER_REFS = { departmentId: 'department', subDepartmentId: 'subDepartment', designationId: 'designation', jobLevelId: 'jobLevel', locationId: 'location', businessUnitId: 'businessUnit', employeeTypeId: 'employeeType' };

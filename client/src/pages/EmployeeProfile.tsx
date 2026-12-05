@@ -174,7 +174,7 @@ export const EmployeeProfile: React.FC<{ code: string }> = ({ code }) => {
         <Row label="Marital Status" value={cap(e.maritalStatus)} /><Row label="Blood Group" value={e.bloodGroup} /><Row label="Nationality" value={e.nationality} />
       </Grid></Section>
       <Section title="Contact Information"><Grid>
-        <Row label="Official Email" value={e.officialEmail} /><Row label="Personal Email" value={e.personalEmail} /><div />
+        <Row label="Email" value={e.officialEmail} /><div /><div />
         <Row label="Mobile Number" value={e.mobile} /><Row label="Alternate Phone Number" value={e.alternatePhone} />
       </Grid></Section>
       <Section title="Employment Information"><Grid>

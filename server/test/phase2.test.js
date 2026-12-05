@@ -65,6 +65,12 @@ describe('org structure CRUD', () => {
     r = await hr.post('/api/masters/designation').send({ name: 'Research Analyst', code: 'RAN', departmentId: dept.id, jobLevelId: level.id });
     assert.equal(r.status, 201);
     desg = r.body;
+    // the same title is fine in another department (own code), not twice in the same one
+    const other = (await hr.get('/api/masters/department?q=legal')).body[0];
+    const twin = await hr.post('/api/masters/designation').send({ name: 'Research Analyst', code: 'RAN2', departmentId: other.id });
+    assert.equal(twin.status, 201);
+    assert.equal((await hr.post('/api/masters/designation').send({ name: 'Research Analyst', code: 'RAN3', departmentId: dept.id })).body.fields.name, 'Already exists');
+    await hr.delete(`/api/masters/designation/${twin.body.id}`);
     const row = (await hr.get(`/api/masters/designation?departmentId=${dept.id}`)).body[0];
     assert.equal(row.department, 'Research & Insights');
     assert.equal(row.jobLevel, 'L3');
