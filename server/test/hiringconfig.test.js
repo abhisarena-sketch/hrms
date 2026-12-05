@@ -526,7 +526,7 @@ describe('Day-1 conversion', () => {
   test('personal, employment, bank, statutory details and documents move across, securely', async () => {
     const e = await Employee.findOne({ 'recruitment.applicationId': K1.appId });
     assert.ok(e); assert.equal(e.firstName, 'Joiner'); assert.equal(e.lastName, `Person${K1.n}`);
-    assert.equal(e.officialEmail, 'k1@rlc.test'); assert.equal(e.personalEmail, 'k1@example.com');
+    assert.equal(e.officialEmail, 'k1@rlc.test'); assert.equal(e.personalEmail, 'k1@rlc.test');
     assert.equal(String(e.departmentId), String(deptLegal)); assert.equal(String(e.locationId), String(locA));
     assert.equal(e.gender, 'female'); assert.equal(e.maritalStatus, 'single'); assert.equal(e.currentAddress, '12 Park Street'); assert.equal(e.permanentSameAsCurrent, true);
     assert.equal(e.emergencyContacts[0].name, 'Ravi');

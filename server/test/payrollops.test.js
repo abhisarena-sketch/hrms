@@ -200,6 +200,13 @@ describe('processing June', () => {
     const list = ok(await sa.get(`${PR}/periods/${june.id}/lop?only=lop`));
     assert.equal(list.total, 1); assert.equal(list.items[0].lopDays, 3); assert.equal(list.items[0].payableDays, 27); assert.equal(list.editable, true);
   });
+  test('an attendance-exempt employee loses no pay for absences', async () => {
+    for (const [exempt, days] of [[true, 0], [false, 3]]) {
+      await Employee.updateOne({ _id: E.lop._id }, { attendanceExempt: exempt });
+      await recalc('Attendance exemption changed');
+      assert.equal((await rec('lop')).lop.days, days);
+    }
+  });
   test('a back-dated revision into a finalized month is raised as a salary revision conflict', async () => {
     const x = (await excOf('retro')).find((e) => e.code === 'salary_revision_conflict');
     assert.ok(x); assert.match(x.message, /2026-05/); assert.equal(x.severity, 'warning');

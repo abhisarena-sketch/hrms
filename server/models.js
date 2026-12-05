@@ -83,7 +83,8 @@ const Master = mongoose.model('Master', (() => {
     jobLevelId: { type: ObjectId, ref: 'Master' },      // designation -> job level
     address: String, city: String, state: String, country: String, pincode: String, // location
   }, { timestamps: true });
-  s.index({ organizationId: 1, kind: 1, name: 1 }, { unique: true });
+  // names repeat only across departments (designations); other kinds have no departmentId, so stay unique per org
+  s.index({ organizationId: 1, kind: 1, departmentId: 1, name: 1 }, { unique: true });
   s.index({ organizationId: 1, kind: 1, code: 1 }, { unique: true, partialFilterExpression: { code: { $type: 'string' } } });
   return s;
 })());
@@ -213,6 +214,7 @@ const Employee = mongoose.model('Employee', (() => {
     aadhaarIdx: String, panIdx: String, // HMAC blind indexes: enforce one Aadhaar/PAN per employee per org
     // Phase 2: statutory identifiers and exemptions. Managed only through the Super Admin tax screen; never part of the normal employee payload.
     statutoryInfo: { _id: false, uan: String, pfNumber: String, esiNumber: String, pfExempt: { type: Boolean, default: false }, esiExempt: { type: Boolean, default: false }, ptExempt: { type: Boolean, default: false }, note: String },
+    attendanceExempt: Boolean, // attendance never reduces pay; unpaid leave and payroll adjustments still do
     payrollEligible: { type: Boolean, default: true }, // Super Admin can hold an employee out of payroll (with a reason, audited)
     bank: { _id: false, name: String, accountHint: String, ifsc: String, accountEnc: String }, // accountHint: last digits, read by the payroll bank check; accountEnc: the full number, encrypted, read only by the bank file (Payroll Phase 4)
     recruitment: { _id: false, candidateId: ObjectId, applicationId: ObjectId, offerId: ObjectId, requisitionId: ObjectId, onboardingCaseId: ObjectId }, // set when the employee was created from a candidate (Recruitment Phase 4)
@@ -226,6 +228,7 @@ const Employee = mongoose.model('Employee', (() => {
   for (const f of ['aadhaarIdx', 'panIdx']) s.index({ organizationId: 1, [f]: 1 }, { unique: true, partialFilterExpression: { [f]: { $type: 'string' } } });
   s.pre('validate', function () {
     this.searchText = [this.employeeId, this.firstName, this.middleName, this.lastName, this.preferredName, this.officialEmail].filter(Boolean).join(' ').toLowerCase();
+    this.personalEmail = this.officialEmail; // one e-mail per employee: company and personal are the same
     this.contactText = [this.personalEmail, this.mobile, this.mobile?.replace(/\D/g, '')].filter(Boolean).join(' ').toLowerCase();
   });
   return s;

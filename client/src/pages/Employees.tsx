@@ -6,11 +6,13 @@ import { Avatar, btnGhost, btnPrimary, card, EmptyState, ErrorState, inputCls, P
 import { go } from '../components/Layout';
 
 export const useMasters = () => {
-  const load = (k: string) => api<{ id: string; name: string; active: boolean; parentId?: string }[]>(`/masters/${k}`);
+  const load = (k: string) => api<{ id: string; name: string; active: boolean; parentId?: string; department?: string }[]>(`/masters/${k}`);
   return useAsync(async () => {
     const [department, subDepartment, designation, jobLevel, location, businessUnit, employeeType] = await Promise.all(['department', 'subDepartment', 'designation', 'jobLevel', 'location', 'businessUnit', 'employeeType'].map(load));
     const calendar = (await api<{ id: string; name: string; active: boolean }[]>('/holiday-calendars'));
-    return { department, subDepartment, designation, jobLevel, location, businessUnit, employeeType, calendar };
+    // the same title can exist in several departments: show which one
+    const titles = designation.map((d) => (designation.filter((x) => x.name === d.name).length > 1 && d.department ? { ...d, name: `${d.name} (${d.department})` } : d));
+    return { department, subDepartment, designation: titles, jobLevel, location, businessUnit, employeeType, calendar };
   }, []);
 };
 

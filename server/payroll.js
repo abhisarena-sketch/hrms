@@ -199,6 +199,7 @@ const calcEmployee = (env, row) => {
   const putLop = (d, days, source) => { if (days > (lopBy.get(d)?.days || 0)) lopBy.set(d, { days, source }); };
   for (const x of entries) {
     att[key[x.status]]++;
+    if (e.attendanceExempt) continue;
     if (x.status === 'absent' && !x.pending) putLop(x.ymd, 1, 'Attendance: absent');
     else if (x.status === 'half_day') putLop(x.ymd, 0.5, 'Attendance: half day');
   }
@@ -218,7 +219,7 @@ const calcEmployee = (env, row) => {
     if (days) { lv[r.paid === false ? 'unpaidLeave' : 'paidLeave'] += days; lv.requests.push({ requestNo: r.requestNo, code: r.leaveCode, paid: r.paid !== false, days }); }
   }
   if (wStart <= today) {
-    if (!entries.some((x) => x.att) && !att.leave) raise('missing_attendance', 'No attendance records exist for this period; every working day would count as loss of pay');
+    if (!e.attendanceExempt && !entries.some((x) => x.att) && !att.leave) raise('missing_attendance', 'No attendance records exist for this period; every working day would count as loss of pay');
     if (att.missedPunch) raise('missing_punch', `${att.missedPunch} day(s) have a missing punch`, 'warning');
     const unmatched = entries.filter((x) => x.status === 'leave' && !leaveDates.has(x.ymd)).length;
     if (unmatched) raise('missing_leave_info', `${unmatched} day(s) show leave in attendance with no approved leave request`, 'warning');
